@@ -74,7 +74,7 @@ const optionPollers = new Map();
 async function fetchHistoryBars(ticker, resolution, from, to) {
     const params = new URLSearchParams({ symbol: ticker, resolution, from: String(from), to: String(to) });
     const data = await getJson(`/history?${params}`);
-    if (data.s === "no_data") return { bars: [], noData: true, nextTime: data.nextTime != null ? data.nextTime * 1000 : undefined };
+    if (data.s === "no_data") return { bars: [], noData: true, nextTime: data.nextTime != null ? data.nextTime : undefined };
     if (data.s !== "ok") throw new Error(data.errmsg || "getBars failed");
     const bars = data.t.map((time, i) => ({
         time: time * 1000,
@@ -268,8 +268,8 @@ export function createBazaarDatafeed() {
             getJson(`/history?${params}`)
                 .then((data) => {
                     if (data.s === "no_data") {
-                        // UDF sends seconds; the JS API expects milliseconds
-                        onResult([], { noData: true, nextTime: data.nextTime != null ? data.nextTime * 1000 : undefined });
+                        // nextTime must be in unix seconds, as TradingView Charting Library internally multiplies by 1000
+                        onResult([], { noData: true, nextTime: data.nextTime != null ? data.nextTime : undefined });
                         return;
                     }
                     if (data.s !== "ok") {
@@ -284,9 +284,12 @@ export function createBazaarDatafeed() {
                         close: data.c[i],
                         volume: data.v ? data.v[i] : undefined,
                     }));
-                    onResult(bars, { noData: bars.length === 0 && !firstDataRequest });
+                    onResult(bars, { noData: bars.length === 0 });
                 })
-                .catch((err) => onError(err.message || "getBars failed"));
+                .catch((err) => {
+                    console.error("[tvDatafeed ERROR]", err);
+                    onError(err.message || "getBars failed");
+                });
         },
 
         subscribeBars(symbolInfo, resolution, onRealtimeCallback, subscriberUID) {
@@ -299,12 +302,19 @@ export function createBazaarDatafeed() {
                 const step = RESOLUTION_SECONDS[resolution] || 86400;
                 const pollInterval = isCrypto ? 2500 : OPTION_POLL_MS;
                 let lastTime = 0;
+                let reqSeq = 0;
                 const poll = () => {
+                    const mySeq = ++reqSeq;
                     const now = Math.floor(Date.now() / 1000);
                     const from = now - Math.max(step * 3, isCrypto ? 86400 : 4 * 3600);
                     const load = strat ? strategyBars(strat, resolution, from, now + 60) : fetchHistoryBars(tickerName, resolution, from, now + 60);
                     load
                         .then(({ bars }) => {
+                            // A slower, earlier-issued poll can resolve AFTER a later one
+                            // (normal network/server timing jitter) — without this guard its
+                            // stale bar would overwrite the newer bar the chart just rendered,
+                            // which looked like the live candle "freezing"/reverting mid-session.
+                            if (mySeq !== reqSeq) return;
                             const bar = bars[bars.length - 1];
                             if (!bar || bar.time < lastTime) return;
                             lastTime = bar.time;
@@ -312,6 +322,11 @@ export function createBazaarDatafeed() {
                         })
                         .catch(() => {});
                 };
+                // Fire once immediately — without this, a freshly opened/switched chart
+                // sits on whatever getBars loaded until the first setInterval tick
+                // (up to 15s for indices/stocks, 2.5s for crypto), which reads as the
+                // live candle being frozen/stale right when the chart appears.
+                poll();
                 optionPollers.set(subscriberUID, setInterval(poll, pollInterval));
             }
         },

@@ -300,6 +300,21 @@ export default function TradingViewChart({
                                 "paneProperties.horzGridProperties.color": isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.04)",
                             });
                         }
+                        // `use_localstorage_for_settings` above also persists the price
+                        // scale MODE (Normal/Log/Percentage/Indexed-to-100), not just colors
+                        // — a Strategy/Compare chart (₹ P&L, sometimes overlaid in Percentage
+                        // mode) and a plain index candle chart share that same storage key
+                        // via client_id/user_id, so the scale mode from one bleeds into the
+                        // other and squishes the candles. Force it back to Normal on every
+                        // load regardless of what got persisted.
+                        try {
+                            const priceScale = chart?.getPanes?.()[0]?.getMainSourcePriceScale?.();
+                            if (priceScale && typeof priceScale.setMode === "function") {
+                                priceScale.setMode(0); // 0 = Normal/Linear
+                            }
+                        } catch {
+                            /* older library builds may not expose this API — safe no-op */
+                        }
                         // Always apply — the library restores the last-used chart
                         // type from localStorage, so a line-style strategy chart
                         // would otherwise turn the next candle chart into a line.

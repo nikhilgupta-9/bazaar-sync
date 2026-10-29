@@ -151,6 +151,26 @@ async function getCryptoHistory(symbol, resolution, from, to) {
 function round2(x) {
     return Math.round(x * 100) / 100;
 }
+function parseDateParts(val) {
+    if (!val) return [1970, 1, 1];
+    if (val instanceof Date) {
+        return [val.getFullYear(), val.getMonth() + 1, val.getDate()];
+    }
+    const s = String(val).trim();
+    if (s.includes("-")) {
+        const parts = s.slice(0, 10).split("-").map(Number);
+        if (parts.length === 3 && !isNaN(parts[0])) return parts;
+    }
+    const dt = new Date(val);
+    if (!isNaN(dt.getTime())) {
+        return [dt.getFullYear(), dt.getMonth() + 1, dt.getDate()];
+    }
+    return [1970, 1, 1];
+}
+function toYmdStr(val) {
+    const [y, m, d] = parseDateParts(val);
+    return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
 function epochToDateStr(epochSec) {
     return new Date(epochSec * 1000).toISOString().slice(0, 10);
 }
@@ -243,11 +263,11 @@ async function optionMinuteRows(opt, fromDate, toDate) {
     ]);
 
     const toPoint = (r) => {
-        const [y, m, d] = String(r.d).slice(0, 10).split("-").map(Number);
-        const [hh, mm, ss] = String(r.tm).split(":").map(Number);
+        const [y, m, d] = parseDateParts(r.d);
+        const [hh, mm, ss] = String(r.tm || "00:00:00").split(":").map(Number);
         return {
             t: Math.floor(Date.UTC(y, m - 1, d, hh, mm, ss || 0) / 1000),
-            day: String(r.d).slice(0, 10),
+            day: toYmdStr(r.d),
             p: +r.ltp,
             cumVol: r.volume != null ? +r.volume : null,
         };
@@ -310,7 +330,7 @@ router.get("/symbols", async (req, res) => {
                 exchange: "NFO",
                 listed_exchange: "NFO",
                 type: "option",
-                session: "0915-1530",
+                session: "24x7",
                 timezone: "Asia/Kolkata",
                 minmov: 5,
                 pricescale: 100,
@@ -361,7 +381,7 @@ router.get("/symbols", async (req, res) => {
             exchange: "NSE",
             listed_exchange: "NSE",
             type: hit?.type || "stock",
-            session: "0900-1600",
+            session: "24x7",
             timezone: "Asia/Kolkata",
             minmov: 1,
             pricescale: 100,
@@ -444,11 +464,11 @@ async function liveIndexMinuteRows(symbol, fromDate, toDate) {
     for (const r of ticks || []) {
         const p = +r.ltp;
         if (!(p > 0)) continue;
-        const [y, m, d] = String(r.d).slice(0, 10).split("-").map(Number);
-        const [hh, mm] = String(r.tm).split(":").map(Number);
+        const [y, m, d] = parseDateParts(r.d);
+        const [hh, mm] = String(r.tm || "00:00:00").split(":").map(Number);
         const t = Math.floor(Date.UTC(y, m - 1, d, hh, mm) / 1000);
         const b = bars.get(t);
-        if (!b) bars.set(t, { t, tday: Math.floor(Date.UTC(y, m - 1, d) / 1000), day: String(r.d).slice(0, 10), o: p, h: p, l: p, c: p, v: 0, isDailyMarker: false });
+        if (!b) bars.set(t, { t, tday: Math.floor(Date.UTC(y, m - 1, d) / 1000), day: toYmdStr(r.d), o: p, h: p, l: p, c: p, v: 0, isDailyMarker: false });
         else {
             b.h = Math.max(b.h, p);
             b.l = Math.min(b.l, p);
@@ -479,7 +499,7 @@ async function storedOhlcvRows(symbol, fromDate, toDate) {
     const rows = await db.query(
         `SELECT trade_date, trade_time, open, high, low, close, volume
          FROM ohlcv_data
-         WHERE UPPER(symbol) = ? AND trade_date >= ? AND trade_date <= ?
+         WHERE symbol = ? AND trade_date >= ? AND trade_date <= ?
          ORDER BY trade_date ASC, trade_time ASC
          LIMIT ${MAX_ROWS}`,
         [symbol, fromDate, toDate]
@@ -487,8 +507,8 @@ async function storedOhlcvRows(symbol, fromDate, toDate) {
     return (rows || [])
         .filter((r) => r.close != null)
         .map((r) => {
-            const [y, m, d] = String(r.trade_date).slice(0, 10).split("-").map(Number);
-            const timeStr = String(r.trade_time);
+            const [y, m, d] = parseDateParts(r.trade_date);
+            const timeStr = String(r.trade_time || "00:00:00");
             const [hh, mm, ss] = timeStr.split(":").map(Number);
             return {
                 t: Math.floor(Date.UTC(y, m - 1, d, hh, mm, ss || 0) / 1000),
@@ -520,14 +540,14 @@ async function lastBarTimeBefore(opt, symbol, beforeDate) {
         );
     } else {
         [row] = await db.query(
-            `SELECT trade_date AS d, MAX(trade_time) AS tm FROM ohlcv_data
-             WHERE UPPER(symbol) = ? AND trade_date < ?
-             GROUP BY trade_date ORDER BY trade_date DESC LIMIT 1`,
+            `SELECT trade_date AS d, trade_time AS tm FROM ohlcv_data
+             WHERE symbol = ? AND trade_date < ?
+             ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
             [symbol, beforeDate]
         );
     }
     if (!row?.d) return null;
-    const [y, m, d] = String(row.d).slice(0, 10).split("-").map(Number);
+    const [y, m, d] = parseDateParts(row.d);
     const [hh, mm] = String(row.tm || "00:00:00").split(":").map(Number);
     return {
         day: Math.floor(Date.UTC(y, m - 1, d) / 1000),
@@ -565,7 +585,7 @@ router.get("/history", async (req, res) => {
             bars = bucketize(minuteRows, (t) => Math.floor(t / step) * step);
         } else {
             const daily = bucketize(raw.map((r) => ({ ...r, t: r.tday })), (t) => t);
-            if (resolution === "1D") {
+            if (resolution === "1D" || resolution === "D") {
                 bars = daily;
             } else if (resolution === "1W") {
                 // bucket by the Monday of each week (UTC)
