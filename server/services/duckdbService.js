@@ -3,14 +3,22 @@
 // Provides sub-100ms vectorized queries over hundreds of millions of historical rows
 // without touching MySQL or exhausting database connection pools.
 
-const duckdb = require("duckdb");
+// duckdb ships a native binary that needs a recent glibc. On hosts that cannot
+// load it (e.g. Hostinger shared/Business Node hosting) we keep the API alive
+// and let the backtest engine fall back to MySQL.
+let duckdb = null;
+try {
+    duckdb = require("duckdb");
+} catch (err) {
+    console.warn("[duckdb] native module unavailable, Parquet engine disabled:", err.message);
+}
 const path = require("path");
 const fs = require("fs");
 
 class DuckDBService {
     constructor() {
-        this.db = new duckdb.Database(":memory:");
-        this.connection = this.db.connect();
+        this.db = duckdb ? new duckdb.Database(":memory:") : null;
+        this.connection = this.db ? this.db.connect() : null;
         this.parquetDirs = [
             path.resolve(__dirname, "../data/parquet"),
             path.resolve(__dirname, "../../tmp/huggingface_cache"),
@@ -41,6 +49,7 @@ class DuckDBService {
      * Find matching parquet file or glob for a given symbol and optional expiry/year
      */
     findParquetPattern(symbol, expiryOrYear = null) {
+        if (!this.connection) return null;
         const sym = String(symbol || "").toUpperCase();
         for (const dir of this.parquetDirs) {
             if (!fs.existsSync(dir)) continue;
