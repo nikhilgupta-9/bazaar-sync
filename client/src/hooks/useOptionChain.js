@@ -12,6 +12,17 @@ const POLLING_INTERVALS = {
     LIVE_FALLBACK: 15000, // market open but no socket frames arriving
 };
 const LIVE_FRAME_STALE_MS = 20000;
+// Live socket frames only ever patch LTP/OI/volume/spot onto the ROWS
+// already loaded — the strike list, atmStrike, and greeks all come from a
+// REST load only (see `load` below) and the polling-fallback effect skips
+// reloading entirely whenever frames are fresh. Over a long live session
+// spot can drift far enough that the true ATM strike is no longer in the
+// originally-loaded row set (or a now-stale `atmStrike` picks the wrong
+// nearest row), so the ATM highlight silently locks onto a strike that was
+// correct only at page-load time. This refreshes the full snapshot on a
+// fixed cadence regardless of frame freshness so atmStrike/rows/greeks
+// never go stale for longer than this while the market is open.
+const FULL_REFRESH_MS = 60000;
 
 // A single contract (one strike's CE or PE) is flagged stale — amber ⚠, last
 // value carried forward — when its own last tick is older than this while the
@@ -135,6 +146,8 @@ export function useOptionChain(initialSymbol = "NIFTY") {
                                 ltp: t.ceLtp ?? row.ce.ltp,
                                 oi: t.ceOi ?? row.ce.oi,
                                 volume: t.ceVolume ?? row.ce.volume,
+                                buyQty: t.ceBuyQty ?? row.ce.buyQty,
+                                sellQty: t.ceSellQty ?? row.ce.sellQty,
                                 _tickAt: toMs(t.ceTs) ?? (ceTicked ? frameMs : row.ce._tickAt),
                             },
                             pe: {
@@ -142,14 +155,44 @@ export function useOptionChain(initialSymbol = "NIFTY") {
                                 ltp: t.peLtp ?? row.pe.ltp,
                                 oi: t.peOi ?? row.pe.oi,
                                 volume: t.peVolume ?? row.pe.volume,
+                                buyQty: t.peBuyQty ?? row.pe.buyQty,
+                                sellQty: t.peSellQty ?? row.pe.sellQty,
                                 _tickAt: toMs(t.peTs) ?? (peTicked ? frameMs : row.pe._tickAt),
                             },
                         };
                     });
+                    const nextSpot = frame.spot ?? prev.spotPrice;
+                    const nextVix = frame.vix ?? prev.vix;
+                    // spotChangePercent/vixChangePercent otherwise only came
+                    // from the REST payload (frozen until the next 60s full
+                    // refresh) even though spot/vix themselves were already
+                    // updating live every ~1s — the %, the header's own
+                    // reference point for "up/down today", looked stuck or
+                    // stale in between. Recomputed every frame instead, off
+                    // the same spotPrevClose/vixPrevClose the REST load
+                    // already resolved (see getPreviousDayClose).
+                    const spotChangePercent =
+                        nextSpot != null && prev.spotPrevClose
+                            ? Number((((nextSpot - prev.spotPrevClose) / prev.spotPrevClose) * 100).toFixed(2))
+                            : prev.spotChangePercent;
+                    const spotChange =
+                        nextSpot != null && prev.spotPrevClose != null
+                            ? Number((nextSpot - prev.spotPrevClose).toFixed(2))
+                            : prev.spotChange;
+                    const vixChangePercent =
+                        nextVix != null && prev.vixPrevClose
+                            ? Number((((nextVix - prev.vixPrevClose) / prev.vixPrevClose) * 100).toFixed(2))
+                            : prev.vixChangePercent;
                     return {
                         ...prev,
                         rows,
-                        spotPrice: frame.spot ?? prev.spotPrice,
+                        spotPrice: nextSpot,
+                        vix: nextVix,
+                        futurePrice: frame.futurePrice ?? prev.futurePrice,
+                        futureExpiry: frame.futureExpiry ?? prev.futureExpiry,
+                        spotChange,
+                        spotChangePercent,
+                        vixChangePercent,
                         isHistorical: false,
                         notice: null, // live ticks are flowing for this expiry again
                         timestamp: new Date().toISOString(),
@@ -157,7 +200,11 @@ export function useOptionChain(initialSymbol = "NIFTY") {
                 });
             },
             (status) => {
-                setMarketStatus((prev) => ({ ...prev, isOpen: status.marketOpen, feedConnected: status.feedConnected }));
+                setMarketStatus((prev) =>
+                    prev?.isMcx
+                        ? prev
+                        : { ...prev, isOpen: status.marketOpen, feedConnected: status.feedConnected }
+                );
             }
         );
         return unsubscribe;
@@ -172,12 +219,28 @@ export function useOptionChain(initialSymbol = "NIFTY") {
         pollingRef.current = setInterval(() => {
             const framesFresh = Date.now() - lastFrameAtRef.current < LIVE_FRAME_STALE_MS;
             if (framesFresh) return; // socket is doing the job — no REST churn
-            if (marketStatus.isOpen) setIsLive(false);
+            if (marketStatus.isOpen && !marketStatus.isMcx) setIsLive(false);
             load(symbol, expiryRef.current);
         }, interval);
 
         return () => {
             if (pollingRef.current) clearInterval(pollingRef.current);
+        };
+    }, [symbol, marketStatus.isOpen, marketStatus.isMcx, load]);
+
+    // --- full-snapshot refresh (keeps atmStrike/rows/greeks correct) -----
+    // Runs even while socket frames are flowing — see FULL_REFRESH_MS above.
+    // Without this, a live session's ATM highlight can freeze on whichever
+    // strike was nearest to spot when the page first loaded.
+    const fullRefreshRef = useRef(null);
+    useEffect(() => {
+        if (fullRefreshRef.current) clearInterval(fullRefreshRef.current);
+        if (!marketStatus.isOpen) return undefined;
+        fullRefreshRef.current = setInterval(() => {
+            load(symbol, expiryRef.current);
+        }, FULL_REFRESH_MS);
+        return () => {
+            if (fullRefreshRef.current) clearInterval(fullRefreshRef.current);
         };
     }, [symbol, marketStatus.isOpen, load]);
 

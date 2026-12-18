@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 // components/AuthBackground.jsx — Dynamic High-Fidelity Trading Canvas Backdrop
 // Features: Ambient Luminous Blur Orbs, Parallax Multi-Layer Candlesticks,
 // Realistic Dynamic Volume Bars, Glowing Trend Line & Live Floating Tickers.
@@ -20,6 +20,21 @@ const PALETTE = {
         indicator: "#38bdf8",
         grid: "rgba(255, 255, 255, 0.03)",
         vignette: "#030712e0",
+    },
+    ocean: {
+        bg: "#061a1f",
+        surface: "#0a2229",
+        red: "#f43f5e",
+        redBright: "#fb7185",
+        redGlow: "rgba(244, 63, 94, 0.35)",
+        green: "#14b8a6",
+        greenBright: "#2dd4bf",
+        greenGlow: "rgba(45, 212, 191, 0.4)",
+        particle: "#5eead4",
+        numberText: "#e0f2fe",
+        indicator: "#38bdf8",
+        grid: "rgba(45, 212, 191, 0.045)",
+        vignette: "#061a1fe0",
     },
     light: {
         bg: "#f1f5f9",
@@ -175,18 +190,21 @@ function buildParticles(count) {
 }
 
 const TICKERS = [
-    { key: "nifty", x: 45, y: 70, size: 14, anchor: "start", label: "NIFTY 50", base: 24354.85, volatility: 3.2, mode: "quote" },
-    { key: "banknifty", x: W - 45, y: 70, size: 14, anchor: "end", label: "BANKNIFTY", base: 51938.7, volatility: 8, mode: "quote" },
-    { key: "finnifty", x: 45, y: H * 0.62, size: 13, anchor: "start", label: "FINNIFTY", base: 22965.85, volatility: 4.5, mode: "quote" },
-    { key: "sensex", x: W - 45, y: H * 0.62, size: 13, anchor: "end", label: "SENSEX", base: 80424.7, volatility: 13, mode: "quote" },
+    { key: "nifty", x: 45, y: 70, size: 14, anchor: "start", label: "NIFTY 50", base: 24354.85, volatility: 3.2, mode: "quote", locale: "en-IN" },
+    { key: "banknifty", x: W - 45, y: 70, size: 14, anchor: "end", label: "BANKNIFTY", base: 51938.7, volatility: 8, mode: "quote", locale: "en-IN" },
+    { key: "btcusd", x: 45, y: H * 0.62, size: 13, anchor: "start", label: "BTC/USD", base: 97420.5, volatility: 22, mode: "quote", locale: "en-US" },
+    { key: "sensex", x: W - 45, y: H * 0.62, size: 13, anchor: "end", label: "SENSEX", base: 80424.7, volatility: 13, mode: "quote", locale: "en-IN" },
     { key: "todaypnl", x: 45, y: H * 0.88, size: 12, anchor: "start", label: "SIMULATED TODAY'S P&L", base: 24850, volatility: 380, mode: "pnl", pctBase: 1160000 },
     { key: "openpnl", x: W - 45, y: H * 0.88, size: 12, anchor: "end", label: "OPEN HEDGES P&L", base: -6120, volatility: 260, mode: "pnl", pctBase: 1160000 },
 ];
 
-function LiveTicker({ x, y, size, anchor, label, base, volatility, mode, pctBase, green, red, numberText }) {
+function LiveTicker({ x, y, size, anchor, label, base, volatility, mode, pctBase, locale = "en-IN", green, red, numberText }) {
     const [value, setValue] = useState(base);
 
     useEffect(() => {
+        if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+            return undefined;
+        }
         const id = setInterval(() => {
             setValue((v) => {
                 const next = v + (Math.random() - 0.5) * volatility;
@@ -205,7 +223,7 @@ function LiveTicker({ x, y, size, anchor, label, base, volatility, mode, pctBase
     const changeColor = up ? green : red;
 
     const line1 = isQuote
-        ? `${label}  ${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        ? `${label}  ${value.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
         : label;
     const line2 = isQuote
         ? `${arrow} ${sign}${change.toFixed(2)} (${sign}${pct.toFixed(2)}%)`
@@ -224,8 +242,8 @@ function LiveTicker({ x, y, size, anchor, label, base, volatility, mode, pctBase
 }
 
 export default function AuthBackground() {
-    const { isDark } = useTheme();
-    const p = isDark ? PALETTE.dark : PALETTE.light;
+    const { theme, isDark } = useTheme();
+    const p = PALETTE[theme] || (isDark ? PALETTE.dark : PALETTE.light);
     const particles = useMemo(() => buildParticles(24), []);
 
     const backCandles = useMemo(() => {
@@ -244,7 +262,7 @@ export default function AuthBackground() {
     }, []);
 
     return (
-        <div className="absolute inset-0 overflow-hidden select-none" aria-hidden="true" style={{ background: p.bg }}>
+        <div className="auth-bg-root absolute inset-0 overflow-hidden select-none" aria-hidden="true" style={{ background: p.bg }}>
             {/* Ambient Animated Luminous Mesh / Glowing Orbs */}
             <div className="pointer-events-none absolute inset-0 overflow-hidden">
                 {/* Emerald Orb Top-Left */}
@@ -287,6 +305,12 @@ export default function AuthBackground() {
                     15% { opacity: 0.7; }
                     85% { opacity: 0.5; }
                     100% { transform: translate(var(--drift, 0px), -105vh); opacity: 0; }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    .auth-bg-root * {
+                        animation: none !important;
+                        transition: none !important;
+                    }
                 }
             `}</style>
 

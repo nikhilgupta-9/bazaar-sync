@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { FiMaximize, FiMinimize, FiX, FiPlus, FiMinus } from "react-icons/fi";
 import TradingViewChart from "./TradingViewChart";
+import BuildupBadge from "./BuildupBadge";
 import { optionTicker } from "../lib/tvDatafeed";
 import { useTheme } from "../context/ThemeContext";
 
@@ -18,7 +19,7 @@ function formatExpiry(expiry) {
     return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
-export default function ContractChartModal({ symbol, strike, expiry, right, onClose, onAddLeg = null }) {
+export default function ContractChartModal({ symbol, strike, expiry, right, ceBuildup = null, peBuildup = null, onClose, onAddLeg = null }) {
     const { isDark } = useTheme();
     const [open, setOpen] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
@@ -42,8 +43,9 @@ export default function ContractChartModal({ symbol, strike, expiry, right, onCl
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const ticker = optionTicker(symbol, expiry, strike, right);
     const isCall = right === "CE";
+    const isFut = right === "FUT";
+    const ticker = optionTicker(symbol, expiry, strike, right);
 
     const [chartMode, setChartMode] = useState("contract"); // "contract" | "spot"
     const activeSymbol = chartMode === "contract" ? ticker : symbol;
@@ -59,7 +61,7 @@ export default function ContractChartModal({ symbol, strike, expiry, right, onCl
                 className={`w-screen max-w-none transition-all duration-300 ease-out flex flex-col overflow-hidden bg-white dark:bg-[#070e17] border-t border-gray-200 dark:border-white/10 shadow-2xl ${
                     isFullscreen
                         ? "fixed inset-0 h-screen w-screen rounded-none z-50"
-                        : "h-[90vh] sm:h-[92vh] w-full rounded-t-2xl sm:rounded-t-3xl"
+                        : "h-[90vh] sm:h-[92vh] w-full rounded-t-[5px] sm:rounded-t-[5px]"
                 } ${open ? "translate-y-0" : "translate-y-full"}`}
                 onClick={(e) => e.stopPropagation()}
             >
@@ -69,23 +71,25 @@ export default function ContractChartModal({ symbol, strike, expiry, right, onCl
                 {/* Header: contract, expiry, mode switch, leg actions, fullscreen, close */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 dark:border-white/10 bg-gray-50/90 dark:bg-[#0b1420]/90 px-3 sm:px-5 py-2.5">
                     <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-                        {/* Segmented Mode Switcher: Option Contract vs Spot Index */}
-                        <div className="flex items-center rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] p-0.5 shadow-xs">
+                        {/* Segmented Mode Switcher: Option/Future Contract vs Spot Index */}
+                        <div className="flex items-center rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] p-0.5 shadow-xs">
                             <button
                                 onClick={() => setChartMode("contract")}
-                                className={`rounded-lg px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
+                                className={`rounded-[5px] px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
                                     chartMode === "contract"
-                                        ? isCall
-                                            ? "bg-emerald-600 text-white shadow-xs"
-                                            : "bg-rose-600 text-white shadow-xs"
+                                        ? isFut
+                                            ? "bg-blue-600 text-white shadow-xs"
+                                            : isCall
+                                                ? "bg-emerald-600 text-white shadow-xs"
+                                                : "bg-rose-600 text-white shadow-xs"
                                         : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
                                 }`}
                             >
-                                {symbol} {strike} {right}
+                                {symbol} {isFut ? "FUT" : `${strike} ${right}`}
                             </button>
                             <button
                                 onClick={() => setChartMode("spot")}
-                                className={`rounded-lg px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
+                                className={`rounded-[5px] px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
                                     chartMode === "spot"
                                         ? "bg-blue-600 text-white shadow-xs"
                                         : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
@@ -96,8 +100,21 @@ export default function ContractChartModal({ symbol, strike, expiry, right, onCl
                         </div>
 
                         {chartMode === "contract" && (
-                            <span className="rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#121c2b] px-2.5 py-1 text-[11px] font-semibold text-gray-700 dark:text-gray-300 shadow-2xs">
+                            <span className="rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#121c2b] px-2.5 py-1 text-[11px] font-semibold text-gray-700 dark:text-gray-300 shadow-2xs">
                                 Exp: {formatExpiry(expiry)}
+                            </span>
+                        )}
+                        {chartMode === "contract" && !isFut && (ceBuildup || peBuildup) && (
+                            <span className="flex items-center gap-1.5 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#121c2b] px-2.5 py-1 text-[11px] font-semibold text-gray-500 dark:text-gray-400 shadow-2xs">
+                                <span className="flex items-center gap-1">
+                                    <span className="text-emerald-600 dark:text-emerald-400">CE</span>
+                                    <BuildupBadge code={ceBuildup} />
+                                </span>
+                                <span className="text-gray-300 dark:text-gray-700">|</span>
+                                <span className="flex items-center gap-1">
+                                    <span className="text-rose-600 dark:text-rose-400">PE</span>
+                                    <BuildupBadge code={peBuildup} />
+                                </span>
                             </span>
                         )}
                         <span className="hidden sm:inline text-[11.5px] font-medium text-gray-500 dark:text-gray-400">
@@ -109,31 +126,39 @@ export default function ContractChartModal({ symbol, strike, expiry, right, onCl
                         {onAddLeg && chartMode === "contract" && (
                             <div className="mr-1 flex items-center gap-1.5">
                                 <button
-                                    onClick={() => onAddLeg("buy")}
-                                    className="flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 cursor-pointer"
+                                    onClick={() => {
+                                        if (typeof onAddLeg === "function") {
+                                            onAddLeg.length >= 2 ? onAddLeg(right, "buy") : onAddLeg("buy");
+                                        }
+                                    }}
+                                    className="flex items-center gap-1 rounded-[5px] bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 cursor-pointer"
                                 >
                                     <FiPlus size={14} />
-                                    <span>Buy Leg</span>
+                                    <span>Buy {isFut ? "Future" : "Leg"}</span>
                                 </button>
                                 <button
-                                    onClick={() => onAddLeg("sell")}
-                                    className="flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 cursor-pointer"
+                                    onClick={() => {
+                                        if (typeof onAddLeg === "function") {
+                                            onAddLeg.length >= 2 ? onAddLeg(right, "sell") : onAddLeg("sell");
+                                        }
+                                    }}
+                                    className="flex items-center gap-1 rounded-[5px] bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 cursor-pointer"
                                 >
                                     <FiMinus size={14} />
-                                    <span>Sell Leg</span>
+                                    <span>Sell {isFut ? "Future" : "Leg"}</span>
                                 </button>
                             </div>
                         )}
                         <button
                             onClick={() => setIsFullscreen((f) => !f)}
-                            className="rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] p-2 text-gray-600 dark:text-gray-300 shadow-xs transition hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-white cursor-pointer"
+                            className="rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] p-2 text-gray-600 dark:text-gray-300 shadow-xs transition hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-white cursor-pointer"
                             title={isFullscreen ? "Dock Chart" : "Expand Fullscreen"}
                         >
                             {isFullscreen ? <FiMinimize size={16} /> : <FiMaximize size={16} />}
                         </button>
                         <button
                             onClick={handleClose}
-                            className="rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] p-2 text-gray-600 dark:text-gray-300 shadow-xs transition hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-white cursor-pointer"
+                            className="rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] p-2 text-gray-600 dark:text-gray-300 shadow-xs transition hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-white cursor-pointer"
                             title="Close Chart"
                         >
                             <FiX size={18} />
@@ -143,7 +168,7 @@ export default function ContractChartModal({ symbol, strike, expiry, right, onCl
 
                 {/* TradingView terminal — full screen width */}
                 <div className="min-h-0 flex-1 w-full bg-white dark:bg-[#0b1420]">
-                    <TradingViewChart key={`${activeSymbol}_${isDark ? "dark" : "light"}`} symbol={activeSymbol} interval="5" height="100%" />
+                    <TradingViewChart key={`${activeSymbol}_${isDark ? "dark" : "light"}`} symbol={activeSymbol} interval="5" height="100%" contextKey="contract-modal" />
                 </div>
             </div>
         </div>

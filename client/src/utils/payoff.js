@@ -57,13 +57,20 @@ export function evaluationExpiryOf(legs) {
 }
 
 function legPayoffAtPrice(leg, price, evaluationExpiry) {
-    const isLaterDated = evaluationExpiry && leg.expiry && leg.expiry > evaluationExpiry;
     let value;
-    if (isLaterDated && leg.iv != null) {
-        const t = yearsBetweenExpiries(evaluationExpiry, leg.expiry);
-        value = bsPrice({ spot: price, strike: leg.strike, t, vol: leg.iv / 100, right: leg.type });
+    if (leg.type === "FUT") {
+        // A future has no strike/intrinsic-value kink — its value at any
+        // underlying price IS that price, linearly, both above and below
+        // entry (no floor at 0 the way option intrinsic value has).
+        value = price;
     } else {
-        value = leg.type === "CE" ? Math.max(0, price - leg.strike) : Math.max(0, leg.strike - price);
+        const isLaterDated = evaluationExpiry && leg.expiry && leg.expiry > evaluationExpiry;
+        if (isLaterDated && leg.iv != null) {
+            const t = yearsBetweenExpiries(evaluationExpiry, leg.expiry);
+            value = bsPrice({ spot: price, strike: leg.strike, t, vol: leg.iv / 100, right: leg.type });
+        } else {
+            value = leg.type === "CE" ? Math.max(0, price - leg.strike) : Math.max(0, leg.strike - price);
+        }
     }
     const pnlPerUnit = leg.action === "buy" ? value - leg.premium : leg.premium - value;
     return pnlPerUnit * legMultiplier(leg);
@@ -91,11 +98,33 @@ export function computePayoffCurve(legs, { minPrice, maxPrice, steps = 120 }) {
         }
     }
 
-    const sortedPrices = Array.from(priceSet).sort((a, b) => a - b);
-    return sortedPrices.map((price) => ({
+    let sortedPrices = Array.from(priceSet).sort((a, b) => a - b);
+    let initialCurve = sortedPrices.map((price) => ({
         price,
         pnl: Math.round(totalPayoffAtPrice(legs, price, evaluationExpiry) * 100) / 100,
     }));
+
+    // Find exact zero crossings (breakevens) and ensure they are sampled
+    // so the payoff curve has precise zero-crossing vertices.
+    const beCrossings = computeBreakevens(initialCurve);
+    if (beCrossings.length > 0) {
+        let added = false;
+        for (const be of beCrossings) {
+            if (be >= minPrice && be <= maxPrice && !priceSet.has(be)) {
+                priceSet.add(be);
+                added = true;
+            }
+        }
+        if (added) {
+            sortedPrices = Array.from(priceSet).sort((a, b) => a - b);
+            return sortedPrices.map((price) => ({
+                price,
+                pnl: Math.round(totalPayoffAtPrice(legs, price, evaluationExpiry) * 100) / 100,
+            }));
+        }
+    }
+
+    return initialCurve;
 }
 
 // Breakevens: zero crossings of the payoff curve, linear-interpolated.
@@ -140,7 +169,12 @@ export function computeMaxProfitLoss(legs, curve) {
     for (const leg of legs) {
         const mult = legMultiplier(leg);
         const sign = leg.action === "buy" ? 1 : -1;
-        if (leg.type === "CE") {
+        if (leg.type === "CE" || leg.type === "FUT") {
+            // A future's value AT price IS the price — as price -> +inf its
+            // P&L is unbounded exactly like a call's upside, and as price ->
+            // 0 it's bounded (floor at -premium*mult for a long, or
+            // +premium*mult for a short) exactly like a call's downside is
+            // bounded at its intrinsic floor of 0. Same classification bucket.
             netCallSlope += sign * mult;
         } else if (leg.type === "PE") {
             netPutSlope += sign * mult;
@@ -193,9 +227,16 @@ export function computeRiskRewardRatio(maxProfit, maxLoss) {
 // `t` years remaining (today's time-to-expiry, not entry time-to-expiry).
 // This is what makes the "Today" curve smooth/curved near the money, unlike
 // the kinked intrinsic-only "Expiry" curve from computePayoffCurve.
-function legMarkToMarketAtPrice(leg, price, t) {
-    if (leg.iv == null) return null; // can't reprice without an IV snapshot
-    const theoPrice = bsPrice({ spot: price, strike: leg.strike, t, vol: leg.iv / 100, right: leg.type });
+function legMarkToMarketAtPrice(leg, price, t, fallbackIv = 18.0) {
+    // A future has no time value to decay — its "today" value equals its
+    // expiry value (linear in price), so the mark-to-market curve and the
+    // expiry curve are identical for a futures leg.
+    if (leg.type === "FUT") {
+        const pnlPerUnit = leg.action === "buy" ? price - leg.premium : leg.premium - price;
+        return pnlPerUnit * legMultiplier(leg);
+    }
+    const iv = (leg.iv != null && Number(leg.iv) > 0) ? Number(leg.iv) : (Number(fallbackIv) || 18.0);
+    const theoPrice = bsPrice({ spot: price, strike: leg.strike, t, vol: iv / 100, right: leg.type });
     const pnlPerUnit = leg.action === "buy" ? theoPrice - leg.premium : leg.premium - theoPrice;
     return pnlPerUnit * legMultiplier(leg);
 }
@@ -207,12 +248,12 @@ function legMarkToMarketAtPrice(leg, price, t) {
 // legs don't share an expiry) rather than one shared `fallbackYearsRemaining`
 // applied to every leg — which remains the behavior for legs with no
 // `expiry` field, or when `nowMs` is omitted (unchanged from before).
-export function addMarkToMarketCurve(curve, legs, fallbackYearsRemaining, nowMs) {
+export function addMarkToMarketCurve(curve, legs, fallbackYearsRemaining, nowMs, fallbackIv = 18.0) {
     return curve.map((point) => {
         let sum = 0;
         for (const leg of legs) {
             const t = leg.expiry && nowMs != null ? yearsToExpiry(leg.expiry, nowMs) : fallbackYearsRemaining;
-            const v = legMarkToMarketAtPrice(leg, point.price, t);
+            const v = legMarkToMarketAtPrice(leg, point.price, t, fallbackIv);
             if (v == null) return { ...point, todayPnl: null };
             sum += v;
         }
@@ -224,7 +265,9 @@ export function addMarkToMarketCurve(curve, legs, fallbackYearsRemaining, nowMs)
 // approximation: a 1-standard-deviation price move over time t is
 // spot * IV * sqrt(t). Uses the ATM IV as the representative volatility.
 export function computeExpectedMove(spot, atmIvPercent, yearsRemaining) {
-    const sigma = spot * (atmIvPercent / 100) * Math.sqrt(yearsRemaining);
+    const t = Math.max(1 / 365, yearsRemaining || 0);
+    const iv = Math.max(1, atmIvPercent || 18);
+    const sigma = spot * (iv / 100) * Math.sqrt(t);
     return {
         minus2sd: spot - 2 * sigma, minus1sd: spot - sigma,
         plus1sd: spot + sigma, plus2sd: spot + 2 * sigma,
@@ -237,8 +280,10 @@ export function computeExpectedMove(spot, atmIvPercent, yearsRemaining) {
 // sums the probability mass over price ranges where the curve is profitable.
 // This is a numeric approximation for display, not a precise pricing model.
 export function computePOP(curve, spot, atmIvPercent, yearsRemaining) {
-    if (!curve || !curve.length || !spot || !atmIvPercent || !yearsRemaining || yearsRemaining <= 0) return null;
-    const sigma = spot * (atmIvPercent / 100) * Math.sqrt(yearsRemaining);
+    if (!curve || !curve.length || !spot) return null;
+    const t = Math.max(1 / 365, yearsRemaining || 0);
+    const iv = Math.max(1, atmIvPercent || 18);
+    const sigma = spot * (iv / 100) * Math.sqrt(t);
     if (!sigma || isNaN(sigma)) return null;
     let pop = 0;
     for (let i = 1; i < curve.length; i++) {

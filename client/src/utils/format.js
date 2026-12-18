@@ -32,6 +32,7 @@ export function formatDateTime(dateString) {
     try {
         const date = new Date(dateString);
         return date.toLocaleString("en-IN", {
+            timeZone: "Asia/Kolkata",
             day: "2-digit",
             month: "short",
             year: "numeric",
@@ -43,6 +44,46 @@ export function formatDateTime(dateString) {
     } catch {
         return dateString;
     }
+}
+
+export function formatIstShortDateTime(dateString) {
+    if (!dateString) return "—";
+    try {
+        const date = new Date(dateString);
+        if (Number.isNaN(date.getTime())) return String(dateString);
+        const formatted = date
+            .toLocaleString("en-IN", {
+                timeZone: "Asia/Kolkata",
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: true,
+            })
+            .replace(/\b(am|pm)\b/gi, (m) => m.toUpperCase());
+        return `${formatted} IST`;
+    } catch {
+        return String(dateString);
+    }
+}
+
+export function formatIstDateLabel(ymdStr) {
+    if (!ymdStr) return "—";
+    const clean = String(ymdStr).slice(0, 10);
+    const [y, m, d] = clean.split("-").map(Number);
+    if (!y || !m || !d) return clean;
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return `${String(d).padStart(2, "0")} ${months[m - 1]} ${y}`;
+}
+
+export function formatTime12h(hhmmss) {
+    if (!hhmmss) return "";
+    const [hh, mm] = String(hhmmss).split(":").map(Number);
+    if (!Number.isFinite(hh) || !Number.isFinite(mm)) return "";
+    const suffix = hh >= 12 ? "PM" : "AM";
+    const h12 = hh % 12 === 0 ? 12 : hh % 12;
+    return `${String(h12).padStart(2, "0")}:${String(mm).padStart(2, "0")} ${suffix}`;
 }
 
 export function formatNumber(value) {

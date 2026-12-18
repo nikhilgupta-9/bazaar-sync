@@ -32,11 +32,12 @@ export default function SlTgModal({ leg, symbol, draft, onDraftChange, onClose, 
             : "Applied automatically when you Run Simulation — once this leg's own running P&L crosses either threshold, its P&L freezes at that minute while other legs keep going.";
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs px-4" onClick={onClose}>
-            <div className="w-full max-w-sm rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:px-4" onClick={onClose}>
+            <div role="dialog" aria-modal="true" aria-labelledby="sltg-modal-title" className="w-full sm:max-w-sm max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border-t sm:border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="w-10 h-1 rounded-full bg-gray-300 dark:bg-white/20 mx-auto mb-3 sm:hidden" />
                 <div className="mb-1 flex items-center justify-between">
-                    <h3 className="text-sm font-black text-gray-900 dark:text-gray-100">Stop Loss / Target</h3>
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Close">
+                    <h3 id="sltg-modal-title" className="text-sm font-black text-gray-900 dark:text-gray-100">Stop Loss / Target</h3>
+                    <button type="button" onClick={onClose} className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer" aria-label="Close">
                         <FiX size={16} />
                     </button>
                 </div>

@@ -1,4 +1,5 @@
 import React from "react";
+import ThemeSelect from "./ThemeSelect";
 const SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY"];
 const STRIKE_RANGES = [
     { label: "All", value: null },
@@ -36,15 +37,16 @@ export default function SettingsSidebar({
             {expiries?.length > 0 && (
                 <div className="mb-4">
                     <label className="mb-1 block text-xs font-medium text-gray-500">Expiry</label>
-                    <select
+                    <ThemeSelect
                         value={selectedExpiry}
                         onChange={(e) => onExpiryChange(e.target.value)}
-                        className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                        aria-label="Select expiry"
+                        className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
                     >
                         {expiries.map((exp) => (
                             <option key={exp} value={exp}>{exp}</option>
                         ))}
-                    </select>
+                    </ThemeSelect>
                 </div>
             )}
 

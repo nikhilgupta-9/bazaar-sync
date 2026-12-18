@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import {
   fetchSimulatorDates,
   fetchSimulatorChain,
+  fetchSimulatorFutures,
+  fetchNseHolidays,
   runSimulatorReplay,
 } from "../services/simulatorApi";
 import { fetchSymbolList } from "../services/optionChainApi";
-import { saveStrategy } from "../services/strategiesApi";
-import SaveButton from "../components/SaveButton";
 import SavedStrategiesModal from "../components/SavedStrategiesModal";
+import ConfirmDialog from "../components/ConfirmDialog";
 import ContractChartModal from "../components/ContractChartModal";
-import { SymbolLogo, getSymbolMeta } from "../utils/symbolIcons";
+import ThemeSelect from "../components/ThemeSelect";
+import { SymbolLogo, getSymbolMeta, MCX_SYMBOLS } from "../utils/symbolIcons";
 import { formatPrice } from "../utils/format";
 import {
   computePayoffCurve,
@@ -39,8 +42,9 @@ import PayoffChart from "../components/PayoffChart";
 import PresetStrategies from "../components/PresetStrategies";
 import CandlestickChart from "../components/CandlestickChart";
 import StrategyChart from "../components/StrategyChart";
+import StrategyTradingViewChart from "../components/StrategyTradingViewChart";
 import { SlCalender } from "react-icons/sl";
-import { FiSettings, FiTrash2, FiRefreshCw, FiArchive, FiChevronLeft, FiChevronRight, FiChevronsLeft, FiChevronsRight, FiRotateCcw } from "react-icons/fi";
+import { FiPower, FiSettings, FiTrash2, FiRefreshCw, FiArchive, FiChevronLeft, FiChevronRight, FiChevronsLeft, FiChevronsRight, FiRotateCcw, FiTarget, FiEye, FiFolder, FiZap, FiChevronDown, FiBarChart2, FiTrendingUp, FiDroplet, FiBriefcase, FiLink, FiList, FiClock, FiLayout } from "react-icons/fi";
 import { useSpanMargin } from "../hooks/useSpanMargin";
 
 const DEFAULT_INDEX_LOT_SIZES = {
@@ -98,12 +102,12 @@ const CHART_TABS = [
 
 function formatRiskReward(profit, loss, rewardRiskMode) {
   if (profit == null || loss == null) return "—";
-  if (loss === "Unlimited") return rewardRiskMode ? "0.00 : 1" : "1 : ∞";
-  if (profit === "Unlimited") return rewardRiskMode ? "∞ : 1" : "1 : 0.00";
+  if (loss === "Unlimited" || profit === "Unlimited") return "N/A";
   if (typeof profit !== "number" || typeof loss !== "number") return "—";
   const p = Math.abs(profit);
   const l = Math.abs(loss);
-  if (p === 0 || l === 0) return "—";
+  if (l < 0.01) return "N/A";
+  if (p < 0.01) return "N/A";
   if (rewardRiskMode) {
     return `${(p / l).toFixed(2)} : 1`;
   }
@@ -123,6 +127,29 @@ function loadFavorites() {
   } catch {
     return DEFAULT_FAVORITES;
   }
+}
+
+function ActionTooltip({ label, children, side = "top" }) {
+  if (!label) return children;
+  return (
+    <div className="relative group inline-flex items-center justify-center">
+      {children}
+      <div
+        className={`pointer-events-none absolute ${
+          side === "top" ? "bottom-full mb-1.5" : "top-full mt-1.5"
+        } left-1/2 -translate-x-1/2 z-50 hidden group-hover:flex flex-col items-center whitespace-nowrap transition-all duration-150`}
+      >
+        <div className="rounded bg-neutral-900/95 dark:bg-black px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold text-white shadow-xl ring-1 ring-white/10 tracking-wide">
+          {label}
+        </div>
+        <div
+          className={`w-0 h-0 border-x-4 border-x-transparent ${
+            side === "top" ? "border-t-4 border-t-neutral-900/95 dark:border-t-black" : "border-b-4 border-b-neutral-900/95 dark:border-b-black"
+          }`}
+        />
+      </div>
+    </div>
+  );
 }
 
 // Positions the user has placed (buy/sell legs) survive expiry/time/DATE
@@ -207,15 +234,18 @@ function saveUpcomingPositions(sym, entries) {
 // toggles favorites, which the pill's chevrons cycle through) — kept as its
 // own local copy rather than a shared import since each page owns its own
 // symbol-picker state independently (see StrategyBuilder.jsx for the sibling).
-function SymbolOption({ sym, active, isFav, onPick, onToggleFav }) {
+function SymbolOption({ sym, active, isFav, onPick, onToggleFav, disabled = false }) {
   const meta = getSymbolMeta(sym);
   return (
     <div
-      onClick={() => onPick(sym)}
-      className={`flex items-center justify-between px-3 py-2 cursor-pointer transition rounded-lg mx-1 my-0.5 ${
-        active
-          ? "bg-emerald-50/80 text-emerald-900 font-bold dark:bg-emerald-950/50 dark:text-emerald-300"
-          : "hover:bg-gray-50 text-gray-800 dark:text-gray-200 dark:hover:bg-gray-800/60"
+      onClick={() => !disabled && onPick(sym)}
+      title={disabled ? "No live/historical data yet — coming soon" : undefined}
+      className={`flex items-center justify-between px-3 py-2 transition rounded-[5px] mx-1 my-0.5 ${
+        disabled
+          ? "opacity-50 cursor-not-allowed"
+          : active
+          ? "bg-emerald-50/80 text-emerald-900 font-bold dark:bg-emerald-950/50 dark:text-emerald-300 cursor-pointer"
+          : "hover:bg-gray-50 text-gray-800 dark:text-gray-200 dark:hover:bg-gray-800/60 cursor-pointer"
       }`}
     >
       <div className="flex items-center gap-2.5 min-w-0">
@@ -225,19 +255,57 @@ function SymbolOption({ sym, active, isFav, onPick, onToggleFav }) {
           <div className="text-micro text-gray-400 truncate max-w-[140px]">{meta.name || sym}</div>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleFav(sym);
-        }}
-        className={`px-1.5 py-0.5 text-xs transition ${
-          isFav ? "text-amber-500 hover:text-amber-600 scale-110" : "text-gray-300 hover:text-gray-400 dark:text-gray-600"
-        }`}
-        title={isFav ? "Remove from favorites" : "Add to favorites"}
-      >
-        ★
-      </button>
+      {disabled ? (
+        <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase text-gray-400 border border-gray-300 dark:border-white/10 rounded shrink-0">
+          Soon
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFav(sym);
+          }}
+          className={`px-1.5 py-0.5 text-xs transition ${
+            isFav ? "text-amber-500 hover:text-amber-600 scale-110" : "text-gray-300 hover:text-gray-400 dark:text-gray-600"
+          }`}
+          title={isFav ? "Remove from favorites" : "Add to favorites"}
+        >
+          ★
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** One tab (Index / MCX / Stocks) in the symbol picker's tab bar — real icon + label + count, active tab underlined. */
+function SymbolTab({ icon: Icon, label, count, active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 text-[12px] font-bold border-b-2 transition cursor-pointer ${
+        active
+          ? "border-emerald-600 text-emerald-700 dark:text-emerald-400"
+          : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+      }`}
+    >
+      <Icon size={13} className="shrink-0" />
+      <span>{label}</span>
+      <span className="text-[10px] font-normal text-gray-400">({count})</span>
+    </button>
+  );
+}
+
+/** Labelled group header used only while a search query is active (spans every category at once, so tabs don't apply). */
+function SymbolCategoryGroup({ icon: Icon, label, children }) {
+  return (
+    <div className="border-b border-gray-100 dark:border-white/5 last:border-b-0">
+      <div className="flex items-center gap-2 px-3 py-1.5 text-[11px] font-extrabold text-gray-500 dark:text-gray-400">
+        <Icon size={12} className="shrink-0" />
+        <span>{label}</span>
+      </div>
+      <div className="pb-1">{children}</div>
     </div>
   );
 }
@@ -248,8 +316,39 @@ function SymbolOption({ sym, active, isFav, onPick, onToggleFav }) {
 // returned per-strike by simulatorController.js's /chain endpoint.
 const DEFAULT_COLUMNS = {
   oi: true, callDelta: true, putDelta: true, iv: false,
-  theta: false, vega: false, gamma: false,
+  theta: false, vega: false, gamma: false, lot: false, oiChange: false,
 };
+
+// ATM Based On choices — same idea as StrategyBuilder.jsx's atmBasis.
+const ATM_BASIS_OPTIONS = [
+  ["spot", "Spot"],
+  ["future", "Future"],
+  ["synth", "Synth Future"],
+];
+
+// Small iOS-style toggle switch standing in for a plain checkbox in the
+// Chain Settings panel — same visual language as the reference design.
+function ToggleSwitch({ checked, onChange, label }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-2 py-1 text-xs text-gray-700 dark:text-gray-300">
+      <span className="select-none font-medium">{label}</span>
+      <button
+        type="button"
+        onClick={onChange}
+        aria-pressed={checked}
+        className={`relative inline-flex h-[18px] w-8 shrink-0 appearance-none items-center rounded-full border-0 p-0 outline-none transition-colors cursor-pointer ${
+          checked ? "bg-emerald-600" : "bg-gray-300 dark:bg-white/15"
+        }`}
+      >
+        <span
+          className={`absolute left-0.5 h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+            checked ? "translate-x-[14px]" : "translate-x-0"
+          }`}
+        />
+      </button>
+    </label>
+  );
+}
 
 function formatDelta(value) {
   return value == null || Number.isNaN(value) ? "-" : Number(value).toFixed(2);
@@ -417,6 +516,33 @@ function legFromRow(row, right, action, expiry, lotSize, date, time) {
   };
 }
 
+// A futures leg, from the FUT dropdown's Buy/Sell buttons. `type: "FUT"` —
+// payoff.js treats it as a plain linear (delta=1, no gamma/theta/vega)
+// instrument: payoff per unit = price - premium (buy) / premium - price
+// (sell), no strike/intrinsic-value kink, no IV repricing. `strike` is left
+// null (futures aren't struck); `expiry` is still the real contract expiry,
+// since a leg's evaluation-expiry logic in payoff.js keys off that field.
+function legFromFuture(fut, action, lotSize, date, time) {
+  return {
+    id: ++legIdCounter,
+    action,
+    type: "FUT",
+    strike: null,
+    premium: fut?.ltp ?? 0,
+    qty: 1,
+    lotSize,
+    iv: null,
+    delta: 1,
+    gamma: 0,
+    theta: 0,
+    vega: 0,
+    expiry: fut?.expiry,
+    date,
+    time,
+    active: true,
+  };
+}
+
 export function isLegUpcoming(leg, currDate, currTime) {
   if (!leg) return false;
 
@@ -474,6 +600,16 @@ function formatMarginCompact(v) {
   return formatPrice(v);
 }
 
+// Open interest in the compact Indian form the FUT dropdown shows (1.6Cr, 12.3L).
+function formatOiCompact(v) {
+  if (v == null || !Number.isFinite(v) || v === 0) return "—";
+  const a = Math.abs(v);
+  if (a >= 1e7) return `${(v / 1e7).toFixed(2)}Cr`;
+  if (a >= 1e5) return `${(v / 1e5).toFixed(2)}L`;
+  if (a >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+  return String(v);
+}
+
 let toastIdCounter = 0;
 
 // `embeddedSymbol` / `hideChrome` are set only when Simulator is rendered
@@ -491,6 +627,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   const initialJumpRef = useRef(embeddedSymbol ? null : searchParams.get("jump"));
   const atmRowRef = useRef(null);
   const chainScrollRef = useRef(null);
+  const raf2Ref = useRef(null);
   // Running last-good value per (strike, side, field) for the currently
   // viewed symbol/date/expiry — powers historical carry-forward while
   // scrubbing (see carryForwardRows). Reset whenever the underlying series
@@ -536,7 +673,12 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   const niftyChartRef = useRef(null);
 
   const [savedOpen, setSavedOpen] = useState(false);
-  const [hideChain, setHideChain] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  // Holds the symbol the user is trying to switch TO while the mandatory
+  // "you will lose your progress" confirm is open; null means no switch is
+  // pending. Set by requestSymbolSwitch, consumed by the ConfirmDialog below.
+  const [pendingSwitchSymbol, setPendingSwitchSymbol] = useState(null);
+  const [mobileView, setMobileView] = useState("all"); // 'all' | 'chain' | 'payoff' | 'positions' | 'upcoming'
   const [legsTopFirst, setLegsTopFirst] = useState(true);
   const [slTgEditId, setSlTgEditId] = useState(null);
   // SL/TG hit notifications (top-right stack) — see TradeAlertToasts.
@@ -546,12 +688,16 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   const [columns, setColumns] = useState(DEFAULT_COLUMNS);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [expiryDropdownOpen, setExpiryDropdownOpen] = useState(false);
+  const [atmBasis, setAtmBasis] = useState("spot"); // 'spot' | 'future' | 'synth'
+  const [showAtmDistance, setShowAtmDistance] = useState(false);
 
   function toggleColumn(key) {
     setColumns((prev) => ({ ...prev, [key]: !prev[key] }));
   }
   function resetChainSettings() {
     setColumns(DEFAULT_COLUMNS);
+    setAtmBasis("spot");
+    setShowAtmDistance(false);
   }
 
   const [replayData, setReplayData] = useState(null);
@@ -646,6 +792,19 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
 
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [calendarYm, setCalendarYm] = useState(null); // { y, m } (m: 1-12), which month the popover shows
+  // {date: holidayName} for whichever year the calendar is currently
+  // showing (plus a year either side, since a month grid can show
+  // leading/trailing days from the adjacent year — see calendarDays).
+  // Only years actually seeded in `nse_holidays` come back populated; an
+  // un-seeded year's holidays just fall back to the generic "Exchange
+  // Holiday" tooltip below, never a guessed name.
+  const [holidayNames, setHolidayNames] = useState({});
+  useEffect(() => {
+    if (!calendarYm) return;
+    fetchNseHolidays([calendarYm.y - 1, calendarYm.y, calendarYm.y + 1])
+      .then(setHolidayNames)
+      .catch(() => setHolidayNames({}));
+  }, [calendarYm?.y]);
   const [pendingDate, setPendingDate] = useState(null); // day picked in the popover, not applied until OK
   const [pendingTime, setPendingTime] = useState(null); // nearest REAL stored time to whatever hour/minute is picked
   const [pendingHour, setPendingHour] = useState(null); // "HH" the user clicked — purely visual selection
@@ -679,8 +838,28 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   const [favorites, setFavorites] = useState(loadFavorites);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
+  const [expandedCategory, setExpandedCategory] = useState("index"); // 'index' | 'mcx' | 'stocks' | null
   // Mini contract-chart popup, opened from the small chart icon on hover.
   const [chartModal, setChartModal] = useState(null); // { strike, right } | null
+
+  // FUT dropdown (Expiry | LTP | Lots table) — click the FUT figure in the
+  // header to see every stored future contract for this instant, not just
+  // the nearest one. Selecting a row just changes which contract's price is
+  // shown in the FUT figure (cosmetic — doesn't affect legs/payoff).
+  const [futDropdownOpen, setFutDropdownOpen] = useState(false);
+  const [futList, setFutList] = useState([]);
+  const [futListLoading, setFutListLoading] = useState(false);
+  const [selectedFutExpiry, setSelectedFutExpiry] = useState(null);
+  // The SPOT/VIX/FUT row's container needs `overflow-x-auto` (so it scrolls
+  // on narrow screens) — per the CSS spec that forces overflow-y to also
+  // clip ("if one axis is visible and the other isn't, visible computes to
+  // auto"), which silently clipped this dropdown's absolutely-positioned
+  // panel even though the click handler fired fine (no JS error, state did
+  // toggle — it just never became visible). Rendered through a portal into
+  // document.body instead, positioned from the trigger button's own
+  // bounding rect, so it's no longer a descendant of that clipping ancestor.
+  const futButtonRef = useRef(null);
+  const [futDropdownPos, setFutDropdownPos] = useState(null);
 
   useEffect(() => {
     try {
@@ -698,20 +877,35 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
     () => symbolList.stocks.filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
     [symbolList, pickerQuery],
   );
+  const filteredMcx = useMemo(
+    () => MCX_SYMBOLS.filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
+    [pickerQuery],
+  );
+
+  function toggleCategory(key) {
+    setExpandedCategory(key);
+  }
 
   // Chevrons cycle through favorites only; the pill opens the full
-  // searchable dropdown to jump anywhere. The symbol-reset useEffect above
-  // already clears legs/dates/chain state on any setSymbol call.
+  // searchable dropdown to jump anywhere. Switching never applies instantly —
+  // requestSymbolSwitch below gates it behind the mandatory "you will lose
+  // your progress" confirm (positions are never carried across a switch, see
+  // pendingSwitchSymbol's onConfirm).
+  function requestSymbolSwitch(next) {
+    if (next === symbol) return;
+    setPendingSwitchSymbol(next);
+  }
+
   function cycleSymbol(dir) {
     if (favorites.length < 2) return;
     const idx = favorites.indexOf(symbol);
     const base = idx >= 0 ? idx : 0;
     const next = favorites[(base + dir + favorites.length) % favorites.length];
-    setSymbol(next);
+    requestSymbolSwitch(next);
   }
 
   function pickSymbol(sym) {
-    setSymbol(sym);
+    requestSymbolSwitch(sym);
     setPickerOpen(false);
     setPickerQuery("");
   }
@@ -720,8 +914,21 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
     setFavorites((prev) => (prev.includes(sym) ? prev.filter((s) => s !== sym) : [...prev, sym]));
   }
 
-  // Reset everything when the symbol changes.
+  // Reset everything when the symbol changes. The legs/upcoming-positions
+  // clear only runs when `symbol` actually differs from the last value this
+  // effect saw — comparing against a stored previous value, not a one-shot
+  // "have I run yet" flag, because React 18 StrictMode double-invokes this
+  // effect once in dev (mount → cleanup → mount again) with `symbol`
+  // unchanged; a one-shot flag misreads that phantom second run as a real
+  // switch and wipes legs right after a same-symbol page refresh. Comparing
+  // the actual value stays correct across the double-invoke since `symbol`
+  // is identical both times. A true switch (gated by the mandatory confirm
+  // in requestSymbolSwitch) always discards progress — never restore a prior
+  // symbol's saved legs/positions.
+  const prevSymbolRef = useRef(symbol);
   useEffect(() => {
+    const isSwitch = prevSymbolRef.current !== symbol;
+    prevSymbolRef.current = symbol;
     setDates([]);
     setDatesLoaded(false);
     setSparseDates([]);
@@ -731,13 +938,18 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
     setLiveChain(null);
     setChainError(null);
     setScrubError(null);
-    setLegs(loadSavedLegs(symbol));
-    setUpcomingPositions(loadUpcomingPositions(symbol));
+    if (isSwitch) {
+      setLegs([]);
+      setUpcomingPositions([]);
+    }
     setReplayData(null);
     setReplayError(null);
     setChartTab("payoff");
     setCalendarYm(null);
     setChartModal(null);
+    setFutDropdownOpen(false);
+    setFutList([]);
+    setSelectedFutExpiry(null);
     lastGoodChainRef.current = new Map();
     fetchSimulatorDates(symbol)
       .then((res) => {
@@ -926,6 +1138,8 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   function loadChain(date, expiry, time) {
     setChainError(null);
     setScrubError(null); // a fresh full chain load supersedes any earlier scrub failure
+    setFutList([]);
+    setSelectedFutExpiry(null);
     // New series (different day/expiry) — start carry-forward from scratch.
     lastGoodChainRef.current = new Map();
     fetchSimulatorChain(symbol, { date, expiry, time })
@@ -1042,6 +1256,13 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   // table but no longer count toward payoff / Greeks / margin.
   const activeLegs = useMemo(() => enteredLegs.filter((l) => l.active !== false && !l.exit), [enteredLegs]);
 
+  // Right panel shows only Ready-Made Strategies until a trade exists —
+  // Payoff/Strategy Chart/NIFTY Chart tabs only make sense once there's a position.
+  const hasTrade = legs.length > 0;
+  useEffect(() => {
+    if (!hasTrade && chartTab !== "payoff") setChartTab("payoff");
+  }, [hasTrade, chartTab]);
+
   const scrubInFlightRef = useRef(false);
   function scrubToTime(time) {
     if (!time || !chainData) return;
@@ -1112,11 +1333,46 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
     );
   }
 
+  // Buy/Sell from the FUT dropdown — adds a futures leg (see legFromFuture)
+  // that feeds into the same payoff/Greeks/Positions pipeline as an option
+  // leg. `fut` is one row of `futList` ({ expiry, ltp, oi }); falls back to
+  // the header's own displayed front-month contract when the dropdown
+  // hasn't loaded a row list yet (e.g. clicked Buy/Sell before it finished
+  // fetching — same instant price already shown in the FUT figure).
+  function addFutureLeg(fut, action) {
+    if (replayData) return;
+    const contract = fut || { expiry: selectedFutExpiry ?? displayFutExpiry, ltp: displayFutPrice };
+    if (contract.ltp == null || !contract.expiry) return;
+    setLegs((prev) =>
+      prev.length >= 6 ? prev : [...prev, legFromFuture(contract, action, knownLotSize, selectedDate, currentTime)],
+    );
+    setFutDropdownOpen(false);
+  }
+
   // Fetches a DIFFERENT expiry's chain for the SAME already-selected
   // historical day — needed for calendar-spread presets, whose far leg comes
   // from a later expiry. Doesn't touch chainData/liveChain; returns rows only.
   function fetchExpiryRows(expiry) {
     return fetchSimulatorChain(symbol, { date: selectedDate, expiry }).then((res) => res.rows || []);
+  }
+
+  // FUT dropdown — fetches every stored future contract for the currently
+  // viewed instant (not just the nearest one getFuturesAt already returns).
+  function openFutDropdown() {
+    if (futDropdownOpen) {
+      setFutDropdownOpen(false);
+      setFutDropdownPos(null);
+      return;
+    }
+    const rect = futButtonRef.current?.getBoundingClientRect();
+    if (rect) setFutDropdownPos({ top: rect.bottom + 6, left: rect.left });
+    setFutDropdownOpen(true);
+    if (!selectedDate || !currentTime) return;
+    setFutListLoading(true);
+    fetchSimulatorFutures(symbol, { date: selectedDate, time: currentTime })
+      .then((res) => setFutList(res.futures || []))
+      .catch(() => setFutList([]))
+      .finally(() => setFutListLoading(false));
   }
 
   function removeLeg(id) {
@@ -1159,6 +1415,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
     if (replayData) return;
     const leg = legs.find((l) => l.id === id);
     if (!leg || leg.expiry === newExpiry) return;
+    if (leg.type === "FUT") return; // changing a futures leg's contract month isn't supported yet — see the Positions table's disabled select for this leg
     try {
       const rows = await fetchExpiryRows(newExpiry);
       if (!rows.length) return;
@@ -1193,7 +1450,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   function rollLegStrike(id, direction) {
     if (replayData) return;
     const leg = legs.find((l) => l.id === id);
-    if (!leg || leg.expiry !== chainData?.selectedExpiry) return;
+    if (!leg || leg.type === "FUT" || leg.expiry !== chainData?.selectedExpiry) return;
     const sorted = [...displayRows].sort((a, b) => a.strike - b.strike);
     const idx = sorted.findIndex((r) => r.strike === leg.strike);
     const nextRow = sorted[idx + direction];
@@ -1207,8 +1464,14 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   function resetLegEntryToLtp(id) {
     if (replayData) return;
     const leg = legs.find((l) => l.id === id);
-    const row = leg && displayRows.find((r) => r.strike === leg.strike);
-    const currentLtp = row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : null;
+    if (!leg) return;
+    let currentLtp;
+    if (leg.type === "FUT") {
+      currentLtp = leg.expiry === (selectedFutExpiry ?? displayFutExpiry) ? displayFutPrice : null;
+    } else {
+      const row = displayRows.find((r) => r.strike === leg.strike);
+      currentLtp = row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : null;
+    }
     if (currentLtp == null) return;
     updateLeg(id, { premium: currentLtp });
   }
@@ -1235,6 +1498,58 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   // from its original entry.
   function reopenLeg(id) {
     updateLeg(id, { exit: null, sltgAlerted: {} });
+  }
+
+  // Manually square off a single position at the current LTP / simulator time
+  function squareOffLeg(id) {
+    const leg = legs.find((l) => l.id === id);
+    if (!leg || leg.exit) return;
+    const isFutLeg = leg.type === "FUT";
+    const row = isFutLeg ? null : displayRows.find((r) => r.strike === leg.strike);
+    const liveLtp = isFutLeg
+      ? (leg.expiry === (selectedFutExpiry ?? displayFutExpiry) ? displayFutPrice : null)
+      : row
+        ? leg.type === "CE"
+          ? row.ce?.ltp
+          : row.pe?.ltp
+        : null;
+    const exitPrice = leg.ltpOverride ?? liveLtp ?? leg.premium;
+    updateLeg(id, {
+      exit: {
+        price: exitPrice,
+        time: currentTime || "15:30:00",
+        reason: "manual",
+        date: selectedDate,
+      },
+    });
+  }
+
+  // Square off all open positions at once
+  function squareOffAllLegs() {
+    setLegs((prev) =>
+      prev.map((leg) => {
+        if (leg.exit) return leg;
+        const isFutLeg = leg.type === "FUT";
+        const row = isFutLeg ? null : displayRows.find((r) => r.strike === leg.strike);
+        const liveLtp = isFutLeg
+          ? (leg.expiry === (selectedFutExpiry ?? displayFutExpiry) ? displayFutPrice : null)
+          : row
+            ? leg.type === "CE"
+              ? row.ce?.ltp
+              : row.pe?.ltp
+            : null;
+        const exitPrice = leg.ltpOverride ?? liveLtp ?? leg.premium;
+        return {
+          ...leg,
+          exit: {
+            price: exitPrice,
+            time: currentTime || "15:30:00",
+            reason: "manual",
+            date: selectedDate,
+          },
+        };
+      })
+    );
   }
 
   // Scales EVERY leg's lot count by the same delta at once (min 1) — same as
@@ -1279,6 +1594,14 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
     return matches.reduce((sum, l) => sum + (l.action === "buy" ? l.qty : -l.qty), 0);
   }
 
+  // Same idea as netPositionAt, for a futures contract — keyed by expiry
+  // instead of strike/right (futures have no strike).
+  function netFuturePositionAt(expiry) {
+    const matches = enteredLegs.filter((l) => !l.exit && l.type === "FUT" && l.expiry === expiry);
+    if (!matches.length) return 0;
+    return matches.reduce((sum, l) => sum + (l.action === "buy" ? l.qty : -l.qty), 0);
+  }
+
   // Reset Workspace is the one deliberate discard-without-archiving action
   // (see the SIM_LEGS_KEY_PREFIX comment above) — it now also clears this
   // symbol's Upcoming Positions journal, not just the currently-open legs,
@@ -1286,16 +1609,19 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   // old archived entries sitting there afterward. Confirmed first since,
   // unlike a date switch, nothing here gets archived — it's genuinely gone.
   function resetWorkspace() {
-    if (
-      (legs.length > 0 || upcomingPositions.length > 0) &&
-      !window.confirm("Reset workspace? This clears the current legs and the Upcoming Positions journal for this symbol — permanently, nothing is archived.")
-    ) {
+    if (legs.length > 0 || upcomingPositions.length > 0) {
+      setResetConfirmOpen(true);
       return;
     }
+    doResetWorkspace();
+  }
+
+  function doResetWorkspace() {
     setLegs([]);
     setReplayData(null);
     setChartTab("payoff");
     setUpcomingPositions([]);
+    setResetConfirmOpen(false);
   }
 
   // The only way anything reaches the Upcoming Positions journal now (see
@@ -1333,6 +1659,11 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
 
   function applyPreset(presetLegs) {
     setLegs(presetLegs.map((l) => ({ active: true, date: selectedDate, time: currentTime, ...l, id: ++legIdCounter })));
+    setTab("positions");
+    setChartTab("payoff");
+    if (mobileView === "chain") {
+      setMobileView("payoff");
+    }
   }
 
   async function runSimulation() {
@@ -1589,6 +1920,44 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   const displayVixChange = liveChain?.vixChange ?? chainData?.vixChange;
   const displayVixChangePct = liveChain?.vixChangePct ?? chainData?.vixChangePct;
 
+  const baseAtmStrike = liveChain?.atmStrike ?? chainData?.atmStrike ?? null;
+
+  const strikeGap = useMemo(() => {
+    if (!displayRows?.length || displayRows.length < 2) return 50;
+    return Math.abs(displayRows[1].strike - displayRows[0].strike) || 50;
+  }, [displayRows]);
+
+  // "ATM Based On" — which reference price decides which single strike is
+  // flagged ATM, same idea as StrategyBuilder.jsx's effectiveAtmPrice/Strike.
+  const effectiveAtmPrice = useMemo(() => {
+    if (displaySpot == null) return null;
+    if (atmBasis === "future") return displayFutPrice ?? displaySpot;
+    if (atmBasis === "synth") {
+      const atmRow = displayRows.find((r) => r.strike === baseAtmStrike);
+      const synth = atmRow && atmRow.ce?.ltp != null && atmRow.pe?.ltp != null
+        ? baseAtmStrike + atmRow.ce.ltp - atmRow.pe.ltp
+        : null;
+      return synth ?? displaySpot;
+    }
+    return displaySpot;
+  }, [atmBasis, displaySpot, displayFutPrice, displayRows, baseAtmStrike]);
+
+  const effectiveAtmStrike = useMemo(() => {
+    if (!displayRows.length || effectiveAtmPrice == null) return baseAtmStrike;
+    return displayRows.reduce(
+      (best, r) => (Math.abs(r.strike - effectiveAtmPrice) < Math.abs(best.strike - effectiveAtmPrice) ? r : best),
+      displayRows[0],
+    ).strike;
+  }, [displayRows, effectiveAtmPrice, baseAtmStrike]);
+
+  // Index (not price-gap) position of each strike, ascending — for the "ATM
+  // Distance" label (ATM+N/-N), immune to irregular strike spacing.
+  const strikeIndexByValue = useMemo(() => {
+    if (!displayRows.length) return new Map();
+    const ascending = [...displayRows].sort((a, b) => a.strike - b.strike);
+    return new Map(ascending.map((r, i) => [r.strike, i]));
+  }, [displayRows]);
+
   // Real Exchange SPAN Margin (via server NSE SPAN calculation with local fallback)
   const span = useSpanMargin(symbol, displaySpot, activeLegs);
 
@@ -1602,6 +1971,12 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   }, [span, activeLegs]);
 
   const getLegMargin = useCallback((leg) => {
+    // computeMarginDetails' spread-matching/exposure math is option-specific
+    // (strike/type pooling) — a futures leg's real margin (SPAN + exposure,
+    // required on BOTH buy and sell, unlike options' buy-side-is-free rule)
+    // isn't modeled here yet. Shown as "—" in the Margin column rather than
+    // running option math against a leg with no strike.
+    if (leg.type === "FUT") return null;
     if (leg.action === "buy") return 0;
     if (spanMarginByLegId?.has(leg.id)) return spanMarginByLegId.get(leg.id);
     const m = computeEstMargin([leg], displaySpot, symbol);
@@ -1616,8 +1991,15 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   function scrollToAtm(behavior = "smooth") {
     const row = atmRowRef.current;
     const container = chainScrollRef.current;
-    if (!row || !container) return;
-    const target = row.offsetTop - container.clientHeight / 2 + row.clientHeight / 2;
+    if (!row || !container || container.clientHeight === 0) return;
+    // getBoundingClientRect delta, not row.offsetTop — offsetTop is relative
+    // to the row's nearest POSITIONED ancestor, which isn't necessarily this
+    // scroll container (e.g. a sticky thead in between can change that
+    // chain), so it can silently measure from the wrong box and land the
+    // "centered" scroll off-screen. Same robust approach OptionChain.jsx's
+    // centerAtm already uses.
+    const delta = row.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    const target = container.scrollTop + delta - container.clientHeight / 2 + row.clientHeight / 2;
     container.scrollTo({ top: Math.max(0, target), behavior });
   }
 
@@ -1629,21 +2011,39 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   // yanks the user's scroll position mid-session.
   useEffect(() => {
     if (!chainData?.rows?.length) return;
-    const raf = requestAnimationFrame(() => scrollToAtm("instant"));
-    return () => cancelAnimationFrame(raf);
+    // On the very first page load (unlike a later symbol/date switch, where
+    // the table container already has its final layout from the previous
+    // chain) a fixed frame count isn't reliable — a large chain's hundreds
+    // of rows can still be mid-reflow, so chainScrollRef's max-h-[82vh]
+    // hasn't resolved to a real pixel height yet and/or atmRowRef hasn't
+    // attached to its <tr> (isAtm depends on liveChain/chainData.atmStrike
+    // being applied to the render first). Poll across frames (capped) until
+    // both refs report real, non-zero layout, instead of guessing a frame
+    // count that happened to work in dev but not under real load.
+    let cancelled = false;
+    let attempts = 0;
+    const MAX_ATTEMPTS = 20;
+    const tryScroll = () => {
+      if (cancelled) return;
+      const row = atmRowRef.current;
+      const container = chainScrollRef.current;
+      const ready = row && container && container.clientHeight > 0 && row.clientHeight > 0;
+      if (ready || attempts >= MAX_ATTEMPTS) {
+        if (ready) scrollToAtm("instant");
+        return;
+      }
+      attempts += 1;
+      raf2Ref.current = requestAnimationFrame(tryScroll);
+    };
+    const raf1 = requestAnimationFrame(tryScroll);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      if (raf2Ref.current) cancelAnimationFrame(raf2Ref.current);
+    };
   }, [chainData?.date, chainData?.selectedExpiry, symbol, chainData?.rows?.length]);
   const maxCeOi = Math.max(0, ...displayRows.map((r) => r.ce?.oi || 0));
   const maxPeOi = Math.max(0, ...displayRows.map((r) => r.pe?.oi || 0));
-
-  // Real visible-column counts for the chain table's CALL/PUT grouping row
-  // colSpan, so that row stays aligned with whichever columns are actually
-  // toggled on below it (same pattern as OptionChain.jsx).
-  const chainCeColCount =
-    1 /* LTP */ + (columns.gamma ? 1 : 0) + (columns.vega ? 1 : 0) + (columns.theta ? 1 : 0) +
-    (columns.iv ? 1 : 0) + (columns.callDelta ? 1 : 0) + (columns.oi ? 1 : 0);
-  const chainPeColCount =
-    1 /* LTP */ + (columns.oi ? 1 : 0) + (columns.callDelta ? 1 : 0) + (columns.iv ? 1 : 0) +
-    (columns.theta ? 1 : 0) + (columns.vega ? 1 : 0) + (columns.gamma ? 1 : 0);
 
   // Boundary check for the -1h/-15m/-5m/-1m/+1m/+5m/+15m/+1h scrubber
   // buttons: a step is only meaningful if there's a stored snapshot further
@@ -1672,12 +2072,17 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
       const diff = leg.action === "buy" ? leg.exit.price - leg.premium : leg.premium - leg.exit.price;
       return diff * legMultiplier(leg);
     }
-    const row = displayRows.find((r) => r.strike === leg.strike);
-    const liveLtp = row
-      ? leg.type === "CE"
-        ? row.ce?.ltp
-        : row.pe?.ltp
-      : null;
+    let liveLtp;
+    if (leg.type === "FUT") {
+      // Only priceable while this leg's expiry still matches the currently
+      // displayed front-month future — same "gap, not a guess" rule
+      // Strategy Builder uses when an option's expiry falls out of the live
+      // window. No price is carried over from a stale/different contract.
+      liveLtp = leg.expiry === (selectedFutExpiry ?? displayFutExpiry) ? displayFutPrice : null;
+    } else {
+      const row = displayRows.find((r) => r.strike === leg.strike);
+      liveLtp = row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : null;
+    }
     const currentLtp = leg.ltpOverride ?? liveLtp;
     if (currentLtp == null) return null;
     const diff =
@@ -1685,7 +2090,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
         ? currentLtp - leg.premium
         : leg.premium - currentLtp;
     return diff * legMultiplier(leg);
-  }, [displayRows]);
+  }, [displayRows, selectedFutExpiry, displayFutExpiry, displayFutPrice]);
 
 
   // The exact leg shape the replay endpoint wants (same mapping runSimulation
@@ -1843,7 +2248,15 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
         ? computePOP(curveData, displaySpot, atmIv, yearsRemaining)
         : null;
       const marginDet = computeMarginDetails(activeLegs, displaySpot, symbol);
-      if (span && span.margin != null && marginDet.isHedged) {
+      // Use the real NSE SPAN quote whenever the backend returned one — not
+      // only when marginDet.isHedged (a buy+sell pair matched locally). That
+      // extra condition meant a naked/unhedged short (no offsetting buy leg)
+      // never got the real SPAN number and silently fell back to the local
+      // ~% notional estimate instead, even though `span` had a valid quote
+      // for it — reported 2026-12-12 ("buy-only margin theek hai, sell add
+      // karte hi galat ho jaata hai"). StrategyBuilder.jsx's equivalent code
+      // never had this extra check — matching it here.
+      if (span && span.margin != null) {
         const debit = Math.max(0, -(marginDet.netPremium || 0));
         marginDet.estMargin = span.margin;
         marginDet.fundsRequired = Math.round((span.margin + debit) * 100) / 100;
@@ -1895,10 +2308,15 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   const daysToExpiry = chainData?.selectedExpiry ? Math.max(1, daysUntilExpiry(chainData.selectedExpiry)) : 30;
 
   const whatIfResult = useMemo(() => {
-    if (!payoffSettingsOpen || !activeLegs.length || !displaySpot) return null;
+    if (!payoffSettingsOpen || !activeLegs.length || !displaySpot || !currentTime || !selectedDate) return null;
     const evaluationExpiry = evaluationExpiryOf(activeLegs) || chainData?.selectedExpiry;
     const simSpot = displaySpot * (1 + whatIfSpotPct / 100);
-    const baseMs = currentTime && selectedDate ? new Date(`${selectedDate}T${currentTime}:00+05:30`).getTime() : Date.now();
+    // This is a HISTORICAL replay — "now" (wall-clock time) has no meaning
+    // here, so there's no fallback to today's date; without a real
+    // selectedDate/currentTime the simulation simply can't run (returns
+    // null above) rather than silently basing it on the wrong clock. Also
+    // avoids calling the impure `Date.now()` during render.
+    const baseMs = new Date(`${selectedDate}T${currentTime}:00+05:30`).getTime();
     const simMs = baseMs + whatIfDaysForward * 24 * 60 * 60 * 1000;
 
     let pnl = 0;
@@ -1963,74 +2381,124 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   return (
     <div
       className={hideChrome ? "w-full" : "bg-gray-50/60 dark:bg-[#070a11] w-full min-h-screen text-gray-900 dark:text-gray-100 transition-colors duration-200"}
-      style={{ fontFamily: "'Poppins', sans-serif" }}
     >
-      <div className={hideChrome ? "w-full" : "w-full px-2 sm:px-5 pt-3"}>
+      <div className={hideChrome ? "w-full" : "w-full px-2 sm:px-4 pt-1"}>
         <div className="w-full shrink-0 flex flex-col relative z-40">
-          <div className="rounded-2xl border border-gray-200 dark:border-white/10 bg-white/95 dark:bg-[#0b1420]/95 p-3 shadow-xs backdrop-blur-md">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="py-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               {hideChrome ? (
                 <div className="px-1 text-xs font-semibold text-gray-500 dark:text-gray-400">
                   Historical replay · <span className="font-bold text-gray-900 dark:text-white">{symbol}</span>
                 </div>
               ) : (
-              <div className="flex items-center gap-1.5 relative">
-                <button
-                  onClick={() => cycleSymbol(-1)}
-                  disabled={favorites.length < 2}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30 transition"
-                  aria-label="Previous favorite symbol"
-                >
-                  ‹
-                </button>
-                <button
-                  onClick={() => setPickerOpen((v) => !v)}
-                  className="flex items-center gap-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/80 dark:bg-[#070e17] px-3.5 py-1.5 text-xs font-bold text-gray-900 dark:text-white shadow-xs hover:border-emerald-500 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition"
-                >
-                  <SymbolLogo symbol={symbol} size="xs" />
-                  <span className="tracking-wide">{symbol}</span>
-                  <span className="text-micro text-gray-400 dark:text-gray-400">▾</span>
-                </button>
-                <button
-                  onClick={() => cycleSymbol(1)}
-                  disabled={favorites.length < 2}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-30 transition"
-                  aria-label="Next favorite symbol"
-                >
-                  ›
-                </button>
-
+              <div className="relative">
+                {/* Unified Symbol Pill Container — same layout as StrategyBuilder.jsx's
+                    symbol switcher (lot badge + name + grouped chevrons). */}
+                <div className="flex items-center h-8 rounded-[5px] border border-gray-300 dark:border-white/10 bg-white dark:bg-surface px-1.5 shadow-xs">
+                  <span className="w-5 h-5 rounded-full bg-gray-800 text-white flex items-center justify-center text-micro font-bold mr-1.5 shadow-xs shrink-0">
+                    {knownLotSize}
+                  </span>
+                  <button
+                    onClick={() => {
+                      setPickerOpen((v) => {
+                        const opening = !v;
+                        if (opening) {
+                          // Open on whichever tab the currently selected symbol actually
+                          // belongs to — see StrategyBuilder.jsx's identical fix.
+                          if (MCX_SYMBOLS.includes(symbol)) setExpandedCategory("mcx");
+                          else if (symbolList.stocks.includes(symbol)) setExpandedCategory("stocks");
+                          else setExpandedCategory("index");
+                        }
+                        return opening;
+                      });
+                    }}
+                    className="font-bold text-xs text-gray-900 dark:text-white flex items-center gap-1.5 cursor-pointer pr-1 transition hover:text-blue-600"
+                  >
+                    <SymbolLogo symbol={symbol} size="xs" />
+                    <span>{symbol}</span>
+                    <FiChevronDown size={11} className="text-gray-400" />
+                  </button>
+                  <div className="flex items-center border-l border-gray-200 dark:border-white/10 ml-0.5 pl-0.5">
+                    <button
+                      onClick={() => cycleSymbol(-1)}
+                      disabled={favorites.length < 2}
+                      className="h-6 w-4 flex items-center justify-center rounded-[5px] text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-20 transition cursor-pointer"
+                      aria-label="Previous favorite symbol"
+                    >
+                      <FiChevronLeft size={13} />
+                    </button>
+                    <button
+                      onClick={() => cycleSymbol(1)}
+                      disabled={favorites.length < 2}
+                      className="h-6 w-4 flex items-center justify-center rounded-[5px] text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-20 transition cursor-pointer"
+                      aria-label="Next favorite symbol"
+                    >
+                      <FiChevronRight size={13} />
+                    </button>
+                  </div>
+                </div>
                 {pickerOpen && (
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setPickerOpen(false)} />
-                    <div className="absolute left-0 top-full z-50 mt-1.5 w-64 max-h-96 overflow-y-auto rounded-xl border border-gray-200 dark:border-white/10 bg-surface shadow-2xl text-xs">
-                      <div className="sticky top-0 border-b border-gray-100 dark:border-white/10 bg-surface p-2.5">
+                    <div className="absolute left-0 top-full z-50 mt-1.5 w-96 max-h-96 overflow-y-auto rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface shadow-2xl text-xs">
+                      <div className="sticky top-0 z-20 border-b border-gray-100 dark:border-white/10 bg-surface p-2">
                         <input
                           autoFocus
                           value={pickerQuery}
                           onChange={(e) => setPickerQuery(e.target.value)}
                           placeholder="Search symbol…"
-                          className="w-full rounded-lg border border-gray-200 dark:border-white/10 bg-surface-muted px-3 py-1.5 text-xs text-gray-900 dark:text-white outline-none focus:border-emerald-500"
+                          className="w-full rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface-muted px-2.5 py-1 text-xs text-gray-900 dark:text-white outline-none focus:border-emerald-500"
                         />
                       </div>
-                      {filteredIndices.length > 0 && (
-                        <div>
-                          <div className="px-3 pt-2.5 pb-1 text-micro font-bold uppercase tracking-wider text-gray-400 dark:text-gray-400">Index</div>
-                          {filteredIndices.map((s) => (
-                            <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
-                          ))}
-                        </div>
-                      )}
-                      {filteredStocks.length > 0 && (
-                        <div>
-                          <div className="px-3 pt-2.5 pb-1 text-micro font-bold uppercase tracking-wider text-gray-400 dark:text-gray-400">Stocks</div>
-                          {filteredStocks.map((s) => (
-                            <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
-                          ))}
-                        </div>
-                      )}
-                      {!filteredIndices.length && !filteredStocks.length && (
-                        <div className="px-3 py-6 text-center text-gray-400">No matches</div>
+                      {pickerQuery ? (
+                        <>
+                          {filteredIndices.length > 0 && (
+                            <SymbolCategoryGroup icon={FiTrendingUp} label="Index">
+                              {filteredIndices.map((s) => (
+                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
+                              ))}
+                            </SymbolCategoryGroup>
+                          )}
+                          {filteredMcx.length > 0 && (
+                            <SymbolCategoryGroup icon={FiDroplet} label="MCX">
+                              {filteredMcx.map((s) => (
+                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} disabled />
+                              ))}
+                            </SymbolCategoryGroup>
+                          )}
+                          {filteredStocks.length > 0 && (
+                            <SymbolCategoryGroup icon={FiBriefcase} label="Stocks">
+                              {filteredStocks.map((s) => (
+                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
+                              ))}
+                            </SymbolCategoryGroup>
+                          )}
+                          {!filteredIndices.length && !filteredMcx.length && !filteredStocks.length && (
+                            <div className="px-3 py-6 text-center text-gray-400">No matches</div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="sticky top-[41px] z-10 flex border-b border-gray-100 dark:border-white/10 bg-surface">
+                            <SymbolTab icon={FiTrendingUp} label="Index" count={symbolList.indices.length} active={expandedCategory === "index"} onClick={() => toggleCategory("index")} />
+                            <SymbolTab icon={FiDroplet} label="MCX" count={MCX_SYMBOLS.length} active={expandedCategory === "mcx"} onClick={() => toggleCategory("mcx")} />
+                            <SymbolTab icon={FiBriefcase} label="Stocks" count={symbolList.stocks.length} active={expandedCategory === "stocks"} onClick={() => toggleCategory("stocks")} />
+                          </div>
+                          <div className="py-1">
+                            {expandedCategory === "index" &&
+                              filteredIndices.map((s) => (
+                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
+                              ))}
+                            {expandedCategory === "mcx" &&
+                              filteredMcx.map((s) => (
+                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} disabled />
+                              ))}
+                            {expandedCategory === "stocks" &&
+                              filteredStocks.map((s) => (
+                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
+                              ))}
+                          </div>
+                        </>
                       )}
                     </div>
                   </>
@@ -2038,14 +2506,14 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
               </div>
               )}
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   onClick={toggleAutoplay}
                   disabled={!replayData && !(chainData?.times?.length > 1)}
-                  className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`rounded-[5px] px-2.5 py-1 text-xs font-bold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                     playing
-                      ? "bg-gradient-to-r from-emerald-600 to-emerald-700 text-white shadow-md shadow-emerald-600/20 scale-[1.02]"
-                      : "border border-gray-200 dark:border-white/10 bg-gray-100 dark:bg-[#070e17] text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5"
+                      ? "bg-gradient-to-r from-emerald-600 to-emerald-700 text-white shadow-sm shadow-emerald-600/20"
+                      : "border border-blue-500 dark:border-blue-400 bg-white dark:bg-surface-muted text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30"
                   }`}
                 >
                   {playing ? "❚❚ Pause" : "▶ Autoplay"}
@@ -2055,7 +2523,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                   <button
                     onClick={() => setSpeedOpen((v) => !v)}
                     disabled={!replayData}
-                    className="rounded-xl border border-gray-200 dark:border-white/10 px-3 py-1.5 text-xs font-semibold bg-gray-50/80 dark:bg-[#070e17] text-gray-700 dark:text-gray-300 outline-none disabled:opacity-40 hover:bg-gray-100 dark:hover:bg-white/5 transition"
+                    className="rounded-[5px] border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs font-semibold bg-gray-50/80 dark:bg-surface-muted text-gray-700 dark:text-gray-300 outline-none disabled:opacity-40 hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
                   >
                     {MOVE_OPTIONS.find((o) => o.key === moveKey)?.label} / {EVERY_OPTIONS.find((o) => o.key === everyKey)?.label}
                   </button>
@@ -2063,25 +2531,25 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                   {speedOpen && (
                     <>
                       <div className="fixed inset-0 z-40" onClick={() => setSpeedOpen(false)} />
-                      <div className="absolute right-0 z-50 mt-1.5 w-56 rounded-xl border border-gray-200 dark:border-white/10 bg-surface p-3.5 shadow-2xl text-xs">
-                        <div className="mb-3">
-                          <div className="mb-1.5 font-bold text-gray-700 dark:text-gray-300">Move Step</div>
-                          <div className="flex flex-col gap-1.5">
+                      <div className="absolute right-0 z-50 mt-1.5 w-56 rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface p-3 shadow-2xl text-xs">
+                        <div className="mb-2.5">
+                          <div className="mb-1 font-bold text-gray-700 dark:text-gray-300">Move Step</div>
+                          <div className="flex flex-col gap-1">
                             {MOVE_OPTIONS.map((o) => (
                               <label key={o.key} className="flex items-center gap-2 text-gray-700 dark:text-gray-300 cursor-pointer hover:text-emerald-600">
                                 <input type="radio" name="move" checked={moveKey === o.key} onChange={() => setMoveKey(o.key)} className="text-emerald-600" />
                                 {o.label}
                               </label>
                             ))}
-                            <label className="flex items-center gap-2 text-gray-400 dark:text-gray-400 cursor-not-allowed" title="Replay is scoped to one historical day — a 1-day step has nowhere to land">
+                            <label className="flex items-center gap-2 text-gray-400 cursor-not-allowed" title="Replay is scoped to one historical day — a 1-day step has nowhere to land">
                               <input type="radio" disabled />
                               1 day
                             </label>
                           </div>
                         </div>
                         <div>
-                          <div className="mb-1.5 font-bold text-gray-700 dark:text-gray-300">Tick Interval</div>
-                          <div className="flex flex-col gap-1.5">
+                          <div className="mb-1 font-bold text-gray-700 dark:text-gray-300">Tick Interval</div>
+                          <div className="flex flex-col gap-1">
                             {EVERY_OPTIONS.map((o) => (
                               <label key={o.key} className="flex items-center gap-2 text-gray-700 dark:text-gray-300 cursor-pointer hover:text-emerald-600">
                                 <input type="radio" name="every" checked={everyKey === o.key} onChange={() => setEveryKey(o.key)} className="text-emerald-600" />
@@ -2094,22 +2562,65 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                     </>
                   )}
                 </div>
+
+                {legs.length > 0 && (
+                  <div className="flex items-center gap-1.5 ml-1 border-l border-gray-200 dark:border-white/10 pl-1.5">
+                    {!replayData ? (
+                      <button
+                        onClick={runSimulation}
+                        disabled={running || !activeLegs.length}
+                        title={!activeLegs.length ? "Check at least one position in the Positions table first" : undefined}
+                        className="rounded-[5px] bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition disabled:opacity-50 cursor-pointer"
+                      >
+                        {running ? "Running…" : "▶ Run Replay"}
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setReplayData(null);
+                          setChartTab("payoff");
+                        }}
+                        className="rounded-[5px] border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-surface hover:bg-gray-50 dark:hover:bg-white/5 shadow-xs transition cursor-pointer"
+                      >
+                        ← Edit legs
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setSavedOpen(true)}
+                      className="rounded-[5px] border border-gray-200 dark:border-white/10 px-2 py-1 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-surface hover:bg-gray-50 dark:hover:bg-white/5 shadow-xs transition cursor-pointer flex items-center gap-1"
+                    >
+                      <FiFolder size={12} className="text-gray-400" />
+                      <span>Saved</span>
+                    </button>
+                    <button
+                      onClick={resetWorkspace}
+                      className="rounded-[5px] border border-rose-200 dark:border-rose-900/40 bg-rose-50 text-rose-600 dark:bg-rose-950/30 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/50 px-2 py-1 text-xs font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
+                      title="Reset workspace"
+                    >
+                      <FiTrash2 size={12} />
+                      <span>Reset</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Date/time scrubber */}
-            <div className="mt-2.5 grid w-full grid-cols-6 gap-1.5 text-label sm:flex sm:flex-wrap sm:items-center">
+            {/* Date/time scrubber — one continuous bar with a thin divider
+                line between every segment (stockmojo-style), at every
+                breakpoint. Narrow screens scroll horizontally instead of
+                wrapping into a grid of separate boxed buttons. */}
+            <div className="mt-1 flex w-full items-stretch gap-0 overflow-x-auto scrollbar-none text-xs rounded-[5px] border border-gray-200 dark:border-white/10 divide-x divide-gray-200 dark:divide-white/10 bg-white dark:bg-surface-muted sm:flex-wrap sm:overflow-visible">
               <button
                 onClick={() => jumpDate(-1)}
                 disabled={!dates.length}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 -1d
               </button>
               <button
                 onClick={jumpToStart}
                 disabled={!chainData}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 SOD
               </button>
@@ -2117,7 +2628,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 onClick={() => jumpTimeBy(-3600)}
                 disabled={!chainData || !canStepEarlier}
                 title={onlySnapshotForDay ? "Only one stored snapshot for this day — nothing earlier to step to" : undefined}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 -1h
               </button>
@@ -2125,7 +2636,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 onClick={() => jumpTimeBy(-900)}
                 disabled={!chainData || !canStepEarlier}
                 title={onlySnapshotForDay ? "Only one stored snapshot for this day — nothing earlier to step to" : undefined}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 -15m
               </button>
@@ -2133,7 +2644,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 onClick={() => jumpTimeBy(-300)}
                 disabled={!chainData || !canStepEarlier}
                 title={onlySnapshotForDay ? "Only one stored snapshot for this day — nothing earlier to step to" : undefined}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 -5m
               </button>
@@ -2141,16 +2652,16 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 onClick={() => jumpTimeBy(-60)}
                 disabled={!chainData || !canStepEarlier}
                 title={onlySnapshotForDay ? "Only one stored snapshot for this day — nothing earlier to step to" : undefined}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 -1m
               </button>
 
-              <div className="relative order-first col-span-6 sm:order-none sm:flex-[3] sm:min-w-[170px]">
+              <div className="relative shrink-0 min-w-[220px] sm:flex-[3]">
                 <button
                   onClick={() => (calendarOpen ? setCalendarOpen(false) : openCalendar())}
                   disabled={!dates.length}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/90 dark:bg-[#070e17] px-3 py-1.5 font-bold text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-white/5 disabled:opacity-40 transition shadow-xs"
+                  className="flex w-full items-center justify-center gap-2 h-9 bg-emerald-50/50 dark:bg-emerald-950/20 px-3 py-1 text-xs font-bold whitespace-nowrap text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 transition cursor-pointer"
                 >
                   <SlCalender className="text-emerald-600 dark:text-emerald-400" />
                   <span>{formatDateTimeLabel(selectedDate, currentTime)}</span>
@@ -2167,18 +2678,18 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 {calendarOpen && calendarYm && (
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setCalendarOpen(false)} />
-                    <div className="absolute left-0 z-50 mt-1.5 flex w-[calc(100vw-2rem)] max-w-[440px] flex-col overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10 bg-surface shadow-2xl sm:w-[440px] sm:flex-row">
+                    <div className="absolute left-0 z-50 mt-1.5 flex w-[calc(100vw-2rem)] max-w-[440px] flex-col overflow-hidden rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface shadow-2xl sm:w-[440px] sm:flex-row">
                       {/* Month calendar */}
                       <div className="flex-1 border-b border-gray-100 dark:border-white/10 p-3.5 sm:border-b-0 sm:border-r">
                         <div className="mb-2.5 flex items-center justify-between">
                           <div className="flex items-center gap-1">
-                            <button onClick={() => shiftCalendarYear(-1)} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Previous year"><FiChevronsLeft size={14} /></button>
-                            <button onClick={() => shiftCalendarMonth(-1)} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Previous month"><FiChevronLeft size={14} /></button>
+                            <button onClick={() => shiftCalendarYear(-1)} className="rounded-[5px] p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Previous year"><FiChevronsLeft size={14} /></button>
+                            <button onClick={() => shiftCalendarMonth(-1)} className="rounded-[5px] p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Previous month"><FiChevronLeft size={14} /></button>
                           </div>
                           <div className="text-sm font-bold text-gray-800 dark:text-gray-100">{MONTHS_SHORT[calendarYm.m - 1]} {calendarYm.y}</div>
                           <div className="flex items-center gap-1">
-                            <button onClick={() => shiftCalendarMonth(1)} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Next month"><FiChevronRight size={14} /></button>
-                            <button onClick={() => shiftCalendarYear(1)} className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Next year"><FiChevronsRight size={14} /></button>
+                            <button onClick={() => shiftCalendarMonth(1)} className="rounded-[5px] p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Next month"><FiChevronRight size={14} /></button>
+                            <button onClick={() => shiftCalendarYear(1)} className="rounded-[5px] p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200" aria-label="Next year"><FiChevronsRight size={14} /></button>
                           </div>
                         </div>
                         <div className="mb-1.5 grid grid-cols-7 gap-1 text-center text-micro font-semibold text-gray-400 dark:text-gray-400">
@@ -2200,6 +2711,12 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                             const isExpiry = available && dayExpirySet.has(dateStr);
                             const isHoliday =
                               cell.inMonth && !available && dateStr <= TODAY_IST && isWeekdayDate(cell.y, cell.m, cell.day);
+                            // Known festival name only for a weekday holiday (never a
+                            // weekend — nse_holidays never stores Sat/Sun rows). Falls
+                            // back to a generic label when the year hasn't been seeded
+                            // (see nse_holidays' table comment in schema.sql) — never a
+                            // guessed name.
+                            const holidayName = isHoliday ? holidayNames[dateStr] : null;
                             const isSparse = available && sparseDateSet.has(dateStr);
                             const isPending = dateStr === pendingDate;
                             return (
@@ -2209,45 +2726,48 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                 onClick={() => pickCalendarDay(dateStr)}
                                 title={
                                   isWeekend
-                                    ? "Weekend — Market Closed (Off)"
-                                    : isSparse
-                                      ? "Only one stored option snapshot — no minute-level scrubbing on this day"
-                                      : ohlcvOnly
-                                        ? "OHLCV minute data exists, but option-chain minute data is missing"
-                                        : missingOhlcv
-                                          ? "Option-chain minute data exists, but OHLCV minute data is missing"
-                                          : isHoliday
-                                            ? "Exchange Holiday"
+                                    ? "Weekend — Market Closed"
+                                    : isHoliday
+                                      ? undefined // shown instantly via the custom tooltip below instead — the native `title` tooltip has a ~1-1.5s browser-imposed delay
+                                      : isSparse
+                                        ? "Only one stored option snapshot — no minute-level scrubbing on this day"
+                                        : ohlcvOnly
+                                          ? "OHLCV minute data exists, but option-chain minute data is missing"
+                                          : missingOhlcv
+                                            ? "Option-chain minute data exists, but OHLCV minute data is missing"
                                             : undefined
                                 }
-                                className={`relative rounded-lg py-1.5 text-[12px] font-bold transition ${
+                                className={`group relative rounded-[5px] py-1.5 text-[12px] font-bold transition ${
                                   !cell.inMonth
                                     ? "text-gray-300 dark:text-gray-700 cursor-default"
                                     : isPending
                                       ? `bg-emerald-600 text-white ${isExpiry ? "ring-2 ring-emerald-400 ring-offset-1" : ""}`
                                       : isExpiry
                                         ? "bg-emerald-500 text-white hover:bg-emerald-600 ring-1 ring-emerald-400/60 shadow-2xs"
-                                        : isWeekend
-                                          ? "text-rose-400/60 dark:text-rose-500/50 bg-rose-50/30 dark:bg-rose-950/20 cursor-not-allowed border border-rose-100/50 dark:border-rose-900/20"
-                                          : available
-                                            ? missingOhlcv
-                                              ? "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 hover:bg-amber-200"
-                                              : "text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5"
-                                            : optionOnly
-                                              ? "bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-400 cursor-not-allowed"
-                                              : ohlcvOnly
-                                                ? "bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-400 cursor-not-allowed"
-                                                : "text-gray-300 dark:text-gray-700 cursor-not-allowed"
+                                        : isHoliday
+                                          ? "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 cursor-not-allowed"
+                                          : isWeekend
+                                            ? "text-rose-600 dark:text-rose-400 cursor-not-allowed hover:bg-gray-50 dark:hover:bg-white/5"
+                                            : available
+                                              ? missingOhlcv
+                                                ? "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 hover:bg-amber-200"
+                                                : "text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5"
+                                              : optionOnly
+                                                ? "bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-400 cursor-not-allowed"
+                                                : ohlcvOnly
+                                                  ? "bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-400 cursor-not-allowed"
+                                                  : "text-gray-300 dark:text-gray-700 cursor-not-allowed"
                                 }`}
                               >
                                 {cell.day}
-                                {isWeekend && !isPending && (
-                                  <span className="absolute -top-1 -right-0.5 rounded px-0.5 text-[7px] font-extrabold uppercase text-rose-500/90 dark:text-rose-400/90 bg-rose-100/80 dark:bg-rose-950/80 border border-rose-200/60 dark:border-rose-900/40 leading-none">
-                                    OFF
+                                {isHoliday && (
+                                  <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-gray-900 px-2 py-1 text-micro font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 dark:bg-gray-700">
+                                    {holidayName || "Exchange Holiday"}
+                                    <span className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-gray-900 dark:border-t-gray-700" />
                                   </span>
                                 )}
                                 {isExpiry && !isPending && (
-                                  <span className="absolute -top-1 -right-0.5 rounded px-0.5 text-[7px] font-extrabold uppercase text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-950 border border-emerald-300 dark:border-emerald-800 leading-none shadow-2xs">
+                                  <span className="absolute -top-1 -right-0.5 rounded-[5px] px-0.5 text-micro font-extrabold uppercase text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-950 border border-emerald-300 dark:border-emerald-800 leading-none shadow-2xs">
                                     EXP
                                   </span>
                                 )}
@@ -2256,17 +2776,14 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                 )}
                                 {missingOhlcv && !isPending && <span className="absolute bottom-0 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-orange-500" />}
                                 {ohlcvOnly && <span className="absolute bottom-0 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-sky-500" />}
-                                {isHoliday && !isWeekend && (
-                                  <span className="absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-gray-400" />
-                                )}
                               </button>
                             );
                           })}
                         </div>
                         <div className="mt-3 flex flex-wrap items-center gap-3 text-micro text-gray-500 dark:text-gray-400">
                           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Expiry (EXP)</span>
-                          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" /> Weekend Off (OFF)</span>
-                          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-gray-400" /> Holiday</span>
+                          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" /> Weekend (red text)</span>
+                          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Holiday (hover for festival)</span>
                           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> EOD Only</span>
                         </div>
                       </div>
@@ -2307,7 +2824,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           <button
                             onClick={confirmCalendarSelection}
                             disabled={!pendingDate}
-                            className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 py-2 text-xs font-bold text-white hover:from-emerald-500 hover:to-emerald-600 disabled:opacity-40 shadow-sm transition"
+                            className="w-full rounded-[5px] bg-gradient-to-r from-emerald-600 to-emerald-700 py-2 text-xs font-bold text-white hover:from-emerald-500 hover:to-emerald-600 disabled:opacity-40 shadow-sm transition"
                           >
                             Confirm
                           </button>
@@ -2322,7 +2839,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 onClick={() => jumpTimeBy(60)}
                 disabled={!chainData || !canStepLater}
                 title={onlySnapshotForDay ? "Only one stored snapshot for this day — nothing later to step to" : undefined}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 +1m
               </button>
@@ -2330,7 +2847,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 onClick={() => jumpTimeBy(300)}
                 disabled={!chainData || !canStepLater}
                 title={onlySnapshotForDay ? "Only one stored snapshot for this day — nothing later to step to" : undefined}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 +5m
               </button>
@@ -2338,7 +2855,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 onClick={() => jumpTimeBy(900)}
                 disabled={!chainData || !canStepLater}
                 title={onlySnapshotForDay ? "Only one stored snapshot for this day — nothing later to step to" : undefined}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 +15m
               </button>
@@ -2346,21 +2863,21 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 onClick={() => jumpTimeBy(3600)}
                 disabled={!chainData || !canStepLater}
                 title={onlySnapshotForDay ? "Only one stored snapshot for this day — nothing later to step to" : undefined}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 +1h
               </button>
               <button
                 onClick={jumpToEnd}
                 disabled={!chainData}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 EOD
               </button>
               <button
                 onClick={() => jumpDate(1)}
                 disabled={!dates.length}
-                className="min-w-0 sm:flex-1 sm:min-w-[42px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-100/80 dark:bg-[#070e17] px-2 py-1.5 text-center font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition"
+                className="shrink-0 min-w-[44px] sm:flex-1 h-9 bg-transparent px-2.5 py-0.5 text-center font-bold whitespace-nowrap text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 transition cursor-pointer"
               >
                 +1d
               </button>
@@ -2380,27 +2897,55 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
         </div>
       </div>
 
-      <div className="w-full flex flex-col gap-3 px-2 sm:px-5 pt-3 min-h-screen lg:flex-row">
+      {/* Mobile View Segmented Controller (< lg) */}
+      <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1 mt-2 mb-1 scrollbar-none px-2 sm:px-4">
+        {[
+          ["all", FiLayout, "All View"],
+          ["chain", FiLink, "Option Chain"],
+          ["payoff", FiTrendingUp, "Payoff & Stats"],
+          ["positions", FiList, `Positions (${legs.length})`],
+          ["upcoming", FiClock, `Upcoming (${upcomingLegs.length + upcomingPositions.length})`],
+        ].map(([key, Icon, label]) => (
+          <button
+            key={key}
+            onClick={() => {
+              setMobileView(key);
+              if (key === "positions") setTab("positions");
+              if (key === "payoff") setChartTab("payoff");
+              if (key === "upcoming") setTab("upcoming");
+            }}
+            className={`shrink-0 flex items-center gap-1 rounded-[5px] px-2.5 py-1 text-xs font-bold transition-all cursor-pointer ${
+              mobileView === key
+                ? "bg-emerald-600 text-white shadow-xs"
+                : "bg-white dark:bg-surface border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+            }`}
+          >
+            <Icon size={13} />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="w-full flex flex-col gap-2.5 px-2 sm:px-4 pt-1 min-h-screen lg:flex-row lg:items-start">
         {/* Left Column: Option Chain Window */}
-        {!hideChain && (
-        <div className="w-full shrink-0 flex flex-col lg:w-[600px]">
+        <div className={`w-full lg:w-[480px] xl:w-[530px] 2xl:w-[560px] shrink-0 flex flex-col ${mobileView !== "all" && mobileView !== "chain" ? "hidden lg:flex" : ""}`}>
           {chainData && (
-            <div className="mb-3 rounded-2xl border border-gray-200 dark:border-white/10 bg-white/95 dark:bg-[#0b1420]/95 p-3 shadow-xs backdrop-blur-md">
+            <div className="mb-2 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface p-2 sm:p-2.5 shadow-xs">
               {/* Row 1: StockMojo Market Indicators */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                <div className="flex items-center h-7 flex-nowrap overflow-x-auto scrollbar-none divide-x divide-gray-300 dark:divide-white/15">
                   {/* SPOT */}
                   <div
-                    className="flex items-center gap-1.5 rounded-lg border border-emerald-500/20 bg-emerald-50/80 dark:bg-emerald-950/40 dark:border-emerald-800/50 px-2.5 py-1 shadow-2xs"
+                    className="flex items-center gap-1 pr-3 shrink-0"
                     title={`Spot underlying price (Change from day open: ${displaySpotChange != null ? (displaySpotChange >= 0 ? "+" : "") + displaySpotChange.toFixed(2) : "0"})`}
                   >
-                    <span className="text-micro font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">SPOT</span>
+                    <span className="font-bold text-gray-700 dark:text-gray-300">SPOT:</span>
                     <span className="font-mono text-xs font-bold tabular-nums text-gray-900 dark:text-gray-100">
                       {formatPrice(displaySpot ?? displaySpotStored)}
                     </span>
                     {displaySpotChangePct != null && (
                       <span
-                        className={`font-mono text-micro tabular-nums font-bold ${
+                        className={`font-mono text-micro tabular-nums font-semibold ${
                           displaySpotChangePct >= 0
                             ? "text-emerald-600 dark:text-emerald-400"
                             : "text-rose-600 dark:text-rose-400"
@@ -2412,34 +2957,18 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                     )}
                   </div>
 
-                  {/* FUT & BASIS */}
-                  <div
-                    className="flex items-center gap-1.5 rounded-lg border border-blue-500/20 bg-blue-50/80 dark:bg-blue-950/40 dark:border-blue-800/50 px-2.5 py-1 shadow-2xs"
-                    title={displayFutExpiry ? `Front-month future, expiry ${formatExpiryShort(displayFutExpiry)} (${displayFutSource === "parity" ? "Synthetic Parity Forward" : "Historical Database"})` : "No futures data"}
-                  >
-                    <span className="text-micro font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-400">FUT</span>
-                    <span className={`font-mono text-xs font-bold tabular-nums ${displayFutPrice != null ? "text-gray-900 dark:text-gray-100" : "text-gray-400"}`}>
-                      {displayFutPrice != null ? formatPrice(displayFutPrice) : "—"}
-                    </span>
-                    {displayFutBasis != null && (
-                      <span className={`text-micro tabular-nums font-bold ${displayFutBasis >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`} title="Futures Basis (Premium / Discount vs Spot)">
-                        ({displayFutBasis >= 0 ? "+" : ""}{displayFutBasis.toFixed(1)}{displayFutBasisPct != null ? ` / ${displayFutBasisPct >= 0 ? "+" : ""}${displayFutBasisPct}%` : ""})
-                      </span>
-                    )}
-                  </div>
-
                   {/* INDIA VIX */}
                   <div
-                    className="flex items-center gap-1.5 rounded-lg border border-purple-500/20 bg-purple-50/80 dark:bg-purple-950/40 dark:border-purple-800/50 px-2.5 py-1 shadow-2xs"
+                    className="flex items-center gap-1 px-3 shrink-0"
                     title={displayVix != null ? `India VIX (${displayVixSource === "implied" ? "ATM Implied Volatility" : "Real Historical Close"}${displayVixChange != null ? ` | Change from open: ${displayVixChange >= 0 ? "+" : ""}${displayVixChange.toFixed(2)}` : ""})` : "No stored India VIX"}
                   >
-                    <span className="text-micro font-extrabold uppercase tracking-wider text-purple-700 dark:text-purple-400">VIX</span>
+                    <span className="font-bold text-gray-700 dark:text-gray-300">VIX:</span>
                     <span className={`font-mono text-xs font-bold tabular-nums ${displayVix != null ? "text-gray-900 dark:text-gray-100" : "text-gray-400"}`}>
                       {displayVix != null ? formatPrice(displayVix) : "—"}
                     </span>
                     {displayVixChangePct != null && displayVix != null && (
                       <span
-                        className={`font-mono text-micro tabular-nums font-bold ${
+                        className={`font-mono text-micro tabular-nums font-semibold ${
                           displayVixChangePct >= 0
                             ? "text-emerald-600 dark:text-emerald-400"
                             : "text-rose-600 dark:text-rose-400"
@@ -2450,19 +2979,120 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       </span>
                     )}
                     {displayVixSource === "implied" && (
-                      <span className="rounded bg-amber-200/80 dark:bg-amber-900/60 px-1 py-0.2 text-micro font-bold text-amber-900 dark:text-amber-200" title="Computed from ATM option chain Implied Volatility">IV</span>
+                      <span className="text-micro font-bold text-amber-600 dark:text-amber-400" title="Computed from ATM option chain Implied Volatility">IV</span>
                     )}
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setHideChain(true)}
-                    className="rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50/80 dark:bg-[#070e17] px-2.5 py-1 text-label font-semibold text-gray-700 dark:text-gray-300 transition-colors hover:bg-gray-100 dark:hover:bg-white/5"
-                    title="Hide Chain — give the right panel full width"
-                  >
-                    Hide Chain ⇥
-                  </button>
+                  {/* FUT & BASIS — click to see every stored future contract
+                      for this instant (Expiry | LTP | OI), not just the
+                      nearest one, same idea as Strategy Builder's live
+                      FUT picker. */}
+                  <div className="relative px-3 shrink-0">
+                    <button
+                      ref={futButtonRef}
+                      type="button"
+                      onClick={openFutDropdown}
+                      className="flex h-full items-center gap-1 cursor-pointer hover:opacity-80 transition"
+                      title={displayFutExpiry ? `Front-month future, expiry ${formatExpiryShort(displayFutExpiry)} (${displayFutSource === "parity" ? "Synthetic Parity Forward" : "Historical Database"})` : "No futures data"}
+                    >
+                      <span className="font-bold text-gray-700 dark:text-gray-300">
+                        FUT{(selectedFutExpiry ?? displayFutExpiry) ? ` (${formatExpiryShort(selectedFutExpiry ?? displayFutExpiry)})` : ""}:
+                      </span>
+                      <span className={`font-mono text-xs font-bold tabular-nums ${displayFutPrice != null ? "text-gray-900 dark:text-gray-100" : "text-gray-400"}`}>
+                        {(() => {
+                          const picked = futList.find((f) => f.expiry === selectedFutExpiry);
+                          const shown = picked ? picked.ltp : displayFutPrice;
+                          return shown != null ? formatPrice(shown) : "—";
+                        })()}
+                      </span>
+                      <FiChevronDown
+                        size={14}
+                        className={`shrink-0 text-gray-500 dark:text-gray-400 transition-transform ${futDropdownOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+
+                    {futDropdownOpen && futDropdownPos && createPortal(
+                      <>
+                        <div className="fixed inset-0 z-40" onClick={() => { setFutDropdownOpen(false); setFutDropdownPos(null); }} />
+                        <div
+                          className="fixed z-50 w-96 rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface shadow-2xl text-xs overflow-hidden"
+                          style={{ top: futDropdownPos.top, left: futDropdownPos.left }}
+                        >
+                          <table className="w-full border-collapse">
+                            <thead>
+                              <tr className="bg-gray-50 dark:bg-surface-muted text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-white/10">
+                                <th className="px-3 py-2 text-left font-bold"></th>
+                                <th className="px-3 py-2 text-left font-bold">Expiry</th>
+                                <th className="px-3 py-2 text-right font-bold">LTP</th>
+                                <th className="px-3 py-2 text-right font-bold">Lots</th>
+                                <th className="px-3 py-2 text-center font-bold">Trade</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100 dark:divide-white/5">
+                              {futListLoading ? (
+                                <tr><td colSpan={5} className="px-3 py-4 text-center text-gray-400">Loading…</td></tr>
+                              ) : futList.length === 0 ? (
+                                <tr><td colSpan={5} className="px-3 py-4 text-center text-gray-400">No stored futures for this instant</td></tr>
+                              ) : (
+                                futList.map((f) => {
+                                  const isSelected = (selectedFutExpiry ?? displayFutExpiry) === f.expiry;
+                                  const net = netFuturePositionAt(f.expiry);
+                                  return (
+                                    <tr
+                                      key={f.expiry}
+                                      onClick={() => setSelectedFutExpiry(f.expiry)}
+                                      className="cursor-pointer hover:bg-gray-50 dark:hover:bg-white/5"
+                                    >
+                                      <td className="px-3 py-2">
+                                        <span
+                                          className={`inline-block h-3.5 w-3.5 rounded-full border-2 ${
+                                            isSelected ? "border-blue-600 dark:border-blue-400 bg-blue-600 dark:bg-blue-400" : "border-gray-300 dark:border-gray-600"
+                                          }`}
+                                        />
+                                      </td>
+                                      <td className={`px-3 py-2 font-semibold ${isSelected ? "text-blue-700 dark:text-blue-400" : "text-gray-800 dark:text-gray-200"}`}>
+                                        {formatExpiryShort(f.expiry)}
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-mono tabular-nums text-gray-900 dark:text-gray-100">
+                                        {f.ltp != null ? formatPrice(f.ltp) : "—"}
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                                        {formatOiCompact(f.oi)}
+                                      </td>
+                                      <td className="px-3 py-2 text-center">
+                                        <div className="flex items-center justify-center gap-1">
+                                          {net !== 0 && (
+                                            <span className={`rounded-full border bg-white dark:bg-surface-muted px-1 text-micro font-bold leading-tight ${net > 0 ? "border-emerald-500 text-emerald-600" : "border-rose-500 text-rose-600"}`}>
+                                              {net > 0 ? `+${net}` : net}
+                                            </span>
+                                          )}
+                                          <button
+                                            onClick={(e) => { e.stopPropagation(); addFutureLeg(f, "buy"); }}
+                                            disabled={!!replayData || f.ltp == null}
+                                            className="rounded-[5px] border border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                          >
+                                            B
+                                          </button>
+                                          <button
+                                            onClick={(e) => { e.stopPropagation(); addFutureLeg(f, "sell"); }}
+                                            disabled={!!replayData || f.ltp == null}
+                                            className="rounded-[5px] border border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                          >
+                                            S
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>,
+                      document.body
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -2481,14 +3111,14 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           <button
                             key={exp}
                             onClick={() => selectExpiry(exp)}
-                            className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all duration-200 cursor-pointer ${
+                            className={`shrink-0 rounded-[5px] px-2.5 py-1 text-xs font-bold transition-all cursor-pointer ${
                               isSelected
-                                ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/30 ring-2 ring-emerald-500 ring-offset-1 dark:ring-offset-[#070e17] scale-[1.03]"
-                                : "border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5"
+                                ? "border-2 border-blue-600 dark:border-blue-400 bg-white dark:bg-surface-muted text-blue-700 dark:text-blue-400"
+                                : "border border-gray-200 dark:border-white/10 bg-white dark:bg-surface-muted text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5"
                             }`}
                           >
                             <span>{formatExpiryShort(exp)}</span>{" "}
-                            <span className={`text-[10px] font-semibold ${isSelected ? "text-emerald-100 font-bold" : "text-gray-400 dark:text-gray-500"}`}>
+                            <span className={`text-micro font-semibold ${isSelected ? "text-blue-500 dark:text-blue-300 font-bold" : "text-gray-400 dark:text-gray-500"}`}>
                               ({dte}d)
                             </span>
                           </button>
@@ -2496,31 +3126,35 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       })}
 
                       {chainData.expiries.length > 3 && (
-                        <div className="relative">
+                        <div className="relative ml-0.5 shrink-0 pl-1.5 border-l border-gray-200 dark:border-white/10">
                           <button
                             onClick={() => setExpiryDropdownOpen((v) => !v)}
-                            className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all duration-200 cursor-pointer ${
+                            className={`shrink-0 rounded-[5px] px-2.5 py-1 text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 border ${
                               !chainData.expiries.slice(0, 3).includes(chainData.selectedExpiry)
-                                ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/30 ring-2 ring-emerald-500 ring-offset-1 dark:ring-offset-[#070e17]"
-                                : "border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5"
+                                ? "border-blue-600 dark:border-blue-400 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400"
+                                : "border-gray-300 dark:border-white/15 bg-gray-50 dark:bg-surface-raised text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10"
                             }`}
+                            title="More expiry dates"
                           >
-                            {!chainData.expiries.slice(0, 3).includes(chainData.selectedExpiry)
-                              ? `${formatExpiryShort(chainData.selectedExpiry)} (${daysBetween(selectedDate, chainData.selectedExpiry)}d)`
-                              : `More Expiries (${chainData.expiries.length - 3}) ▾`}
+                            <span>
+                              {!chainData.expiries.slice(0, 3).includes(chainData.selectedExpiry)
+                                ? `${formatExpiryShort(chainData.selectedExpiry)} (${daysBetween(selectedDate, chainData.selectedExpiry)}d)`
+                                : `More (${chainData.expiries.length - 3})`}
+                            </span>
+                            <span className={`text-micro transition-transform ${expiryDropdownOpen ? "rotate-180" : ""}`}>▾</span>
                           </button>
-                          
+
                           {expiryDropdownOpen && (
                             <>
                               <div className="fixed inset-0 z-10" onClick={() => setExpiryDropdownOpen(false)} />
-                              <div className="absolute left-0 top-full z-20 mt-1.5 min-w-[170px] max-h-72 overflow-y-auto rounded-xl border border-gray-200 dark:border-white/10 bg-surface py-1.5 shadow-2xl text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                              <div className="absolute left-0 top-full z-20 mt-1.5 min-w-[170px] max-h-72 overflow-y-auto rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface py-1.5 shadow-2xl text-xs animate-in fade-in slide-in-from-top-1 duration-200">
                                 {chainData.expiries.slice(3).map((exp) => (
                                   <button
                                     key={exp}
                                     onClick={() => { selectExpiry(exp); setExpiryDropdownOpen(false); }}
                                     className={`block w-full px-4 py-2 text-left font-semibold transition-colors ${
-                                      exp === chainData.selectedExpiry 
-                                        ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300" 
+                                      exp === chainData.selectedExpiry
+                                        ? "bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
                                         : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
                                     }`}
                                   >
@@ -2540,7 +3174,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                   <div className="relative">
                     <button
                       onClick={() => setSettingsOpen((v) => !v)}
-                      className="rounded-xl border border-gray-200 dark:border-white/10 p-2 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-white/5 transition"
+                      className="rounded-[5px] border border-gray-200 dark:border-white/10 p-1.5 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-white/5 transition"
                       aria-label="Option chain settings"
                       title="Column settings"
                     >
@@ -2550,77 +3184,67 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                     {settingsOpen && (
                       <>
                         <div className="fixed inset-0 z-10" onClick={() => setSettingsOpen(false)} />
-                        <div className="absolute right-0 top-full z-20 mt-1.5 w-56 rounded-xl border border-gray-200 dark:border-white/10 bg-surface p-4 shadow-2xl text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-                          <div className="mb-3 flex items-center justify-between">
-                            <span className="font-bold text-gray-800 dark:text-gray-100">Chain Settings</span>
-                            <button 
-                              onClick={resetChainSettings} 
-                              className="text-micro font-semibold text-emerald-600 dark:text-emerald-400 transition-colors hover:underline"
-                            >
-                              Reset
-                            </button>
+                        <div className="absolute right-0 top-full z-20 mt-1.5 w-[380px] max-w-[calc(100vw-2rem)] rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface p-3.5 shadow-2xl text-xs animate-in fade-in slide-in-from-top-1 duration-200">
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                            <div>
+                              <div className="mb-1.5 font-bold text-gray-700 dark:text-gray-300">ATM Based On</div>
+                              <div className="space-y-0.5 rounded-[5px] bg-gray-50 dark:bg-white/5 p-2">
+                                {ATM_BASIS_OPTIONS.map(([key, label]) => (
+                                  <label key={key} className="flex cursor-pointer items-center gap-1.5 py-0.5 text-gray-700 dark:text-gray-300">
+                                    <input
+                                      type="radio"
+                                      name="atmBasis"
+                                      checked={atmBasis === key}
+                                      onChange={() => setAtmBasis(key)}
+                                      className="h-3 w-3 cursor-pointer text-emerald-600 focus:ring-emerald-500"
+                                    />
+                                    {label}
+                                  </label>
+                                ))}
+                                <div className="mt-1.5 border-t border-gray-200 dark:border-white/10 pt-1.5">
+                                  <ToggleSwitch checked={showAtmDistance} onChange={() => setShowAtmDistance((v) => !v)} label="ATM Distance" />
+                                </div>
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="mb-1.5 font-bold text-gray-700 dark:text-gray-300">Delta & IV</div>
+                              <div className="space-y-0.5 rounded-[5px] bg-gray-50 dark:bg-white/5 p-2">
+                                <ToggleSwitch checked={columns.callDelta} onChange={() => toggleColumn("callDelta")} label="Call Delta" />
+                                <ToggleSwitch checked={columns.putDelta} onChange={() => toggleColumn("putDelta")} label="Put Delta" />
+                                <ToggleSwitch checked={columns.iv} onChange={() => toggleColumn("iv")} label="IV" />
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="mb-1.5 font-bold text-gray-700 dark:text-gray-300">Open Interest</div>
+                              <div className="space-y-0.5 rounded-[5px] bg-gray-50 dark:bg-white/5 p-2">
+                                <ToggleSwitch checked={columns.oi} onChange={() => toggleColumn("oi")} label="OI" />
+                                <ToggleSwitch checked={columns.lot} onChange={() => toggleColumn("lot")} label="Lot" />
+                                <ToggleSwitch checked={columns.oiChange} onChange={() => toggleColumn("oiChange")} label="Change in OI" />
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="mb-1.5 font-bold text-gray-700 dark:text-gray-300">Greeks</div>
+                              <div className="space-y-0.5 rounded-[5px] bg-gray-50 dark:bg-white/5 p-2">
+                                <ToggleSwitch checked={columns.theta} onChange={() => toggleColumn("theta")} label="Theta" />
+                                <ToggleSwitch checked={columns.vega} onChange={() => toggleColumn("vega")} label="Vega" />
+                                <ToggleSwitch checked={columns.gamma} onChange={() => toggleColumn("gamma")} label="Gamma" />
+                              </div>
+                            </div>
                           </div>
-                          
-                          <div className="space-y-2">
-                            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-gray-50 dark:hover:bg-white/5">
-                              <input 
-                                type="checkbox" 
-                                checked={columns.oi} 
-                                onChange={() => toggleColumn("oi")} 
-                                className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500"
-                              /> 
-                              <span className="select-none font-medium text-gray-700 dark:text-gray-200">Open Interest</span>
-                            </label>
-                            
-                            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-gray-50 dark:hover:bg-white/5">
-                              <input 
-                                type="checkbox" 
-                                checked={columns.callDelta} 
-                                onChange={() => toggleColumn("callDelta")} 
-                                className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500"
-                              /> 
-                              <span className="select-none font-medium text-gray-700 dark:text-gray-200">Call/Put Delta</span>
-                            </label>
-                            
-                            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-gray-50 dark:hover:bg-white/5">
-                              <input 
-                                type="checkbox" 
-                                checked={columns.iv} 
-                                onChange={() => toggleColumn("iv")} 
-                                className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500"
-                              /> 
-                              <span className="select-none font-medium text-gray-700 dark:text-gray-200">IV</span>
-                            </label>
-                            
-                            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-gray-50 dark:hover:bg-white/5">
-                              <input 
-                                type="checkbox" 
-                                checked={columns.theta} 
-                                onChange={() => toggleColumn("theta")} 
-                                className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500"
-                              /> 
-                              <span className="select-none font-medium text-gray-700 dark:text-gray-200">Theta</span>
-                            </label>
-                            
-                            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-gray-50 dark:hover:bg-white/5">
-                              <input 
-                                type="checkbox" 
-                                checked={columns.vega} 
-                                onChange={() => toggleColumn("vega")} 
-                                className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500"
-                              /> 
-                              <span className="select-none font-medium text-gray-700 dark:text-gray-200">Vega</span>
-                            </label>
-                            
-                            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-gray-50 dark:hover:bg-white/5">
-                              <input 
-                                type="checkbox" 
-                                checked={columns.gamma} 
-                                onChange={() => toggleColumn("gamma")} 
-                                className="h-3.5 w-3.5 cursor-pointer rounded border-gray-300 dark:border-gray-600 text-emerald-600 focus:ring-emerald-500"
-                              /> 
-                              <span className="select-none font-medium text-gray-700 dark:text-gray-200">Gamma</span>
-                            </label>
+
+                          <div className="mt-3 flex items-center justify-between border-t border-gray-100 dark:border-white/10 pt-2.5">
+                            <span className="text-label text-gray-400">
+                              {Object.values(columns).filter(Boolean).length}/{Object.keys(columns).length} columns
+                            </span>
+                            <button
+                              onClick={resetChainSettings}
+                              className="flex items-center gap-1 text-micro font-semibold text-emerald-600 dark:text-emerald-400 transition-colors hover:underline cursor-pointer"
+                            >
+                              <FiRotateCcw size={11} /> Reset
+                            </button>
                           </div>
                         </div>
                       </>
@@ -2632,48 +3256,39 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
           )}
 
           {chainError && (
-            <div className="mb-3 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-medium">
+            <div className="mb-3 rounded-[5px] border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-medium">
               {chainError}
             </div>
           )}
 
           {scrubError && (
-            <div className="mb-3 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-medium">
+            <div className="mb-3 rounded-[5px] border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-medium">
               Couldn't load that time: {scrubError}
             </div>
           )}
 
           {displayRows.length > 0 && (
-            <div ref={chainScrollRef} className="max-h-[82vh] overflow-x-auto overflow-y-auto rounded-2xl border border-gray-200 dark:border-white/10 bg-surface shadow-xs custom-scrollbar">
-              <table className="w-full sm:min-w-[540px] border-collapse text-label sm:text-xs">
+            <div ref={chainScrollRef} className="max-h-[82vh] overflow-x-auto overflow-y-auto rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface shadow-xs custom-scrollbar">
+              <table className="w-full min-w-[420px] border-collapse text-label sm:text-xs">
                 <thead className="sticky top-0 bg-surface-muted border-b border-gray-200 dark:border-white/10 z-10 shadow-2xs">
-                  <tr className="text-center font-extrabold text-xs">
-                    <th colSpan={chainCeColCount} className="bg-emerald-50/80 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-b border-gray-200 dark:border-white/10 py-2 tracking-wide">
-                      CALLS (CE)
-                    </th>
-                    <th className="bg-gray-100/90 dark:bg-[#0b1420] border-b border-gray-200 dark:border-white/10"></th>
-                    <th colSpan={chainPeColCount} className="bg-rose-50/80 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border-b border-gray-200 dark:border-white/10 py-2 tracking-wide">
-                      PUTS (PE)
-                    </th>
-                  </tr>
                   <tr className="text-label text-gray-500 dark:text-gray-400">
                     {columns.gamma && <th className="px-1.5 py-2 text-center font-semibold bg-emerald-50/30 dark:bg-emerald-950/20">Γ</th>}
                     {columns.vega && <th className="px-1.5 py-2 text-center font-semibold bg-emerald-50/30 dark:bg-emerald-950/20">Vega</th>}
                     {columns.theta && <th className="px-1.5 py-2 text-center font-semibold bg-emerald-50/30 dark:bg-emerald-950/20">Theta</th>}
                     {columns.iv && <th className="px-1.5 py-2 text-center font-semibold bg-emerald-50/30 dark:bg-emerald-950/20">IV</th>}
-                    {columns.callDelta && <th className="hidden sm:table-cell px-1.5 py-2 text-center font-semibold bg-emerald-50/30 dark:bg-emerald-950/20 w-[13%]">CallΔ</th>}
+                    {columns.callDelta && <th className="px-1.5 py-2 text-center font-semibold bg-emerald-50/30 dark:bg-emerald-950/20 w-[13%]">CallΔ</th>}
                     <th className="px-2 py-2 text-right font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50/40 dark:bg-emerald-950/30 w-[16%]">
                       LTP
                     </th>
-                    {columns.oi && <th className="px-1.5 py-2 text-right font-semibold bg-emerald-50/30 dark:bg-emerald-950/20 w-[17%]">OI</th>}
-                    <th className="py-2 text-center font-extrabold text-gray-800 dark:text-gray-100 bg-gray-100/90 dark:bg-[#0b1420] w-[16%] border-x border-gray-200 dark:border-white/10">
+                    {columns.oi && <th className="px-1.5 py-2 text-right font-semibold bg-emerald-50/30 dark:bg-emerald-950/20 w-[17%]">OI{columns.lot ? " / Lot" : ""}{columns.oiChange ? " (Chg)" : ""}</th>}
+                    <th className="py-2 text-center font-extrabold text-gray-800 dark:text-gray-100 bg-gray-100/90 dark:bg-surface w-[16  %] border-x border-gray-200 dark:border-white/10">
                       Strike
                     </th>
-                    {columns.oi && <th className="px-1.5 py-2 text-left font-semibold bg-rose-50/30 dark:bg-rose-950/20 w-[17%]">OI</th>}
+                    {columns.oi && <th className="px-1.5 py-2 text-left font-semibold bg-rose-50/30 dark:bg-rose-950/20 w-[17%]">OI{columns.lot ? " / Lot" : ""}{columns.oiChange ? " (Chg)" : ""}</th>}
                     <th className="px-2 py-2 text-left font-bold text-rose-700 dark:text-rose-400 bg-rose-50/40 dark:bg-rose-950/30 w-[16%]">
                       LTP
                     </th>
-                    {columns.callDelta && <th className="hidden sm:table-cell px-1.5 py-2 text-center font-semibold bg-rose-50/30 dark:bg-rose-950/20 w-[10%]">PutΔ</th>}
+                    {columns.putDelta && <th className="px-1.5 py-2 text-center font-semibold bg-rose-50/30 dark:bg-rose-950/20 w-[10%]">PutΔ</th>}
                     {columns.iv && <th className="px-1.5 py-2 text-center font-semibold bg-rose-50/30 dark:bg-rose-950/20">IV</th>}
                     {columns.theta && <th className="px-1.5 py-2 text-center font-semibold bg-rose-50/30 dark:bg-rose-950/20">Theta</th>}
                     {columns.vega && <th className="px-1.5 py-2 text-center font-semibold bg-rose-50/30 dark:bg-rose-950/20">Vega</th>}
@@ -2682,24 +3297,39 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-white/5 font-medium">
                   {displayRows.map((row) => {
-                    const isAtm =
-                      row.strike ===
-                      (liveChain?.atmStrike ?? chainData?.atmStrike);
+                    const isAtm = row.strike === effectiveAtmStrike;
+                    const atmOffset = isAtm
+                      ? 0
+                      : (strikeIndexByValue.get(row.strike) ?? 0) -
+                        (strikeIndexByValue.get(effectiveAtmStrike) ?? 0);
                     const ceItm = displaySpot != null && row.strike < displaySpot;
                     const peItm = displaySpot != null && row.strike > displaySpot;
                     const ceLeg = legsAt(row.strike, "CE")[0] || null;
                     const peLeg = legsAt(row.strike, "PE")[0] || null;
+                    const lots = knownLotSize ? Math.round((row.ce?.oi || 0) / knownLotSize) : null;
+                    const putLots = knownLotSize ? Math.round((row.pe?.oi || 0) / knownLotSize) : null;
                     const ceNet = netPositionAt(row.strike, "CE");
                     const peNet = netPositionAt(row.strike, "PE");
+                    // Same inset box-shadow technique as StrategyBuilder.jsx's chain
+                    // table (2026-11-09, for UI parity) — a plain border-t/border-b
+                    // on the <tr> is unreliable under border-collapse (the browser's
+                    // own border-conflict resolution can land the line on the row
+                    // above/below instead), so the ATM line is drawn directly on this
+                    // row's own box, which can only ever land on this row.
                     return (
                       <tr
                         key={row.strike}
                         ref={isAtm ? atmRowRef : null}
-                        className={`transition-colors ${
-                          isAtm 
-                            ? "bg-emerald-50/80 dark:bg-emerald-950/50 font-bold border-l-4 border-l-emerald-500 ring-1 ring-inset ring-emerald-200 dark:ring-emerald-800/60" 
-                            : row._anyStale 
-                            ? "bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-50/70" 
+                        style={
+                          isAtm
+                            ? { boxShadow: "inset 0 1.5px 0 0 var(--atm-line-color), inset 0 -1.5px 0 0 var(--atm-line-color)" }
+                            : undefined
+                        }
+                        className={`group transition-colors [--atm-line-color:theme(colors.emerald.600)] dark:[--atm-line-color:theme(colors.emerald.400)] ${
+                          isAtm
+                            ? "relative z-[1] bg-emerald-50 dark:bg-emerald-500/[0.08] font-semibold"
+                            : row._anyStale
+                            ? "bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-50/70"
                             : "hover:bg-gray-50/80 dark:hover:bg-white/5"
                         }`}
                       >
@@ -2708,127 +3338,184 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                         {columns.theta && <td className="px-1.5 py-1.5 text-center tabular-nums text-gray-400">{formatDelta(row.ce?.theta)}<StaleBadge stale={row.ce?._thetaStale} /></td>}
                         {columns.iv && <td className="px-1.5 py-1.5 text-center tabular-nums text-gray-400">{row.ce?.iv != null ? `${row.ce.iv.toFixed(1)}%` : "-"}<StaleBadge stale={row.ce?._ivStale} /></td>}
                         {columns.callDelta && (
-                          <td className={`hidden sm:table-cell px-1.5 py-1.5 text-center tabular-nums text-gray-400 ${ceItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""}`}>
+                          <td className={`px-1.5 py-1.5 text-center tabular-nums text-gray-400 ${ceItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""} group-hover:bg-gray-100/80 dark:group-hover:bg-white/5`}>
                             {formatDelta(row.ce?.delta)}
                             <StaleBadge stale={row.ce?._deltaStale} />
                           </td>
                         )}
-                        <td className={`group px-2 py-1.5 text-right tabular-nums relative ${ceItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""}`}>
+                        <td className={`px-2 py-1.5 text-right tabular-nums relative ${ceItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""} group-hover:bg-gray-100/80 dark:group-hover:bg-white/5`}>
                           {ceNet !== 0 && (
-                            <span className={`absolute -top-0.5 right-0.5 z-[1] rounded-full border bg-white dark:bg-[#070e17] px-1 text-micro font-bold leading-tight ${ceNet > 0 ? "border-emerald-500 text-emerald-600" : "border-rose-500 text-rose-600"}`}>
+                            <span className={`absolute -top-0.5 right-0.5 z-[1] rounded-full border bg-white dark:bg-surface-muted px-1 text-micro font-bold leading-tight ${ceNet > 0 ? "border-emerald-500 text-emerald-600" : "border-rose-500 text-rose-600"}`}>
                               {ceNet > 0 ? `+${ceNet}` : ceNet}
                             </span>
                           )}
-                          <span
-                            className={`group-hover:invisible ${
-                              isAtm
-                                ? "inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-1.5 py-0.5 text-white shadow-xs font-bold"
-                                : "text-gray-900 dark:text-gray-100 font-bold font-mono tabular-nums"
-                            }`}
-                          >
-                            {formatPrice(row.ce?.ltp)}
-                            <StaleBadge stale={row.ce?._ltpStale} label="no stored price at this minute — showing the last recorded value" />
-                            {isAtm && <span className="text-micro font-extrabold tracking-wide">ATM</span>}
-                          </span>
-                          <div className="invisible group-hover:visible absolute inset-0 flex items-center justify-center gap-1 bg-white/95 dark:bg-[#0b1420]/95 backdrop-blur-xs">
-                            {!replayData && (ceLeg ? (
-                              <>
-                                <button onClick={() => updateQty(ceLeg.id, ceLeg.qty - 1)} className="rounded-lg border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5">−</button>
+                          {/* An existing leg's controls are ALWAYS shown (never hidden
+                              behind hover) — same convention StrategyBuilder.jsx already
+                              uses for this. Hiding them behind the hover overlay (like the
+                              "add a leg" case below) packed 6 small buttons into one cell,
+                              and when the mouse approached them it could cross just outside
+                              the cell's actual box, lose :hover, and make the whole overlay
+                              vanish before a click landed — reported 2026-12-12. */}
+                          {!replayData && ceLeg ? (
+                            <div className="flex flex-col items-end justify-center gap-0.5 py-0.5">
+                              <span className="text-gray-900 dark:text-gray-100 font-bold font-mono tabular-nums text-xs">
+                                {formatPrice(row.ce?.ltp)}
+                                <StaleBadge stale={row.ce?._ltpStale} label="no stored price at this minute — showing the last recorded value" />
+                              </span>
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                    onClick={() => (ceLeg.action === "buy" ? removeLeg(ceLeg.id) : updateLeg(ceLeg.id, { action: "buy" }))}
+                                    title={ceLeg.action === "buy" ? "Click again to remove this leg" : "Switch to Buy"}
+                                    className={`rounded-[5px] px-1.5 py-0.5 text-micro font-extrabold transition-colors ${ceLeg.action === "buy" ? "bg-emerald-600 text-white shadow-xs" : "border border-emerald-600 text-emerald-600 hover:bg-emerald-600 hover:text-white"}`}
+                                >
+                                    B
+                                </button>
+                                <button
+                                    onClick={() => (ceLeg.action === "sell" ? removeLeg(ceLeg.id) : updateLeg(ceLeg.id, { action: "sell" }))}
+                                    title={ceLeg.action === "sell" ? "Click again to remove this leg" : "Switch to Sell"}
+                                    className={`rounded-[5px] px-1.5 py-0.5 text-micro font-extrabold transition-colors ${ceLeg.action === "sell" ? "bg-rose-600 text-white shadow-xs" : "border border-rose-600 text-rose-600 hover:bg-rose-600 hover:text-white"}`}
+                                >
+                                    S
+                                </button>
+                                <button onClick={() => updateQty(ceLeg.id, ceLeg.qty - 1)} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5">−</button>
                                 <span className="w-5 text-center text-label font-bold tabular-nums text-gray-800 dark:text-gray-200">{ceLeg.qty}</span>
-                                <button onClick={() => updateQty(ceLeg.id, ceLeg.qty + 1)} className="rounded-lg border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5">+</button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  onClick={() => addLeg(row, "CE", "buy")}
-                                  className="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-0.5 text-label font-bold shadow-xs transition"
-                                >
-                                  B
-                                </button>
-                                <button
-                                  onClick={() => addLeg(row, "CE", "sell")}
-                                  className="rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2 py-0.5 text-label font-bold shadow-xs transition"
-                                >
-                                  S
-                                </button>
-                              </>
-                            ))}
-                            <button onClick={() => setChartModal({ strike: row.strike, right: "CE" })} className="rounded-lg border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-xs leading-none text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5" title="View contract chart">📈</button>
-                          </div>
+                                <button onClick={() => updateQty(ceLeg.id, ceLeg.qty + 1)} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5">+</button>
+                                <button onClick={() => setChartModal({ strike: row.strike, right: "CE" })} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1 py-0.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center justify-center" title="View contract chart"><FiBarChart2 size={11} /></button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <span className="text-gray-900 dark:text-gray-100 font-bold font-mono tabular-nums text-xs group-hover:invisible">
+                                {formatPrice(row.ce?.ltp)}
+                                <StaleBadge stale={row.ce?._ltpStale} label="no stored price at this minute — showing the last recorded value" />
+                              </span>
+                              <div className="invisible group-hover:visible absolute inset-0 flex items-center justify-center gap-1 bg-white/95 dark:bg-surface/95 backdrop-blur-xs">
+                                {!replayData && (
+                                  <>
+                                    <button
+                                      onClick={() => addLeg(row, "CE", "buy")}
+                                      className="rounded-[5px] bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-0.5 text-label font-bold shadow-xs transition"
+                                    >
+                                      B
+                                    </button>
+                                    <button
+                                      onClick={() => addLeg(row, "CE", "sell")}
+                                      className="rounded-[5px] bg-rose-600 hover:bg-rose-500 text-white px-2 py-0.5 text-label font-bold shadow-xs transition"
+                                    >
+                                      S
+                                    </button>
+                                  </>
+                                )}
+                                <button onClick={() => setChartModal({ strike: row.strike, right: "CE" })} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center justify-center" title="View contract chart"><FiBarChart2 size={12} /></button>
+                              </div>
+                            </>
+                          )}
                         </td>
                         {columns.oi && (
-                          <td className={`relative p-0 tabular-nums ${ceItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""}`}>
+                          <td className={`relative p-0 tabular-nums ${ceItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""} group-hover:bg-gray-100/80 dark:group-hover:bg-white/5`}>
                             <OiBar value={row.ce?.oi} max={maxCeOi} side="ce" />
                             {row.ce?._oiStale && <span className="absolute right-0.5 top-0.5"><StaleBadge stale label="no stored OI at this minute — last recorded value" /></span>}
+                            {columns.lot && <div className="px-1 pb-0.5 text-micro text-gray-400 text-right">{lots ?? "-"} lots</div>}
+                            {columns.oiChange && row.ce?.oiChange != null && (
+                              <div className={`px-1 pb-0.5 text-micro font-semibold text-right ${row.ce.oiChange > 0 ? "text-emerald-600 dark:text-emerald-400" : row.ce.oiChange < 0 ? "text-rose-600 dark:text-rose-400" : "text-gray-400"}`}>
+                                {row.ce.oiChange > 0 ? "+" : ""}{formatOiCompact(row.ce.oiChange)}
+                              </div>
+                            )}
                           </td>
                         )}
-                        <td className="py-1.5 text-center bg-gray-50/60 dark:bg-[#070e17]/80 border-x border-gray-200 dark:border-white/10">
+                        <td className={`py-1 w-12 text-center border-x border-gray-200 dark:border-white/10 ${isAtm ? "bg-emerald-100/40 dark:bg-emerald-950/40 font-bold" : "bg-gray-50/60 dark:bg-surface-muted/80 group-hover:bg-gray-100/80 dark:group-hover:bg-white/5"}`}>
                           <span
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-bold tabular-nums font-mono ${
+                            className={`inline-flex items-center justify-center rounded-lg px-0.5 py-0.5 text-[13px] font-bold tabular-nums font-mono leading-none ${
                               isAtm
-                                ? "border-emerald-600 bg-emerald-600 text-white shadow-xs font-bold"
-                                : "border-gray-200 dark:border-white/10 bg-surface text-gray-900 dark:text-gray-100 shadow-2xs"
+                                ? "bg-emerald-600 text-white shadow-2xs font-bold"
+                                : "border border-gray-300 dark:border-white/10 text-gray-900 dark:text-gray-100"
                             }`}
                           >
                             {row.strike}
-                            {isAtm && (
-                              <span className="rounded-sm bg-white/20 px-1 text-micro font-extrabold tracking-wide">
-                                ATM
-                              </span>
-                            )}
                           </span>
+                          {showAtmDistance && (
+                            <div className="text-micro font-normal text-gray-400">
+                              {atmOffset === 0 ? "ATM" : `ATM${atmOffset > 0 ? "+" : ""}${atmOffset}`}
+                            </div>
+                          )}
                         </td>
                         {columns.oi && (
-                          <td className={`relative p-0 tabular-nums ${peItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""}`}>
+                          <td className={`relative p-0 tabular-nums ${peItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""} group-hover:bg-gray-100/80 dark:group-hover:bg-white/5`}>
                             <OiBar value={row.pe?.oi} max={maxPeOi} side="pe" />
                             {row.pe?._oiStale && <span className="absolute left-0.5 top-0.5"><StaleBadge stale label="no stored OI at this minute — last recorded value" /></span>}
+                            {columns.lot && <div className="px-1 pb-0.5 text-micro text-gray-400">{putLots ?? "-"} lots</div>}
+                            {columns.oiChange && row.pe?.oiChange != null && (
+                              <div className={`px-1 pb-0.5 text-micro font-semibold ${row.pe.oiChange > 0 ? "text-emerald-600 dark:text-emerald-400" : row.pe.oiChange < 0 ? "text-rose-600 dark:text-rose-400" : "text-gray-400"}`}>
+                                {row.pe.oiChange > 0 ? "+" : ""}{formatOiCompact(row.pe.oiChange)}
+                              </div>
+                            )}
                           </td>
                         )}
-                        <td className={`group px-2 py-1.5 text-left tabular-nums relative ${peItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""}`}>
+                        <td className={`px-2 py-1.5 text-left tabular-nums relative ${peItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""} group-hover:bg-gray-100/80 dark:group-hover:bg-white/5`}>
                           {peNet !== 0 && (
-                            <span className={`absolute -top-0.5 left-0.5 z-[1] rounded-full border bg-white dark:bg-[#070e17] px-1 text-micro font-bold leading-tight ${peNet > 0 ? "border-emerald-500 text-emerald-600" : "border-rose-500 text-rose-600"}`}>
+                            <span className={`absolute -top-0.5 left-0.5 z-[1] rounded-full border bg-white dark:bg-surface-muted px-1 text-micro font-bold leading-tight ${peNet > 0 ? "border-emerald-500 text-emerald-600" : "border-rose-500 text-rose-600"}`}>
                               {peNet > 0 ? `+${peNet}` : peNet}
                             </span>
                           )}
-                          <span
-                            className={`group-hover:invisible ${
-                              isAtm
-                                ? "inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-1.5 py-0.5 text-white shadow-xs font-bold"
-                                : "text-gray-900 dark:text-gray-100 font-bold font-mono tabular-nums"
-                            }`}
-                          >
-                            {formatPrice(row.pe?.ltp)}
-                            <StaleBadge stale={row.pe?._ltpStale} label="no stored price at this minute — showing the last recorded value" />
-                            {isAtm && <span className="text-micro font-extrabold tracking-wide">ATM</span>}
-                          </span>
-                          <div className="invisible group-hover:visible absolute inset-0 flex items-center justify-center gap-1 bg-white/95 dark:bg-[#0b1420]/95 backdrop-blur-xs">
-                            {!replayData && (peLeg ? (
-                              <>
-                                <button onClick={() => updateQty(peLeg.id, peLeg.qty - 1)} className="rounded-lg border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5">−</button>
+                          {/* Always-visible controls for an existing leg — see the matching
+                              comment on the CE side above for why this isn't hover-only. */}
+                          {!replayData && peLeg ? (
+                            <div className="flex flex-col items-start justify-center gap-0.5 py-0.5">
+                              <span className="text-gray-900 dark:text-gray-100 font-bold font-mono tabular-nums text-xs">
+                                {formatPrice(row.pe?.ltp)}
+                                <StaleBadge stale={row.pe?._ltpStale} label="no stored price at this minute — showing the last recorded value" />
+                              </span>
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                    onClick={() => (peLeg.action === "buy" ? removeLeg(peLeg.id) : updateLeg(peLeg.id, { action: "buy" }))}
+                                    title={peLeg.action === "buy" ? "Click again to remove this leg" : "Switch to Buy"}
+                                    className={`rounded-[5px] px-1.5 py-0.5 text-micro font-extrabold transition-colors ${peLeg.action === "buy" ? "bg-emerald-600 text-white shadow-xs" : "border border-emerald-600 text-emerald-600 hover:bg-emerald-600 hover:text-white"}`}
+                                >
+                                    B
+                                </button>
+                                <button
+                                    onClick={() => (peLeg.action === "sell" ? removeLeg(peLeg.id) : updateLeg(peLeg.id, { action: "sell" }))}
+                                    title={peLeg.action === "sell" ? "Click again to remove this leg" : "Switch to Sell"}
+                                    className={`rounded-[5px] px-1.5 py-0.5 text-micro font-extrabold transition-colors ${peLeg.action === "sell" ? "bg-rose-600 text-white shadow-xs" : "border border-rose-600 text-rose-600 hover:bg-rose-600 hover:text-white"}`}
+                                >
+                                    S
+                                </button>
+                                <button onClick={() => updateQty(peLeg.id, peLeg.qty - 1)} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5">−</button>
                                 <span className="w-5 text-center text-label font-bold tabular-nums text-gray-800 dark:text-gray-200">{peLeg.qty}</span>
-                                <button onClick={() => updateQty(peLeg.id, peLeg.qty + 1)} className="rounded-lg border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5">+</button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  onClick={() => addLeg(row, "PE", "buy")}
-                                  className="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-0.5 text-label font-bold shadow-xs transition"
-                                >
-                                  B
-                                </button>
-                                <button
-                                  onClick={() => addLeg(row, "PE", "sell")}
-                                  className="rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2 py-0.5 text-label font-bold shadow-xs transition"
-                                >
-                                  S
-                                </button>
-                              </>
-                            ))}
-                            <button onClick={() => setChartModal({ strike: row.strike, right: "PE" })} className="rounded-lg border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-xs leading-none text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5" title="View contract chart">📈</button>
-                          </div>
+                                <button onClick={() => updateQty(peLeg.id, peLeg.qty + 1)} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5">+</button>
+                                <button onClick={() => setChartModal({ strike: row.strike, right: "PE" })} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1 py-0.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center justify-center" title="View contract chart"><FiBarChart2 size={11} /></button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <span className="text-gray-900 dark:text-gray-100 font-bold font-mono tabular-nums text-xs group-hover:invisible">
+                                {formatPrice(row.pe?.ltp)}
+                                <StaleBadge stale={row.pe?._ltpStale} label="no stored price at this minute — showing the last recorded value" />
+                              </span>
+                              <div className="invisible group-hover:visible absolute inset-0 flex items-center justify-center gap-1 bg-white/95 dark:bg-surface/95 backdrop-blur-xs">
+                                {!replayData && (
+                                  <>
+                                    <button
+                                      onClick={() => addLeg(row, "PE", "buy")}
+                                      className="rounded-[5px] bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-0.5 text-label font-bold shadow-xs transition"
+                                    >
+                                      B
+                                    </button>
+                                    <button
+                                      onClick={() => addLeg(row, "PE", "sell")}
+                                      className="rounded-[5px] bg-rose-600 hover:bg-rose-500 text-white px-2 py-0.5 text-label font-bold shadow-xs transition"
+                                    >
+                                      S
+                                    </button>
+                                  </>
+                                )}
+                                <button onClick={() => setChartModal({ strike: row.strike, right: "PE" })} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1.5 py-0.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5 flex items-center justify-center" title="View contract chart"><FiBarChart2 size={12} /></button>
+                              </div>
+                            </>
+                          )}
                         </td>
-                        {columns.callDelta && (
-                          <td className={`hidden sm:table-cell px-1.5 py-1.5 text-center tabular-nums text-gray-400 ${peItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""}`}>
+                        {columns.putDelta && (
+                          <td className={`px-1.5 py-1.5 text-center tabular-nums text-gray-400 ${peItm ? "bg-amber-50/40 dark:bg-amber-950/20" : ""} group-hover:bg-gray-100/80 dark:group-hover:bg-white/5`}>
                             {formatDelta(row.pe?.delta)}
                             <StaleBadge stale={row.pe?._deltaStale} />
                           </td>
@@ -2846,7 +3533,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
           )}
 
           {!selectedDate && !chainError && (
-            <div className="rounded-2xl border border-gray-200 dark:border-white/10 bg-surface p-8 text-center text-xs text-gray-400 shadow-xs">
+            <div className="rounded-[5px] border border-gray-200 dark:border-white/10 bg-surface p-8 text-center text-xs text-gray-400 shadow-xs">
               Pick a symbol and a historical trading day above. The chain is
               real data stored from that day — build legs the same way as
               Strategy Builder, then replay the whole day minute by minute from
@@ -2854,27 +3541,17 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
             </div>
           )}
         </div>
-        )}
-
-        {hideChain && (
-          <button
-            onClick={() => setHideChain(false)}
-            className="fixed left-3 top-20 z-30 rounded-xl border border-gray-200 dark:border-white/10 bg-surface px-3.5 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 shadow-xl hover:bg-gray-50 dark:hover:bg-white/5 transition"
-          >
-            Show Option Chain ⇥
-          </button>
-        )}
 
         {/* Right Column: chart tabs & strategy dock */}
-        <div className="flex-1 flex flex-col">
+        <div className={`flex-1 min-w-0 flex flex-col ${mobileView !== "all" && mobileView !== "payoff" && mobileView !== "positions" && mobileView !== "upcoming" ? "hidden lg:flex" : ""}`}>
           {legs.length > 0 && (
-            <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+            <div className="mb-1 flex flex-wrap items-center justify-end gap-2">
               {!replayData && (
                 <button
                   onClick={runSimulation}
                   disabled={running || !activeLegs.length}
                   title={!activeLegs.length ? "Check at least one position in the Positions table first" : undefined}
-                  className="rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 px-4 py-2 text-xs font-bold text-white hover:from-emerald-500 hover:to-emerald-600 disabled:opacity-50 shadow-md shadow-emerald-600/20 transition"
+                  className="rounded-[5px] border border-emerald-600 dark:border-emerald-500 bg-white dark:bg-surface px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-50 shadow-xs transition"
                 >
                   {running
                     ? "Loading real prices…"
@@ -2887,23 +3564,58 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                     setReplayData(null);
                     setChartTab("payoff");
                   }}
-                  className="rounded-xl border border-gray-200 dark:border-gray-700 px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 shadow-xs transition"
+                  className="rounded-[5px] border border-gray-200 dark:border-gray-700 px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 shadow-xs transition"
                 >
                   ← Edit legs
                 </button>
               )}
-              <SaveButton
-                itemLabel="strategy"
-                onSave={(token, name) => saveStrategy(token, { name, underlying: symbol, legs })}
-              />
               <button
                 onClick={() => setSavedOpen(true)}
-                className="rounded-xl border border-gray-200 dark:border-gray-700 px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 shadow-xs transition"
+                className="rounded-[5px] border border-gray-200 dark:border-gray-700 px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 shadow-xs transition"
               >
                 Saved
               </button>
             </div>
           )}
+
+          <ConfirmDialog
+            open={resetConfirmOpen}
+            title="Reset workspace?"
+            message="This clears the current legs and the Upcoming Positions journal for this symbol — permanently, nothing is archived."
+            confirmLabel="Reset"
+            danger
+            onConfirm={doResetWorkspace}
+            onCancel={() => setResetConfirmOpen(false)}
+          />
+
+          <ConfirmDialog
+            open={!!pendingSwitchSymbol}
+            title="You will lose all your progress"
+            message={
+              <>
+                Changing the underlying from {symbol} to {pendingSwitchSymbol} will
+                discard all your progress. You will have to start again.
+                <br />
+                <br />
+                Are you sure you want to continue?
+              </>
+            }
+            confirmLabel="OK"
+            danger
+            onConfirm={() => {
+              try {
+                localStorage.removeItem(SIM_LEGS_KEY_PREFIX + symbol);
+                localStorage.removeItem(SIM_LEGS_KEY_PREFIX + pendingSwitchSymbol);
+                localStorage.removeItem(SIM_UPCOMING_KEY_PREFIX + symbol);
+                localStorage.removeItem(SIM_UPCOMING_KEY_PREFIX + pendingSwitchSymbol);
+              } catch {
+                /* localStorage unavailable (private mode, etc) — nothing to clean up */
+              }
+              setSymbol(pendingSwitchSymbol);
+              setPendingSwitchSymbol(null);
+            }}
+            onCancel={() => setPendingSwitchSymbol(null)}
+          />
 
           {savedOpen && (
             <SavedStrategiesModal
@@ -2919,7 +3631,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
           )}
 
           {replayError && (
-            <div className="mb-3 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-medium">
+            <div className="mb-3 rounded-[5px] border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-medium">
               {replayError}
             </div>
           )}
@@ -2931,22 +3643,25 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
           />
 
           {/* Main Chart & Payoff Card (StockMojo Unified Structure) */}
-          <div className="mb-4 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] shadow-sm overflow-hidden flex flex-col transition-colors">
+          <div className={`mb-3 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-sm overflow-hidden flex flex-col transition-colors ${!hasTrade ? "min-h-[82vh]" : ""} ${mobileView === "positions" || mobileView === "upcoming" ? "hidden lg:flex" : "flex"}`}>
             {/* Card Header: Dynamic Tabs on Left, Payoff Setting Toggle on Right */}
-            <div className="flex items-center justify-between border-b border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] px-3 sm:px-4 pt-1">
-              <div className="flex gap-1 sm:gap-4 overflow-x-auto">
-                {[
-                  ["payoff", "Payoff"],
-                  ["strategy", "Strategy Chart"],
-                  ["nifty", `${symbol} Chart`],
-                  ["combined", `Strategy Chart + ${symbol} Chart`],
-                ].map(([key, label]) => (
+            <div className="flex items-center justify-between gap-2 border-b border-gray-200 dark:border-white/10 bg-white dark:bg-surface px-3 sm:px-4 pt-1">
+              <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto scrollbar-none sm:gap-4">
+                {(hasTrade
+                  ? [
+                      ["payoff", "Payoff"],
+                      ["strategy", "Strategy Chart"],
+                      ["nifty", `${symbol} Chart`],
+                      ["combined", `Strategy Chart + ${symbol} Chart`],
+                    ]
+                  : [["payoff", "Ready-Made Strategies"]]
+                ).map(([key, label]) => (
                   <button
                     key={key}
                     onClick={() => setChartTab(key)}
                     className={`py-2 text-xs font-bold transition-colors cursor-pointer border-b-2 whitespace-nowrap ${
                       chartTab === key
-                        ? "border-[#1677ff] text-[#1677ff] dark:text-blue-400"
+                        ? "border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400"
                         : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
                     }`}
                   >
@@ -2955,24 +3670,29 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                 ))}
               </div>
 
-              {chartTab === "payoff" && (
-                <div className="flex items-center gap-2 py-1">
+              {hasTrade && chartTab === "payoff" && (
+                <div className="flex shrink-0 items-center gap-2 py-1">
                   <button
                     type="button"
                     onClick={() => setPayoffSettingsOpen((v) => !v)}
-                    className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] px-2.5 py-0.5 text-[11px] font-semibold text-gray-600 dark:text-gray-300 shadow-xs hover:border-[#1677ff] transition"
+                    className={`flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-label font-semibold transition-all shadow-2xs ${
+                      payoffSettingsOpen
+                        ? "border-blue-500 bg-blue-50/80 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 ring-1 ring-blue-500/20"
+                        : "border-gray-200 dark:border-white/10 bg-white dark:bg-surface text-gray-600 dark:text-gray-300 hover:border-gray-300 dark:hover:border-white/20"
+                    }`}
+                    title="Toggle what-if simulation sliders for Underlying spot, Date/Time, and IV"
                   >
                     <span>Payoff setting</span>
                     <span
                       role="switch"
                       aria-checked={payoffSettingsOpen}
-                      className={`relative inline-block h-4 w-7 rounded-full transition-colors ${
-                        payoffSettingsOpen ? "bg-[#1677ff]" : "bg-gray-300 dark:bg-gray-700"
+                      className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ease-in-out ${
+                        payoffSettingsOpen ? "bg-[#1677ff] dark:bg-blue-500" : "bg-gray-300 dark:bg-gray-600"
                       }`}
                     >
                       <span
-                        className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
-                          payoffSettingsOpen ? "translate-x-3.5" : "translate-x-0.5"
+                        className={`inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform duration-200 ease-in-out ${
+                          payoffSettingsOpen ? "translate-x-3" : "translate-x-0"
                         }`}
                       />
                     </span>
@@ -2982,13 +3702,13 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
             </div>
 
             {/* What-If Simulation Sliders Bar (StockMojo style) */}
-            {chartTab === "payoff" && payoffSettingsOpen && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-gray-100 dark:border-white/10 bg-gray-50/60 dark:bg-[#070e17]/60 px-4 py-3 text-[11px]">
+            {hasTrade && chartTab === "payoff" && payoffSettingsOpen && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-b border-gray-200 dark:border-white/10 bg-blue-50/20 dark:bg-surface-muted/60 px-3 sm:px-4 py-2.5 text-xs animate-in fade-in duration-150">
                 <div>
                   <div className="mb-1 flex justify-between font-semibold text-gray-600 dark:text-gray-400">
-                    <span>Underlying</span>
-                    <span className="tabular-nums text-[#1677ff] font-bold">
-                      {whatIfResult ? formatPrice(whatIfResult.simSpot) : "—"} ({whatIfSpotPct > 0 ? "+" : ""}{whatIfSpotPct}%)
+                    <span>Underlying (Spot)</span>
+                    <span className="tabular-nums text-blue-600 dark:text-blue-400 font-bold font-mono">
+                      {whatIfResult ? formatPrice(whatIfResult.simSpot) : (displaySpot ? formatPrice(displaySpot * (1 + whatIfSpotPct / 100)) : "—")} ({whatIfSpotPct > 0 ? "+" : ""}{whatIfSpotPct}%)
                     </span>
                   </div>
                   <input
@@ -2998,13 +3718,13 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                     step={0.5}
                     value={whatIfSpotPct}
                     onChange={(e) => setWhatIfSpotPct(Number(e.target.value))}
-                    className="w-full accent-[#1677ff]"
+                    className="w-full accent-blue-600 dark:accent-blue-400 cursor-pointer"
                   />
                 </div>
                 <div>
                   <div className="mb-1 flex justify-between font-semibold text-gray-600 dark:text-gray-400">
-                    <span>Date/Time</span>
-                    <span className="tabular-nums text-[#1677ff] font-bold">+{whatIfDaysForward}d</span>
+                    <span>Date / Time Forward</span>
+                    <span className="tabular-nums text-blue-600 dark:text-blue-400 font-bold font-mono">+{whatIfDaysForward}d</span>
                   </div>
                   <input
                     type="range"
@@ -3013,13 +3733,13 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                     step={1}
                     value={whatIfDaysForward}
                     onChange={(e) => setWhatIfDaysForward(Number(e.target.value))}
-                    className="w-full accent-[#1677ff]"
+                    className="w-full accent-blue-600 dark:accent-blue-400 cursor-pointer"
                   />
                 </div>
                 <div>
                   <div className="mb-1 flex justify-between font-semibold text-gray-600 dark:text-gray-400">
-                    <span>IV</span>
-                    <span className="tabular-nums text-[#1677ff] font-bold">{whatIfIvShift > 0 ? "+" : ""}{whatIfIvShift}pt</span>
+                    <span>IV Shift</span>
+                    <span className="tabular-nums text-blue-600 dark:text-blue-400 font-bold font-mono">{whatIfIvShift > 0 ? "+" : ""}{whatIfIvShift}pt</span>
                   </div>
                   <input
                     type="range"
@@ -3028,14 +3748,29 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                     step={1}
                     value={whatIfIvShift}
                     onChange={(e) => setWhatIfIvShift(Number(e.target.value))}
-                    className="w-full accent-[#1677ff]"
+                    className="w-full accent-blue-600 dark:accent-blue-400 cursor-pointer"
                   />
                 </div>
-                <div className="sm:col-span-3 flex items-center justify-between rounded-xl border border-blue-100 dark:border-blue-900/30 bg-blue-50/60 dark:bg-blue-950/20 px-3 py-2">
-                  <span className="font-semibold text-gray-700 dark:text-gray-300">Simulated P&L at these settings</span>
-                  <span className={`text-sm font-black tabular-nums ${whatIfResult && whatIfResult.pnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
-                    {whatIfResult ? formatPrice(whatIfResult.pnl) : "—"}
-                  </span>
+                <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-blue-100 dark:border-blue-900/40 bg-blue-50/70 dark:bg-blue-950/30 px-3 py-1.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-gray-800 dark:text-gray-200">Simulated P&L:</span>
+                    <span className={`font-mono text-sm font-bold tabular-nums ${whatIfResult && whatIfResult.pnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                      {whatIfResult ? `${whatIfResult.pnl >= 0 ? "+" : ""}${formatPrice(whatIfResult.pnl)}` : (!activeLegs.length ? "Add positions to calculate" : "—")}
+                    </span>
+                  </div>
+                  {(whatIfSpotPct !== 0 || whatIfDaysForward !== 0 || whatIfIvShift !== 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWhatIfSpotPct(0);
+                        setWhatIfDaysForward(0);
+                        setWhatIfIvShift(0);
+                      }}
+                      className="text-micro font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    >
+                      Reset sliders
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -3043,17 +3778,20 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
             {/* Card Body */}
             {chartTab === "payoff" ? (
               legs.length > 0 && curve.length > 0 ? (
-                <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-gray-200 dark:divide-white/10 bg-white dark:bg-[#0b1420]">
-                  {/* Left Column: 6 Summary Metrics Stacked Vertically (StockMojo style) */}
-                  <div className="w-full md:w-[230px] lg:w-[245px] shrink-0 p-3 space-y-3 bg-white dark:bg-[#0b1420] text-xs">
-                    {/* Box 1: P&L */}
-                    <div className="pb-2.5 border-b border-gray-100 dark:border-white/10">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">P&L</div>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-sm font-black tabular-nums ${(strategyPnl ?? 0) >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-gray-200 dark:divide-white/10 bg-white dark:bg-surface">
+                  {/* Left Column: Summary Metrics — one clean vertical list,
+                      every row the same shape (label on top, value below),
+                      divided by a single hairline each — no mismatched boxes
+                      or mobile-only grid clutter (2026-12-13 reorganize). */}
+                  <div className="w-full md:w-[190px] shrink-0 flex flex-col divide-y divide-gray-100 dark:divide-white/10 bg-white dark:bg-surface text-xs">
+                    {/* P&L */}
+                    <div className="px-3 py-2">
+                      <div className="text-micro font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">P&L</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-sm font-bold tabular-nums ${(strategyPnl ?? 0) >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           {(strategyPnl ?? 0) >= 0 ? "+" : ""}{Math.round(strategyPnl ?? 0).toLocaleString("en-IN")}
                         </span>
-                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                        <span className={`px-1 py-0.2 rounded-[5px] text-micro font-bold ${
                           (strategyPnl ?? 0) >= 0
                             ? "bg-[#f6ffed] text-[#52c41a] border border-[#b7eb8f] dark:bg-emerald-950/40 dark:border-emerald-800"
                             : "bg-[#fff1f0] text-[#ff4d4f] border border-[#ffccc7] dark:bg-rose-950/40 dark:border-rose-800"
@@ -3063,36 +3801,29 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       </div>
                     </div>
 
-                    {/* Box 2: Funds Required & Est. Margin */}
-                    <div className="pb-2.5 border-b border-gray-100 dark:border-white/10 space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Funds Required</div>
-                          <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                            {formatMarginCompact(marginDetails?.fundsRequired || estMargin || 0)}
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Est. Margin</div>
-                          <div className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
-                            {formatMarginCompact(marginDetails?.fundsRequired || estMargin || 0)}
-                          </div>
-                        </div>
+                    {/* Est. Margin — Funds Req. was a near-duplicate of this
+                        (fundsRequired only differs from estMargin when a net
+                        debit is blocked alongside the margin), so it's one
+                        row now instead of two almost-identical numbers. */}
+                    <div className="px-3 py-2">
+                      <div className="text-micro font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Est. Margin</div>
+                      <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        {formatMarginCompact(marginDetails?.fundsRequired || estMargin || 0)}
                       </div>
                       {marginDetails?.isHedged && marginDetails?.marginBenefit > 0 && (
-                        <div className="flex items-center justify-between text-[11px] bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800">
-                          <span className="text-emerald-700 dark:text-emerald-300 font-semibold">Hedge Benefit:</span>
-                          <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono">
+                        <div className="mt-1 flex items-center justify-between text-micro bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded-[5px] border border-emerald-200 dark:border-emerald-800">
+                          <span className="text-emerald-700 dark:text-emerald-300 font-semibold">Benefit:</span>
+                          <span className="font-bold tabular-nums text-emerald-600 dark:text-emerald-400 font-mono">
                             Saved {formatPrice(marginDetails.marginBenefit)}
                           </span>
                         </div>
                       )}
                     </div>
 
-                    {/* Box 3: POP & Risk : Reward */}
-                    <div className="pb-2.5 border-b border-gray-100 dark:border-white/10 flex items-start justify-between gap-2">
+                    {/* POP & Risk : Reward */}
+                    <div className="px-3 py-2 flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">POP</div>
+                        <div className="text-micro font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">POP</div>
                         <div className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
                           {pop != null ? `${pop.toFixed(0)}%` : "—"}
                         </div>
@@ -3101,11 +3832,11 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                         <button
                           type="button"
                           onClick={() => setRewardRiskOrder((v) => !v)}
-                          className="flex items-center gap-1 text-[11px] font-semibold text-gray-500 hover:text-[#1677ff] dark:text-gray-400 cursor-pointer ml-auto mb-1 transition-colors"
+                          className="flex items-center gap-0.5 text-micro font-semibold text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 dark:text-gray-400 cursor-pointer ml-auto mb-0.5 transition-colors"
                           title="Switch between Risk : Reward and Reward : Risk"
                         >
-                          <span>{rewardRiskOrder ? "Reward : Risk" : "Risk : Reward"}</span>
-                          <span className="text-[10px]">⇅</span>
+                          <span>{rewardRiskOrder ? "Rew : Risk" : "Risk : Rew"}</span>
+                          <span className="text-micro">⇅</span>
                         </button>
                         <div className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
                           {formatRiskReward(maxProfit, maxLoss, rewardRiskOrder)}
@@ -3113,15 +3844,15 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       </div>
                     </div>
 
-                    {/* Box 4: Max Profit */}
-                    <div className="pb-2.5 border-b border-gray-100 dark:border-white/10">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Max Profit</div>
+                    {/* Max Profit */}
+                    <div className="px-3 py-2">
+                      <div className="text-micro font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Max Profit</div>
                       <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                         {activeLegs.length === 0 ? "—" : typeof maxProfit === "number" ? (
                           <>
                             +{formatPrice(maxProfit)}
                             {(marginDetails?.fundsRequired || estMargin) > 0 && (
-                              <span className="text-[11px] font-normal text-emerald-600/80 dark:text-emerald-400/80 ml-1">
+                              <span className="text-micro font-normal text-emerald-600/80 dark:text-emerald-400/80 ml-1">
                                 ({((maxProfit / (marginDetails?.fundsRequired || estMargin)) * 100).toFixed(2)}%)
                               </span>
                             )}
@@ -3132,15 +3863,15 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       </div>
                     </div>
 
-                    {/* Box 5: Max Loss */}
-                    <div className="pb-2.5 border-b border-gray-100 dark:border-white/10">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Max Loss</div>
+                    {/* Max Loss */}
+                    <div className="px-3 py-2">
+                      <div className="text-micro font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Max Loss</div>
                       <div className="text-sm font-bold text-rose-600 dark:text-rose-400 tabular-nums">
                         {activeLegs.length === 0 ? "—" : typeof maxLoss === "number" ? (
                           <>
                             {formatPrice(maxLoss)}
                             {(marginDetails?.fundsRequired || estMargin) > 0 && (
-                              <span className="text-[11px] font-normal text-rose-600/80 dark:text-rose-400/80 ml-1">
+                              <span className="text-micro font-normal text-rose-600/80 dark:text-rose-400/80 ml-1">
                                 ({((Math.abs(maxLoss) / (marginDetails?.fundsRequired || estMargin)) * 100).toFixed(2)}%)
                               </span>
                             )}
@@ -3151,10 +3882,10 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       </div>
                     </div>
 
-                    {/* Box 6: Breakevens */}
-                    <div className="pb-2.5 border-b border-gray-100 dark:border-white/10">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Breakevens</div>
-                      <div className="text-[11.5px] font-bold text-gray-800 dark:text-gray-200">
+                    {/* Breakevens */}
+                    <div className="px-3 py-2">
+                      <div className="text-micro font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Breakevens</div>
+                      <div className="text-label font-bold text-gray-800 dark:text-gray-200">
                         {breakevens && breakevens.length > 0 ? (
                           breakevens.map((be, idx) => {
                             const pct = displaySpot ? ((be - displaySpot) / displaySpot) * 100 : null;
@@ -3163,7 +3894,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                 {idx > 0 && " - "}
                                 <span>{Math.round(be).toLocaleString("en-IN")}</span>
                                 {pct != null && (
-                                  <span className="text-[10.5px] font-normal text-gray-500 dark:text-gray-400 ml-0.5">
+                                  <span className="text-micro font-normal text-gray-500 dark:text-gray-400 ml-0.5">
                                     ({pct >= 0 ? "+" : ""}{pct.toFixed(2)}%)
                                   </span>
                                 )}
@@ -3176,23 +3907,23 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       </div>
                     </div>
 
-                    {/* Box 7: Greeks Grid */}
+                    {/* Greeks */}
                     {netGreeks && (
-                      <div className="grid grid-cols-3 gap-1 pt-0.5 text-micro">
-                        <div className="rounded-lg bg-gray-50 dark:bg-gray-800/60 p-1.5 text-center border border-gray-100 dark:border-gray-800">
-                          <div className="text-gray-400 font-bold">Delta (Δ)</div>
+                      <div className="px-3 py-2 grid grid-cols-3 gap-1">
+                        <div className="rounded-[5px] bg-gray-50 dark:bg-gray-800/60 p-1 text-center border border-gray-100 dark:border-gray-800">
+                          <div className="text-gray-400 font-bold text-micro">Δ Delta</div>
                           <div className={`font-bold tabular-nums text-xs mt-0.5 ${netGreeks.delta > 0 ? "text-emerald-600 dark:text-emerald-400" : netGreeks.delta < 0 ? "text-rose-600 dark:text-rose-400" : "text-gray-700 dark:text-gray-300"}`}>
                             {netGreeks.delta?.toFixed(2) ?? 0}
                           </div>
                         </div>
-                        <div className="rounded-lg bg-gray-50 dark:bg-gray-800/60 p-1.5 text-center border border-gray-100 dark:border-gray-800">
-                          <div className="text-gray-400 font-bold">Theta (Θ)</div>
+                        <div className="rounded-[5px] bg-gray-50 dark:bg-gray-800/60 p-1 text-center border border-gray-100 dark:border-gray-800">
+                          <div className="text-gray-400 font-bold text-micro">Θ Theta</div>
                           <div className={`font-bold tabular-nums text-xs mt-0.5 ${netGreeks.theta > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-gray-700 dark:text-gray-300"}`}>
                             {netGreeks.theta?.toFixed(0) ?? 0}/d
                           </div>
                         </div>
-                        <div className="rounded-lg bg-gray-50 dark:bg-gray-800/60 p-1.5 text-center border border-gray-100 dark:border-gray-800">
-                          <div className="text-gray-400 font-bold">Vega (ν)</div>
+                        <div className="rounded-[5px] bg-gray-50 dark:bg-gray-800/60 p-1 text-center border border-gray-100 dark:border-gray-800">
+                          <div className="text-gray-400 font-bold text-micro">ν Vega</div>
                           <div className="font-bold tabular-nums text-xs mt-0.5 text-gray-700 dark:text-gray-300">
                             {netGreeks.vega?.toFixed(0) ?? 0}
                           </div>
@@ -3211,7 +3942,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       atmIv={atmIv}
                       yearsRemaining={yearsRemaining}
                       oiData={displayRows}
-                      height={340}
+                      strikeGap={strikeGap}
                     />
                   </div>
                 </div>
@@ -3228,46 +3959,58 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                     {upcomingLegs[0]?.date && upcomingLegs[0]?.date !== selectedDate ? (
                       <button
                         onClick={() => selectDate(upcomingLegs[0].date, upcomingLegs[0].time)}
-                        className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs"
+                        className="rounded-[5px] bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs"
                       >
                         ▶ Jump to {upcomingLegs[0].date} {upcomingLegs[0].time ? String(upcomingLegs[0].time).slice(0, 5) : ""}
                       </button>
                     ) : upcomingLegs[0]?.time ? (
                       <button
                         onClick={() => scrubToTime(upcomingLegs[0].time)}
-                        className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs"
+                        className="rounded-[5px] bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs"
                       >
                         ▶ Step to {String(upcomingLegs[0].time).slice(0, 5)}
                       </button>
                     ) : null}
                     <button
                       onClick={enterAllUpcomingNow}
-                      className="rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition"
+                      className="rounded-[5px] border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition"
                     >
                       Enter All Now @ {currentTime?.slice(0, 5)}
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="p-4">
+                <div className="flex flex-1 flex-col p-4">
                   <PresetStrategies
                     data={liveChain || chainData}
                     onApply={applyPreset}
                     fetchExpiryRows={fetchExpiryRows}
+                    bare
                   />
                 </div>
               )
             ) : null}
 
-            {chartTab === "strategy" && (
-              <div className="p-4">{renderStrategyChart(280)}</div>
+            {hasTrade && chartTab === "strategy" && (
+              // Full local TradingView Charting Library (client/public/charting_library),
+              // same as StrategyBuilder.jsx's own Strategy Chart tab — real
+              // drawing tools/indicators/timeframes, built from each leg's
+              // REAL stored option bars via lib/tvDatafeed.js's
+              // registerStrategy (not the lightweight-charts replay-series
+              // approximation StrategyChart.jsx below still uses for the
+              // "combined" tab, which needs lightweight-charts' own
+              // getChart()/getSeries() API for its crosshair-sync with
+              // CandlestickChart — not available from this full widget).
+              <div className="p-4">
+                <StrategyTradingViewChart symbol={symbol} legs={activeLegs} mode="strategy" height={360} />
+              </div>
             )}
 
-            {chartTab === "nifty" && (
+            {hasTrade && chartTab === "nifty" && (
               <div className="p-4"><CandlestickChart ref={niftyChartRef} symbol={symbol} date={selectedDate} /></div>
             )}
 
-            {chartTab === "combined" && (
+            {hasTrade && chartTab === "combined" && (
               <div className="p-4 space-y-4">
                 <div>{renderStrategyChart(220)}</div>
                 <div className="border-t border-gray-100 dark:border-gray-800 pt-4">
@@ -3283,13 +4026,13 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
           </div>
 
           {(legs.length > 0 || upcomingPositions.length > 0) && (
-            <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] shadow-sm overflow-hidden backdrop-blur-md transition-colors">
-              <div className="flex overflow-x-auto border-b border-gray-200 dark:border-white/10 text-xs font-bold bg-white dark:bg-[#0b1420] px-4 pt-1 gap-2 sm:gap-4">
+            <div className={`rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-sm overflow-hidden backdrop-blur-md transition-colors ${mobileView === "payoff" ? "hidden lg:block" : "block"}`}>
+              <div className="flex overflow-x-auto border-b border-gray-200 dark:border-white/10 text-xs font-bold bg-white dark:bg-surface px-4 pt-1 gap-2 sm:gap-4">
                 <button
                   onClick={() => setTab("positions")}
                   className={`py-2 text-xs font-bold transition-colors cursor-pointer border-b-2 ${
                     tab === "positions"
-                      ? "border-[#1677ff] text-[#1677ff] dark:text-blue-400"
+                      ? "border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400"
                       : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
                   }`}
                 >
@@ -3299,7 +4042,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                   onClick={() => setTab("greeks")}
                   className={`py-2 text-xs font-bold transition-colors cursor-pointer border-b-2 ${
                     tab === "greeks"
-                      ? "border-[#1677ff] text-[#1677ff] dark:text-blue-400"
+                      ? "border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400"
                       : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
                   }`}
                 >
@@ -3309,7 +4052,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                   onClick={() => setTab("upcoming")}
                   className={`py-2 text-xs font-bold transition-colors cursor-pointer border-b-2 ${
                     tab === "upcoming"
-                      ? "border-[#1677ff] text-[#1677ff] dark:text-blue-400"
+                      ? "border-blue-600 dark:border-blue-400 text-blue-600 dark:text-blue-400"
                       : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
                   }`}
                 >
@@ -3327,7 +4070,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           checked={allLegsActive}
                           disabled={!!replayData}
                           onChange={toggleSelectAllLegs}
-                          className="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed"
+                          className="h-4 w-4 rounded-[5px] border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed"
                         />
                       </label>
                       <button
@@ -3336,7 +4079,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                       >
                         {legsTopFirst ? "Top" : "Bottom"}
                       </button>
-                      <div className="flex items-center gap-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-0.5">
+                      <div className="flex items-center gap-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-[5px] px-2 py-0.5">
                         <span className="text-gray-500 dark:text-gray-400 font-medium">Multiplier:</span>
                         <button
                           onClick={() => bulkAdjustLots(-1)}
@@ -3370,26 +4113,38 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           </span>
                         </span>
                       </div>
-                      <button
-                        onClick={archiveCurrentPosition}
-                        disabled={!legs.length}
-                        title="Snapshot the current legs into Upcoming Positions and clear them"
-                        className="inline-flex items-center gap-1 rounded-lg border border-gray-200 dark:border-gray-700 px-2.5 py-1 font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 transition text-label"
-                      >
-                        <FiArchive className="h-3.5 w-3.5" /> Archive
-                      </button>
-                      <button
-                        onClick={resetWorkspace}
-                        className="rounded-lg border border-gray-200 dark:border-gray-700 px-2.5 py-1 font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition text-label"
-                      >
-                        Reset/New
-                      </button>
+                      <ActionTooltip label="Square Off All Open Positions">
+                        <button
+                          onClick={squareOffAllLegs}
+                          disabled={!orderedLegs.some((l) => !l.exit)}
+                          className="inline-flex items-center gap-1 rounded-[5px] border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 px-2.5 py-1 font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-30 transition text-label cursor-pointer"
+                        >
+                          <FiPower className="h-3.5 w-3.5" /> Square Off All
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Archive Positions Snapshot">
+                        <button
+                          onClick={archiveCurrentPosition}
+                          disabled={!legs.length}
+                          className="inline-flex items-center gap-1 rounded-[5px] border border-gray-200 dark:border-gray-700 px-2.5 py-1 font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 transition text-label cursor-pointer"
+                        >
+                          <FiArchive className="h-3.5 w-3.5" /> Archive
+                        </button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Clear All Positions">
+                        <button
+                          onClick={resetWorkspace}
+                          className="rounded-[5px] border border-gray-200 dark:border-gray-700 px-2.5 py-1 font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition text-label cursor-pointer"
+                        >
+                          Reset/New
+                        </button>
+                      </ActionTooltip>
                     </div>
                   </div>
                   <div className="overflow-x-auto">
                   <table className="w-full min-w-[860px] border-collapse text-xs">
                     <thead>
-                      <tr className="text-gray-400 dark:text-gray-400 bg-gray-50/40 dark:bg-gray-800/40 border-b border-gray-100 dark:border-gray-800">
+                      <tr className="text-gray-400 dark:text-gray-400 bg-gray-50/40 dark:bg-gray-800/40 border-b border-gray-100 dark:border-gray-800 divide-x divide-gray-100 dark:divide-gray-800">
                         <th className="px-3 py-2 w-8" title="Include in payoff calculation"></th>
                         <th className="px-3 py-2 text-center font-semibold text-label w-12">
                           Side
@@ -3445,27 +4200,27 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                   {upcomingLegs[0]?.date && upcomingLegs[0]?.date !== selectedDate ? (
                                     <button
                                       onClick={() => selectDate(upcomingLegs[0].date, upcomingLegs[0].time)}
-                                      className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-700 transition shadow-2xs"
+                                      className="rounded-[5px] bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-700 transition shadow-2xs"
                                     >
                                       ▶ Jump to {upcomingLegs[0].date} {upcomingLegs[0].time ? String(upcomingLegs[0].time).slice(0, 5) : ""}
                                     </button>
                                   ) : upcomingLegs[0]?.time ? (
                                     <button
                                       onClick={() => scrubToTime(upcomingLegs[0].time)}
-                                      className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-700 transition shadow-2xs"
+                                      className="rounded-[5px] bg-blue-600 px-3 py-1 text-xs font-bold text-white hover:bg-blue-700 transition shadow-2xs"
                                     >
                                       ▶ Step to {String(upcomingLegs[0].time).slice(0, 5)}
                                     </button>
                                   ) : null}
                                   <button
                                     onClick={enterAllUpcomingNow}
-                                    className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition"
+                                    className="rounded-[5px] border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-1 text-xs font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition"
                                   >
                                     Enter All Now @ {currentTime?.slice(0, 5)}
                                   </button>
                                   <button
                                     onClick={() => setTab("upcoming")}
-                                    className="rounded-lg px-2 py-1 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline transition"
+                                    className="rounded-[5px] px-2 py-1 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline transition"
                                   >
                                     View Upcoming Positions →
                                   </button>
@@ -3478,27 +4233,28 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                         </tr>
                       ) : (
                         orderedLegs.map((leg) => {
-                        const row = displayRows.find(
-                          (r) => r.strike === leg.strike,
-                        );
-                        const liveLtp = row
-                          ? leg.type === "CE"
-                            ? row.ce?.ltp
-                            : row.pe?.ltp
-                          : null;
+                        const isFutLeg = leg.type === "FUT";
+                        const row = isFutLeg ? null : displayRows.find((r) => r.strike === leg.strike);
+                        const liveLtp = isFutLeg
+                          ? (leg.expiry === (selectedFutExpiry ?? displayFutExpiry) ? displayFutPrice : null)
+                          : row
+                            ? leg.type === "CE"
+                              ? row.ce?.ltp
+                              : row.pe?.ltp
+                            : null;
                         const exited = !!leg.exit;
                         const currentLtp = exited ? leg.exit.price : leg.ltpOverride ?? liveLtp;
                         const livePnl = legLivePnl(leg);
                         const included = leg.active !== false;
                         const locked = !!replayData || exited;
-                        const canPickStrike = leg.expiry === chainData?.selectedExpiry;
+                        const canPickStrike = !isFutLeg && leg.expiry === chainData?.selectedExpiry;
                         const replayOutcome = replayData?.legs?.find(
                           (l) => l.strike === leg.strike && l.type === leg.type && l.action === leg.action,
                         );
                         return (
                           <tr
                             key={leg.id}
-                            className={`transition-colors ${exited ? "bg-surface-muted text-fg-muted" : "hover:bg-gray-50/50 dark:hover:bg-gray-800/50"} ${included ? "" : "opacity-50"}`}
+                            className={`transition-colors divide-x divide-gray-100 dark:divide-gray-800 ${exited ? "bg-surface-muted text-fg-muted" : "hover:bg-gray-50/50 dark:hover:bg-gray-800/50"} ${included ? "" : "opacity-50"}`}
                           >
                             <td className="px-3 py-2 text-center">
                               <input
@@ -3507,63 +4263,94 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                 disabled={locked}
                                 onChange={() => toggleLegActive(leg.id)}
                                 title={included ? "Included in payoff calculation — uncheck to exclude" : "Excluded from payoff calculation — check to include"}
-                                className="h-4 w-4 cursor-pointer rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed"
+                                className="h-4 w-4 cursor-pointer rounded-[5px] border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed"
                               />
                             </td>
                             <td className="px-3 py-2 text-center">
-                              <button
-                                onClick={() => toggleLegSide(leg.id)}
-                                disabled={locked}
-                                title="Click to flip Buy/Sell"
-                                className={`w-7 h-6 inline-flex items-center justify-center rounded-md text-xs font-bold transition border ${
-                                  leg.action === "buy"
-                                    ? "border-emerald-500 text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100"
-                                    : "border-rose-500 text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100"
-                                } disabled:opacity-70 disabled:cursor-not-allowed`}
-                              >
-                                {leg.action === "buy" ? "B" : "S"}
-                              </button>
+                              <ActionTooltip label={`Flip to ${leg.action === "buy" ? "SELL" : "BUY"}`}>
+                                <button
+                                  onClick={() => toggleLegSide(leg.id)}
+                                  disabled={locked}
+                                  className={`w-7 h-6 inline-flex items-center justify-center rounded-[5px] text-xs font-bold transition border cursor-pointer ${
+                                    leg.action === "buy"
+                                      ? "border-emerald-500 text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100"
+                                      : "border-rose-500 text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100"
+                                  } disabled:opacity-70 disabled:cursor-not-allowed`}
+                                >
+                                  {leg.action === "buy" ? "B" : "S"}
+                                </button>
+                              </ActionTooltip>
                             </td>
-                            <td className="px-3 py-2 text-center">
-                              <span className="font-bold tabular-nums text-gray-800 dark:text-gray-200">
+                            <td className="group/lots relative px-3 py-2 text-center">
+                              <span className="font-bold tabular-nums text-gray-800 dark:text-gray-200 group-hover/lots:invisible">
                                 {leg.qty}
                               </span>
+                              {!locked && (
+                                <div className="invisible group-hover/lots:visible absolute inset-0 flex items-center justify-center gap-1 bg-white dark:bg-surface">
+                                  <button
+                                    onClick={() => updateQty(leg.id, leg.qty - 1)}
+                                    className="h-5 w-5 flex items-center justify-center rounded-[5px] border border-gray-300 dark:border-white/10 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer"
+                                    title="Decrease lots"
+                                  >
+                                    −
+                                  </button>
+                                  <span className="w-5 text-center text-label font-bold tabular-nums text-gray-800 dark:text-gray-200">{leg.qty}</span>
+                                  <button
+                                    onClick={() => updateQty(leg.id, leg.qty + 1)}
+                                    className="h-5 w-5 flex items-center justify-center rounded-[5px] border border-gray-300 dark:border-white/10 text-label font-bold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer"
+                                    title="Increase lots"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-center font-bold tabular-nums text-gray-700 dark:text-gray-300 font-mono text-xs">
                               {leg.lotSize || knownLotSize}
                             </td>
                             <td className="px-3 py-2 text-left">
-                              <select
-                                value={leg.expiry || ""}
-                                disabled={locked || !chainData?.expiries?.length}
-                                onChange={(e) => updateLegExpiry(leg.id, e.target.value)}
-                                className="rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-0.5 text-label font-medium text-gray-700 dark:text-gray-200 outline-none focus:border-blue-500 disabled:opacity-50 cursor-pointer"
-                              >
-                                {(chainData?.expiries?.includes(leg.expiry) ? chainData.expiries : [leg.expiry, ...(chainData?.expiries || [])]).map((exp) => (
-                                  <option key={exp} value={exp}>{formatExpiryShort(exp)}</option>
-                                ))}
-                              </select>
+                              {isFutLeg ? (
+                                <span className="text-label font-medium text-gray-700 dark:text-gray-200" title="Changing a futures leg's contract month isn't supported yet">
+                                  {formatExpiryShort(leg.expiry)}
+                                </span>
+                              ) : (
+                                <ThemeSelect
+                                  value={leg.expiry || ""}
+                                  disabled={locked || !chainData?.expiries?.length}
+                                  onChange={(e) => updateLegExpiry(leg.id, e.target.value)}
+                                  aria-label="Leg expiry"
+                                  className="rounded-[5px] border border-line bg-surface-raised px-2 py-0.5 text-label font-medium text-fg"
+                                >
+                                  {(chainData?.expiries?.includes(leg.expiry) ? chainData.expiries : [leg.expiry, ...(chainData?.expiries || [])]).map((exp) => (
+                                    <option key={exp} value={exp}>{formatExpiryShort(exp)}</option>
+                                  ))}
+                                </ThemeSelect>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-center font-bold tabular-nums text-gray-900 dark:text-gray-100 font-mono">
-                              {canPickStrike ? (
+                              {isFutLeg ? (
+                                <span className="text-gray-400 dark:text-gray-500">—</span>
+                              ) : canPickStrike ? (
                                 <div className="inline-flex items-center justify-center gap-1">
-                                  <button
-                                    onClick={() => rollLegStrike(leg.id, -1)}
-                                    disabled={locked}
-                                    className="h-5 w-5 inline-flex items-center justify-center rounded border border-gray-200 dark:border-gray-700 text-label font-bold text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30"
-                                    title="Roll to lower strike"
-                                  >
-                                    −
-                                  </button>
+                                  <ActionTooltip label="Roll to Lower Strike">
+                                    <button
+                                      onClick={() => rollLegStrike(leg.id, -1)}
+                                      disabled={locked}
+                                      className="h-5 w-5 inline-flex items-center justify-center rounded-[5px] border border-gray-200 dark:border-gray-700 text-label font-bold text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 cursor-pointer"
+                                    >
+                                      −
+                                    </button>
+                                  </ActionTooltip>
                                   <span className="tabular-nums px-1">{leg.strike}</span>
-                                  <button
-                                    onClick={() => rollLegStrike(leg.id, 1)}
-                                    disabled={locked}
-                                    className="h-5 w-5 inline-flex items-center justify-center rounded border border-gray-200 dark:border-gray-700 text-label font-bold text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30"
-                                    title="Roll to higher strike"
-                                  >
-                                    +
-                                  </button>
+                                  <ActionTooltip label="Roll to Higher Strike">
+                                    <button
+                                      onClick={() => rollLegStrike(leg.id, 1)}
+                                      disabled={locked}
+                                      className="h-5 w-5 inline-flex items-center justify-center rounded-[5px] border border-gray-200 dark:border-gray-700 text-label font-bold text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 cursor-pointer"
+                                    >
+                                      +
+                                    </button>
+                                  </ActionTooltip>
                                 </div>
                               ) : (
                                 <span title="Switch this leg's expiry to the currently displayed one to change its strike">
@@ -3573,10 +4360,12 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                             </td>
                             <td className="px-3 py-2 text-center">
                               <span
-                                className={`rounded px-2 py-0.5 text-label font-bold ${
+                                className={`rounded-[5px] px-2 py-0.5 text-label font-bold ${
                                   leg.type === "CE"
                                     ? "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60"
-                                    : "text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60"
+                                    : leg.type === "PE"
+                                      ? "text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/60"
+                                      : "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60"
                                 }`}
                               >
                                 {leg.type}
@@ -3590,7 +4379,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                 disabled={locked}
                                 onChange={(e) => updateLeg(leg.id, { premium: Number(e.target.value) })}
                                 title="Entry price — editable"
-                                className="w-16 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-1.5 py-0.5 text-right font-mono tabular-nums text-gray-900 dark:text-gray-100 focus:border-blue-500 outline-none disabled:opacity-50 text-xs"
+                                className="w-16 rounded-[5px] border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-1.5 py-0.5 text-right font-mono tabular-nums text-gray-900 dark:text-gray-100 focus:border-blue-500 outline-none disabled:opacity-50 text-xs"
                               />
                             </td>
                             <td className="px-3 py-2 text-right">
@@ -3601,7 +4390,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                 disabled={locked}
                                 onChange={(e) => updateLeg(leg.id, { ltpOverride: e.target.value === "" ? null : Number(e.target.value) })}
                                 title="LTP — editable"
-                                className={`w-16 rounded border px-1.5 py-0.5 text-right font-mono tabular-nums outline-none focus:border-blue-500 disabled:opacity-50 text-xs ${leg.ltpOverride != null ? "border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-gray-900 dark:text-gray-100" : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"}`}
+                                className={`w-16 rounded-[5px] border px-1.5 py-0.5 text-right font-mono tabular-nums outline-none focus:border-blue-500 disabled:opacity-50 text-xs ${leg.ltpOverride != null ? "border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-gray-900 dark:text-gray-100" : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"}`}
                               />
                             </td>
                             <td
@@ -3619,41 +4408,44 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                             </td>
                             <td className="px-3 py-2 text-center relative">
                               {exited ? (
-                                <span
-                                  className={`inline-block rounded px-1.5 py-0.5 text-label font-bold ${leg.exit.reason === "target" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400" : leg.exit.reason === "stop_loss" ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400" : "bg-surface-raised text-fg-muted"}`}
-                                  title={`Squared off at ${formatPrice(leg.exit.price)} · ${String(leg.exit.time || "").slice(0, 5)}`}
-                                >
-                                  {leg.exit.reason === "target" ? "TG Hit" : leg.exit.reason === "stop_loss" ? "SL Hit" : "Exited"} · {String(leg.exit.time || "").slice(0, 5)}
-                                </span>
+                                <ActionTooltip label={`Squared off at ${formatPrice(leg.exit.price)} (${String(leg.exit.time || "").slice(0, 5)})`}>
+                                  <span
+                                    className={`inline-block rounded-[5px] px-1.5 py-0.5 text-label font-bold cursor-default ${leg.exit.reason === "target" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400" : leg.exit.reason === "stop_loss" ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400" : "bg-surface-raised text-fg-muted"}`}
+                                  >
+                                    {leg.exit.reason === "target" ? "TG Hit" : leg.exit.reason === "stop_loss" ? "SL Hit" : "Squared Off"} · {String(leg.exit.time || "").slice(0, 5)}
+                                  </span>
+                                </ActionTooltip>
                               ) : leg.slPrice != null || leg.tgPrice != null ? (
-                                <button
-                                  onClick={() => openSlTgModal(leg)}
-                                  disabled={!!replayData}
-                                  className="rounded px-1 text-left text-label font-semibold leading-tight hover:bg-surface-hover disabled:opacity-50"
-                                  title={`${(leg.sltgMode || SLTG_MODES.SQUARE_OFF) === SLTG_MODES.SQUARE_OFF ? "Alert + Square Off" : "Alert Only"} — click to edit`}
-                                >
-                                  {leg.slPrice != null && (
-                                    <div className="text-rose-600 dark:text-rose-400 flex items-center gap-1 font-mono font-bold">
-                                      <span>SL: {formatPrice(leg.slPrice)}</span>
-                                      {leg.slPercent != null && <span className="text-micro opacity-80">({leg.slPercent}%)</span>}
-                                    </div>
-                                  )}
-                                  {leg.tgPrice != null && (
-                                    <div className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-mono font-bold">
-                                      <span>TG: {formatPrice(leg.tgPrice)}</span>
-                                      {leg.tgPercent != null && <span className="text-micro opacity-80">({leg.tgPercent}%)</span>}
-                                    </div>
-                                  )}
-                                </button>
+                                <ActionTooltip label="Edit Stop Loss / Target">
+                                  <button
+                                    onClick={() => openSlTgModal(leg)}
+                                    disabled={!!replayData}
+                                    className="rounded-[5px] px-1 text-left text-label font-semibold leading-tight hover:bg-surface-hover disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {leg.slPrice != null && (
+                                      <div className="text-rose-600 dark:text-rose-400 flex items-center gap-1 font-mono tabular-nums font-bold">
+                                        <span>SL: {formatPrice(leg.slPrice)}</span>
+                                        {leg.slPercent != null && <span className="text-micro opacity-80">({leg.slPercent}%)</span>}
+                                      </div>
+                                    )}
+                                    {leg.tgPrice != null && (
+                                      <div className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-mono tabular-nums font-bold">
+                                        <span>TG: {formatPrice(leg.tgPrice)}</span>
+                                        {leg.tgPercent != null && <span className="text-micro opacity-80">({leg.tgPercent}%)</span>}
+                                      </div>
+                                    )}
+                                  </button>
+                                </ActionTooltip>
                               ) : (
-                                <button
-                                  onClick={() => openSlTgModal(leg)}
-                                  disabled={!!replayData}
-                                  className="rounded p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-blue-600 transition disabled:opacity-30"
-                                  title="Set Stop Loss / Target"
-                                >
-                                  <span className="font-bold text-xs">🎯</span>
-                                </button>
+                                <ActionTooltip label="Set Stop Loss / Target">
+                                  <button
+                                    onClick={() => openSlTgModal(leg)}
+                                    disabled={!!replayData}
+                                    className="rounded-[5px] p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-blue-600 transition disabled:opacity-30 cursor-pointer"
+                                  >
+                                    <FiTarget size={13} />
+                                  </button>
+                                </ActionTooltip>
                               )}
                               {replayOutcome?.exitReason && (
                                 <div className={`mt-0.5 text-micro font-bold ${replayOutcome.exitReason === "target" ? "text-emerald-600" : "text-rose-600"}`}>
@@ -3664,32 +4456,46 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                             <td className="px-3 py-2 text-center">
                               <div className="flex items-center justify-center gap-1.5">
                                 {exited ? (
-                                  <button
-                                    onClick={() => reopenLeg(leg.id)}
-                                    disabled={!!replayData}
-                                    className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition disabled:opacity-30 p-1"
-                                    title="Re-open this position (undo the square-off)"
-                                  >
-                                    <FiRotateCcw size={12} />
-                                  </button>
+                                  <ActionTooltip label="Re-open Position">
+                                    <button
+                                      onClick={() => reopenLeg(leg.id)}
+                                      disabled={!!replayData}
+                                      className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition disabled:opacity-30 p-1 cursor-pointer"
+                                    >
+                                      <FiRotateCcw size={13} />
+                                    </button>
+                                  </ActionTooltip>
                                 ) : (
-                                <button
-                                  onClick={() => resetLegEntryToLtp(leg.id)}
-                                  disabled={!!replayData}
-                                  className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition disabled:opacity-30 p-1"
-                                  title="Reset entry to current LTP"
-                                >
-                                  <FiRefreshCw size={12} />
-                                </button>
+                                  <>
+                                    <ActionTooltip label="Square Off Position">
+                                      <button
+                                        onClick={() => squareOffLeg(leg.id)}
+                                        disabled={locked}
+                                        className="text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 transition disabled:opacity-30 p-1 cursor-pointer"
+                                      >
+                                        <FiPower size={13} />
+                                      </button>
+                                    </ActionTooltip>
+                                    <ActionTooltip label="Reset Entry to Current LTP">
+                                      <button
+                                        onClick={() => resetLegEntryToLtp(leg.id)}
+                                        disabled={!!replayData}
+                                        className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition disabled:opacity-30 p-1 cursor-pointer"
+                                      >
+                                        <FiRefreshCw size={13} />
+                                      </button>
+                                    </ActionTooltip>
+                                  </>
                                 )}
-                                <button
-                                  onClick={() => removeLeg(leg.id)}
-                                  disabled={!!replayData}
-                                  className="text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 transition disabled:opacity-30 p-1"
-                                  title="Remove leg"
-                                >
-                                  <FiTrash2 size={13} />
-                                </button>
+                                <ActionTooltip label="Remove Position">
+                                  <button
+                                    onClick={() => removeLeg(leg.id)}
+                                    disabled={!!replayData}
+                                    className="text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 transition disabled:opacity-30 p-1 cursor-pointer"
+                                  >
+                                    <FiTrash2 size={13} />
+                                  </button>
+                                </ActionTooltip>
                               </div>
                             </td>
                           </tr>
@@ -3718,7 +4524,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           <div className="flex items-center gap-2">
                             <button
                               onClick={enterAllUpcomingNow}
-                              className="rounded-lg bg-blue-600 px-2.5 py-1 text-label font-bold text-white hover:bg-blue-700 transition shadow-2xs"
+                              className="rounded-[5px] bg-blue-600 px-2.5 py-1 text-label font-bold text-white hover:bg-blue-700 transition shadow-2xs"
                             >
                               Enter All Now @ {selectedDate} {currentTime?.slice(0, 5)}
                             </button>
@@ -3728,14 +4534,14 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           {upcomingLegs.map((leg) => (
                             <div key={leg.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-label hover:bg-gray-50/50 dark:hover:bg-gray-800/50 transition">
                               <span
-                                className={`w-11 shrink-0 rounded-md px-2 py-0.5 text-center text-micro font-bold text-white shadow-xs ${
+                                className={`w-11 shrink-0 rounded-[5px] px-2 py-0.5 text-center text-micro font-bold text-white shadow-xs ${
                                   leg.action === "buy" ? "bg-emerald-600" : "bg-rose-600"
                                 }`}
                               >
                                 {leg.action === "buy" ? "BUY" : "SELL"}
                               </span>
                               <span
-                                className={`w-8 shrink-0 rounded-md px-2 py-0.5 text-center text-micro font-extrabold ${
+                                className={`w-8 shrink-0 rounded-[5px] px-2 py-0.5 text-center text-micro font-extrabold ${
                                   leg.type === "CE" ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300" : "bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300"
                                 }`}
                               >
@@ -3746,7 +4552,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                               <span className="text-gray-500 dark:text-gray-400 font-mono tabular-nums">
                                 Entry: {formatPrice(leg.premium)}
                               </span>
-                              <span className="rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 px-2 py-0.5 text-micro font-bold font-mono tabular-nums">
+                              <span className="rounded-[5px] bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 px-2 py-0.5 text-micro font-bold font-mono tabular-nums">
                                 ⏳ Scheduled @ {leg.date ? `${leg.date} ` : ""}{leg.time ? String(leg.time).slice(0, 5) : "—"}
                               </span>
                               <div className="ml-auto flex items-center gap-2">
@@ -3754,7 +4560,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                   <button
                                     onClick={() => selectDate(leg.date, leg.time)}
                                     title={`Jump simulator date to ${leg.date} ${leg.time ? String(leg.time).slice(0, 5) : ""}`}
-                                    className="rounded border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 text-label font-bold text-blue-600 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900 transition flex items-center gap-1"
+                                    className="rounded-[5px] border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 text-label font-bold text-blue-600 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900 transition flex items-center gap-1"
                                   >
                                     ▶ Jump to {leg.date} {leg.time ? String(leg.time).slice(0, 5) : ""}
                                   </button>
@@ -3762,7 +4568,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                   <button
                                     onClick={() => scrubToTime(leg.time)}
                                     title={`Step time forward to ${leg.time}`}
-                                    className="rounded border border-gray-200 dark:border-gray-700 px-2 py-0.5 text-label font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-1"
+                                    className="rounded-[5px] border border-gray-200 dark:border-gray-700 px-2 py-0.5 text-label font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-1"
                                   >
                                     ▶ Step to {String(leg.time).slice(0, 5)}
                                   </button>
@@ -3770,14 +4576,14 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                 <button
                                   onClick={() => enterLegNow(leg.id)}
                                   title={`Activate position right now at ${selectedDate} ${currentTime}`}
-                                  className="rounded bg-emerald-600 px-2 py-0.5 text-label font-bold text-white hover:bg-emerald-700 transition shadow-2xs"
+                                  className="rounded-[5px] bg-emerald-600 px-2 py-0.5 text-label font-bold text-white hover:bg-emerald-700 transition shadow-2xs"
                                 >
                                   Enter Now
                                 </button>
                                 <button
                                   onClick={() => removeLeg(leg.id)}
                                   title="Remove leg"
-                                  className="rounded p-1 text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 transition"
+                                  className="rounded-[5px] p-1 text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 transition"
                                 >
                                   <FiTrash2 size={13} />
                                 </button>
@@ -3797,7 +4603,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           </span>
                           <button
                             onClick={resetWorkspace}
-                            className="rounded-lg border border-gray-200 dark:border-gray-700 px-2.5 py-0.5 font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition text-micro"
+                            className="rounded-[5px] border border-gray-200 dark:border-gray-700 px-2.5 py-0.5 font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition text-micro"
                           >
                             Reset Workspace
                           </button>
@@ -3831,7 +4637,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                     <button
                                       onClick={() => removeUpcomingPosition(entry.id)}
                                       title="Remove this entry"
-                                      className="rounded-lg p-1 text-gray-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:text-rose-600 transition"
+                                      className="rounded-[5px] p-1 text-gray-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:text-rose-600 transition"
                                     >
                                       <FiTrash2 size={13} />
                                     </button>
@@ -3841,14 +4647,14 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                   {orderedEntryLegs.map((leg) => (
                                     <div key={leg.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-label">
                                       <span
-                                        className={`w-11 shrink-0 rounded-md px-2 py-0.5 text-center text-micro font-bold text-white shadow-xs ${
+                                        className={`w-11 shrink-0 rounded-[5px] px-2 py-0.5 text-center text-micro font-bold text-white shadow-xs ${
                                           leg.action === "buy" ? "bg-emerald-600" : "bg-rose-600"
                                         }`}
                                       >
                                         {leg.action === "buy" ? "BUY" : "SELL"}
                                       </span>
                                       <span
-                                        className={`w-8 shrink-0 rounded-md px-2 py-0.5 text-center text-micro font-extrabold ${
+                                        className={`w-8 shrink-0 rounded-[5px] px-2 py-0.5 text-center text-micro font-extrabold ${
                                           leg.type === "CE" ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300" : "bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300"
                                         }`}
                                       >
@@ -3865,7 +4671,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                       <button
                                         onClick={() => removeUpcomingLeg(entry.id, leg.id)}
                                         title="Remove this leg"
-                                        className="rounded p-1 text-gray-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:text-rose-600 transition"
+                                        className="rounded-[5px] p-1 text-gray-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:text-rose-600 transition"
                                       >
                                         <FiTrash2 size={12} />
                                       </button>

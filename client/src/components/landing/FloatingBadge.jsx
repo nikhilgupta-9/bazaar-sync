@@ -1,20 +1,39 @@
-import React from "react";
-// components/landing/FloatingBadge.jsx — small rounded pill (icon + label)
-// that fades/slides in via IntersectionObserver + a CSS transition (see
-// theme.css's .float-badge) when its wrapping card scrolls into view.
-// Deliberately not GSAP — kept lightweight per the spec.
+// components/landing/FloatingBadge.jsx — theme-aware pill badge positioned
+// around the hero terminal showcase with scroll reveal and gentle levitation.
 import useInView from "./useInView";
 
-export default function FloatingBadge({ icon, label, delayMs = 0, className = "" }) {
-    const [ref, inView] = useInView({ threshold: 0.3, delayMs });
+export default function FloatingBadge({ icon, label, sublabel, delayMs = 240, className = "" }) {
+    const [ref, inView] = useInView({ threshold: 0.1, delayMs: 40 });
 
     return (
         <div
             ref={ref}
-            className={`float-badge landing-card pointer-events-none absolute flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${inView ? "in-view" : ""} ${className}`}
+            className={`landing-card float-badge pointer-events-none absolute z-10 flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-semibold shadow-xl ${
+                inView ? "in-view" : ""
+            } ${className}`}
+            style={{
+                "--badge-delay": `${delayMs}ms`,
+                background: "var(--landing-card-bg)",
+                borderColor: "var(--landing-accent-border)",
+            }}
         >
-            {icon && <span aria-hidden="true">{icon}</span>}
-            <span>{label}</span>
+            {icon && (
+                <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm"
+                    style={{ background: "var(--landing-accent-soft)", color: "var(--landing-accent)" }}
+                >
+                    {icon}
+                </span>
+            )}
+            <div className="text-left leading-tight">
+                <div className="font-bold" style={{ color: "var(--landing-text)" }}>{label}</div>
+                {sublabel && (
+                    <div className="text-label font-medium" style={{ color: "var(--landing-text-muted)" }}>
+                        {sublabel}
+                    </div>
+                )}
+            </div>
         </div>
     );
 }

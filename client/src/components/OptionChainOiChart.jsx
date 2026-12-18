@@ -181,7 +181,7 @@ export default function OptionChainOiChart({
 
                     <span className="text-micro text-fg-subtle hidden sm:inline">
                         {metricMode === "totalOi"
-                            ? (isCrypto ? "Active open interest contracts across strikes (Delta Exchange)" : "Cumulative contracts open across strikes")
+                            ? (isCrypto ? "Active open interest contracts across strikes (Crypto Options)" : "Cumulative contracts open across strikes")
                             : "Fresh writing vs unwinding in current session"}
                     </span>
                 </div>

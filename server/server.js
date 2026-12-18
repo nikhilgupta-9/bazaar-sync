@@ -49,6 +49,7 @@ const seoRoutes = require("./routes/seo");
 const tvDatafeedRoutes = require("./routes/tvDatafeed");
 const equityRoutes = require("./routes/equity");
 const cryptoRoutes = require("./routes/cryptoRoutes");
+const dayTraderRoutes = require("./routes/dayTrader");
 
 const app = express();
 
@@ -65,9 +66,15 @@ if (process.env.TRUST_PROXY === "true") {
 // different app/deployment from client/'s 5173, not a route inside it. In
 // production, set CORS_ORIGINS to include the real admin subdomain
 // (e.g. https://admin.bazaarsync.com) alongside the main site's origin.
+// Listed explicitly up to 5179 — Vite auto-increments its dev port (5173,
+// 5174, 5175, ...) whenever a lower one is already taken by another app/
+// orphaned process running locally (see CLAUDE.md's "stale process squats
+// on a port" gotcha), so client/ or admin/ can land on any port in this
+// range on a given machine, not just 5173/5174.
+const DEV_PORTS = [3000, 5173, 5174, 5175, 5176, 5177, 5178, 5179];
 const CORS_ORIGINS = process.env.CORS_ORIGINS
     ? process.env.CORS_ORIGINS.split(",").map((s) => s.trim())
-    : ["http://localhost:3000", "http://localhost:5173", "http://localhost:5174", "http://localhost:5175", "http://127.0.0.1:3000", "http://127.0.0.1:5173", "http://127.0.0.1:5174", "http://127.0.0.1:5175"];
+    : DEV_PORTS.flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]);
 
 // Production Hardening & Performance Optimizations
 app.use(
@@ -149,6 +156,21 @@ app.use((req, res, next) => {
     next();
 });
 
+app.get("/api/debug-cache", (req, res) => {
+    const raw = marketCache._getRawCacheForDebug ? marketCache._getRawCacheForDebug() : new Map();
+    const kinds = {};
+    const underlyings = {};
+    const options = [];
+    for (const [, e] of raw) {
+        kinds[e.kind] = (kinds[e.kind] || 0) + 1;
+        underlyings[e.underlying] = (underlyings[e.underlying] || 0) + 1;
+        if (e.kind === "option" && options.length < 5) {
+            options.push({ underlying: e.underlying, expiry: e.expiry, strike: e.strike, right: e.right, ltp: e.ltp, buyQty: e.totalBuyQty, sellQty: e.totalSellQty });
+        }
+    }
+    res.json({ total: raw.size, kinds, underlyings, sampleOptions: options });
+});
+
 // Health check endpoint
 app.get("/health", async (req, res) => {
     try {
@@ -185,6 +207,7 @@ app.use("/api/seo", seoRoutes);
 app.use("/api/tv", tvDatafeedRoutes);
 app.use("/api/equity", equityRoutes);
 app.use("/api/crypto", cryptoRoutes);
+app.use("/api/day-trader", dayTraderRoutes);
 app.use("/api/margin", require("./routes/margin"));
 // warm the NSE SPAN file in the background so the first margin request is instant
 setTimeout(() => require("./services/spanMarginService").ensureLoaded().catch((e) => console.warn("[span] warm-up failed:", e.message)), 5000);
@@ -247,15 +270,31 @@ server.listen(PORT, () => {
     // dataCoverageService.js's warmCoverageCache() header comment.
     require("./services/dataCoverageService").warmCoverageCache();
 
+    // Pre-warm the crypto option-chain's Delta Exchange ticker/product caches
+    // — Delta's /v2/products response alone is ~1.2MB and routinely takes
+    // 5-10s to arrive, so the first Crypto Strategy Builder load shouldn't
+    // pay that cost live. See deltaExchangeService.js's warmCryptoCache().
+    require("./services/deltaExchangeService").warmCryptoCache()
+        .catch((err) => console.warn("[Boot] Crypto Delta cache warm failed:", err.message));
+
     // Market worker lifecycle crons (08:45 fork / 15:35 graceful stop, IST)
     marketStart.schedule();
     marketStop.schedule();
 
     // Start background continuous Google Drive Auto-Upload Daemon
-    try {
-        require("./services/autoUploadDaemon").start();
-    } catch (daemonErr) {
-        console.error("[server] failed to start autoUploadDaemon:", daemonErr.message);
+    // Paused via DISABLE_AUTO_UPLOAD_DAEMON=true on 2026-12-13 for client
+    // testing — this daemon auto-prunes local MySQL rows right after
+    // upload, which would delete the Nov/Dec data being downloaded today
+    // for the client to test against. Remove the env var (or flip it back
+    // to false) once testing is done to resume normal archival.
+    if (process.env.DISABLE_AUTO_UPLOAD_DAEMON === "true") {
+        console.log("[server] autoUploadDaemon disabled via DISABLE_AUTO_UPLOAD_DAEMON=true");
+    } else {
+        try {
+            require("./services/autoUploadDaemon").start();
+        } catch (daemonErr) {
+            console.error("[server] failed to start autoUploadDaemon:", daemonErr.message);
+        }
     }
 
     // Start automated 7-Day Rolling Minute Data Retention & Fallback Loop

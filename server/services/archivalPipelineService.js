@@ -7,6 +7,7 @@ const readline = require("readline");
 const { spawn } = require("child_process");
 const db = require("../config/db");
 const gdrive = require("./googleDriveService");
+const { guardDeleteSql } = require("../config/protectedDataWindow");
 
 const STAGING_DIR = path.join(__dirname, "../../tmp/bazaar_staging");
 if (!fs.existsSync(STAGING_DIR)) {
@@ -311,18 +312,24 @@ async function pruneLocalDb(dataType, symbol, year) {
         deleteParams = [symbol, startDate, endDate];
     }
 
+    // Never prune the client's protected demo window (see
+    // config/protectedDataWindow.js) — those rows stay in local MySQL
+    // forever regardless of dataType/symbol/year, even though they've
+    // already been archived to Google Drive like everything else.
+    const guarded = guardDeleteSql(deleteSql, deleteParams, "trade_date");
+
     // Chunked: one DELETE over millions of rows overflows InnoDB's lock table
     // ("The total number of locks exceeds the lock table size", hit for real
     // pruning LUPIN 2026's 2.7M option rows).
     let deletedCount = 0;
     for (;;) {
-        const deleteRes = await db.query(`${deleteSql} LIMIT 50000`, deleteParams);
+        const deleteRes = await db.query(`${guarded.sql} LIMIT 50000`, guarded.params);
         const n = deleteRes?.affectedRows || 0;
         deletedCount += n;
         if (n < 50000) break;
     }
 
-    appendLog(`✅ Pruned ${deletedCount.toLocaleString()} local DB rows for ${symbol || dataType} (${year}). Disk space reclaimed.`);
+    appendLog(`✅ Pruned ${deletedCount.toLocaleString()} local DB rows for ${symbol || dataType} (${year}). Disk space reclaimed. (Protected demo window preserved: ${JSON.stringify(require("../config/protectedDataWindow").getProtectedRanges())})`);
     return deletedCount;
 }
 

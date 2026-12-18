@@ -42,6 +42,22 @@ export async function updateUserPlan(token, userId, payload) {
     }));
 }
 
+export async function toggleUserDayTraderAccess(token, userId, enabled) {
+    return handle(await fetch(`${API_URL}/api/admin/users/${userId}/day-trader-access`, {
+        method: "POST",
+        headers: { ...authed(token).headers, "Content-Type": "application/json" },
+        body: JSON.stringify(typeof enabled === "boolean" ? { enabled } : {}),
+    }));
+}
+
+export async function toggleUserActive(token, userId, enabled) {
+    return handle(await fetch(`${API_URL}/api/admin/users/${userId}/active`, {
+        method: "POST",
+        headers: { ...authed(token).headers, "Content-Type": "application/json" },
+        body: JSON.stringify(typeof enabled === "boolean" ? { enabled } : {}),
+    }));
+}
+
 export async function fetchPayments(token) {
     return handle(await fetch(`${API_URL}/api/admin/payments`, authed(token)));
 }

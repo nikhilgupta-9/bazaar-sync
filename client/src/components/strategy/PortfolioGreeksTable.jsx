@@ -52,7 +52,8 @@ export default function PortfolioGreeksTable({ legs, netGreeks }) {
                             <td className="px-3 py-2.5 text-center tabular-nums text-gray-600 dark:text-gray-400 font-mono">{qty}</td>
                             <td className="px-3 py-2.5 text-left text-gray-700 dark:text-gray-300 font-semibold whitespace-nowrap">{formatExpiryShort(leg.expiry)}</td>
                             <td className="px-3 py-2.5 text-center font-bold text-gray-800 dark:text-gray-200">
-                                {leg.strike} <span className={leg.type === "CE" ? "text-emerald-600 dark:text-emerald-400" : "text-purple-600 dark:text-purple-400"}>{leg.type}</span>
+                                {leg.type === "FUT" ? "—" : leg.strike}{" "}
+                                <span className={leg.type === "CE" ? "text-emerald-600 dark:text-emerald-400" : leg.type === "PE" ? "text-purple-600 dark:text-purple-400" : "text-amber-700 dark:text-amber-400"}>{leg.type}</span>
                             </td>
                             <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{leg.iv != null ? `${leg.iv}%` : "-"}</td>
                             <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{leg.delta ?? "-"}</td>

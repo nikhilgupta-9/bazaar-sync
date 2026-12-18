@@ -232,6 +232,50 @@ router.get("/:symbol/intraday", async (req, res) => {
     }
 });
 
+const epmService = require("../services/epmService");
+
+// GET /api/option-chain/:symbol/epm — Realized-Volatility Expected Premium Move (EPM)
+// Combines live_option_ticks + option_chain_history 5-min candles, rolling log-return sigma,
+// remaining trading time until expiry, symmetric [LTP - EPM, LTP + EPM] bands, and calibration.
+router.get("/:symbol/epm", async (req, res) => {
+    try {
+        const { symbol } = req.params;
+        const { expiry, strike, right, horizon, calibrated } = req.query;
+        const payload = await epmService.computeChainEpm({
+            symbol,
+            expiry: expiry || null,
+            strike: strike != null ? Number(strike) : null,
+            right: right || "CE",
+            horizon: horizon || "expiry",
+            calibrated: calibrated !== "false",
+        });
+        res.json(payload);
+    } catch (err) {
+        console.error("[EPM Route Error]", err);
+        res.status(err.status || 500).json({ error: err.message || "Failed to compute EPM analysis" });
+    }
+});
+
+// GET /api/option-chain/:symbol/epm-series — Fast single-contract 5-min candle + EPM band series
+router.get("/:symbol/epm-series", async (req, res) => {
+    try {
+        const { symbol } = req.params;
+        const { expiry, strike, right, horizon, calibrated } = req.query;
+        const payload = await epmService.getContractEpmSeries({
+            symbol,
+            expiry: expiry || null,
+            strike: strike != null ? Number(strike) : null,
+            right: right || "CE",
+            horizon: horizon || "expiry",
+            calibrated: calibrated !== "false",
+        });
+        res.json(payload);
+    } catch (err) {
+        console.error("[EPM Series Route Error]", err);
+        res.status(err.status || 500).json({ error: err.message || "Failed to fetch EPM 5m series" });
+    }
+});
+
 // ============================================
 // MAIN ROUTES
 // ============================================

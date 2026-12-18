@@ -1,28 +1,32 @@
-import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
+// pages/equity/MarketMap.jsx — StockMojo-style Future Heatmap & Market Map with Company Logos
+import { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import { Link } from "react-router-dom";
 import { fetchMarketMap } from "../../services/equityApi";
-import { formatPrice, formatPercent } from "../../utils/format";
+import { SymbolLogo } from "../../utils/symbolIcons";
+import ThemeSelect from "../../components/ThemeSelect";
+import { formatPrice } from "../../utils/format";
+import { getStockMojoTileColor, computeSquarifiedTreemap } from "../../utils/heatmapLayout";
 import {
     FiRefreshCw,
     FiSearch,
     FiTrendingUp,
     FiTrendingDown,
-    FiActivity,
     FiMaximize2,
     FiMinimize2,
     FiLayers,
     FiGrid,
-    FiSliders,
-    FiInfo,
-    FiChevronDown,
+    FiList,
+    FiArrowUp,
+    FiArrowDown,
+    FiPause,
+    FiPlay,
+    FiZap,
     FiExternalLink,
     FiX,
-    FiCheckCircle,
 } from "react-icons/fi";
-import { Link } from "react-router-dom";
 
-// StockMojo Tabs Configuration
+// StockMojo Future Heatmap Tabs in exact cockpit order
 const TABS = [
-    { id: "turnover", label: "Turnover" },
     { id: "all", label: "All" },
     { id: "price_gainers", label: "Top Gainers" },
     { id: "price_losers", label: "Top Losers" },
@@ -32,188 +36,60 @@ const TABS = [
     { id: "short_buildup", label: "Short Buildup" },
     { id: "short_covering", label: "Short Covering" },
     { id: "long_unwinding", label: "Long Unwinding" },
+    { id: "turnover", label: "Turnover" },
 ];
-
-// Color interpolation for smooth heat shades
-function interpolateColor(color1, color2, factor) {
-    const f = Math.max(0, Math.min(1, factor));
-    const r1 = parseInt(color1.substring(1, 3), 16);
-    const g1 = parseInt(color1.substring(3, 5), 16);
-    const b1 = parseInt(color1.substring(5, 7), 16);
-    const r2 = parseInt(color2.substring(1, 3), 16);
-    const g2 = parseInt(color2.substring(3, 5), 16);
-    const b2 = parseInt(color2.substring(5, 7), 16);
-    const r = Math.round(r1 + (r2 - r1) * f);
-    const g = Math.round(g1 + (g2 - g1) * f);
-    const b = Math.round(b1 + (b2 - b1) * f);
-    return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
-}
-
-// StockMojo color mapping
-function getTileColor(item, tabId) {
-    const pChange = item.pChange || 0;
-    const sentiment = item.sentiment || "neutral";
-
-    if (tabId === "short_covering" || sentiment === "short_covering") {
-        const factor = Math.min(1, Math.max(0.2, (Math.abs(pChange) || 1) / 3.5));
-        return interpolateColor("#0284c7", "#7dd3fc", factor);
-    }
-    if (tabId === "long_unwinding" || sentiment === "long_unwinding") {
-        const factor = Math.min(1, Math.max(0.2, (Math.abs(pChange) || 1) / 3.5));
-        return interpolateColor("#b45309", "#fcd34d", factor);
-    }
-    if (sentiment === "long_buildup" || pChange > 0) {
-        const factor = Math.min(1, Math.max(0.2, pChange / 4.0));
-        return interpolateColor("#047857", "#34d399", factor);
-    }
-    if (sentiment === "short_buildup" || pChange < 0) {
-        const factor = Math.min(1, Math.max(0.2, Math.abs(pChange) / 4.0));
-        return interpolateColor("#be123c", "#fb7185", factor);
-    }
-    return "#475569";
-}
-
-// W3C luminance contrast algorithm for guaranteed legibility
-function getContrastColor(hex) {
-    if (!hex || hex.length < 7) return "#ffffff";
-    try {
-        const r = parseInt(hex.substring(1, 3), 16);
-        const g = parseInt(hex.substring(3, 5), 16);
-        const b = parseInt(hex.substring(5, 7), 16);
-        return (299 * r + 587 * g + 114 * b) / 1000 > 145 ? "#0b1420" : "#ffffff";
-    } catch {
-        return "#ffffff";
-    }
-}
-
-// Squarified Treemap Layout (Bruls, Huizing, van Wijk algorithm)
-function computeSquarifiedTreemap(items, width, height) {
-    if (!items || items.length === 0 || width <= 0 || height <= 0) return [];
-    if (items.length === 1) {
-        return [{ ...items[0], x: 0, y: 0, w: width, h: height }];
-    }
-
-    const totalWeight = items.reduce((s, it) => s + (it.size || 1), 0);
-    if (totalWeight <= 0) return [];
-
-    const normItems = items.map((it) => ({
-        ...it,
-        area: ((it.size || 1) / totalWeight) * (width * height),
-    }));
-
-    const results = [];
-    let curX = 0, curY = 0, curW = width, curH = height;
-    let row = [];
-
-    function worst(r, w) {
-        if (!r.length || w <= 0) return Infinity;
-        const rowArea = r.reduce((s, c) => s + c.area, 0);
-        if (rowArea <= 0) return Infinity;
-        const s2 = rowArea * rowArea;
-        const w2 = w * w;
-        let maxR = 0;
-        for (const c of r) {
-            if (c.area <= 0) continue;
-            const r1 = (w2 * c.area) / s2;
-            const r2 = s2 / (w2 * c.area);
-            const ratio = Math.max(r1, r2);
-            if (ratio > maxR) maxR = ratio;
-        }
-        return maxR;
-    }
-
-    function layoutRow(r, sideLength, isHoriz) {
-        const rowArea = r.reduce((s, c) => s + c.area, 0);
-        if (rowArea <= 0 || sideLength <= 0) return;
-        const thickness = rowArea / sideLength;
-        let offset = 0;
-
-        for (const item of r) {
-            const length = thickness > 0 ? item.area / thickness : 0;
-            if (isHoriz) {
-                results.push({
-                    ...item,
-                    x: curX,
-                    y: curY + offset,
-                    w: Math.max(0, thickness),
-                    h: Math.max(0, length),
-                });
-            } else {
-                results.push({
-                    ...item,
-                    x: curX + offset,
-                    y: curY,
-                    w: Math.max(0, length),
-                    h: Math.max(0, thickness),
-                });
-            }
-            offset += length;
-        }
-
-        if (isHoriz) {
-            curX += thickness;
-            curW -= thickness;
-        } else {
-            curY += thickness;
-            curH -= thickness;
-        }
-    }
-
-    for (let i = 0; i < normItems.length; i++) {
-        const item = normItems[i];
-        const isHoriz = curW < curH;
-        const side = isHoriz ? curH : curW;
-
-        if (row.length === 0) {
-            row.push(item);
-        } else {
-            const prevWorst = worst(row, side);
-            const nextWorst = worst([...row, item], side);
-            if (nextWorst <= prevWorst) {
-                row.push(item);
-            } else {
-                layoutRow(row, side, isHoriz);
-                row = [item];
-            }
-        }
-    }
-
-    if (row.length > 0) {
-        const isHoriz = curW < curH;
-        const side = isHoriz ? curH : curW;
-        layoutRow(row, side, isHoriz);
-    }
-
-    return results;
-}
 
 export default function MarketMap() {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
-    // Filter and UI Controls
-    const [selectedTab, setSelectedTab] = useState("turnover");
+    const [selectedTab, setSelectedTab] = useState("all");
     const [query, setQuery] = useState("");
     const [selectedSector, setSelectedSector] = useState("all");
-    const [sizingMode, setSizingMode] = useState("auto"); // 'auto' | 'turnover' | 'price' | 'oi'
-    const [displayLimit, setDisplayLimit] = useState(50); // 50 | 100 | 'all'
-    const [viewMode, setViewMode] = useState("heatmap"); // 'heatmap' | 'grid'
+    const [colorMode, setColorMode] = useState("stockmojo"); // 'stockmojo' | 'pure_rg' | 'buildup'
+    const [treemapMode, setTreemapMode] = useState("flat"); // 'flat' (StockMojo Future Heatmap cockpit) | 'grouped'
+    const [displayLimit, setDisplayLimit] = useState("all"); // 'all' | 50 | 80 | 120
+    const [viewMode, setViewMode] = useState("heatmap"); // 'heatmap' | 'grid' | 'table'
+    const [sortKey, setSortKey] = useState("pChange");
+    const [sortDir, setSortDir] = useState("desc");
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [autoRefresh, setAutoRefresh] = useState(true);
     const [countdown, setCountdown] = useState(10);
 
-    // Hover Tooltip State
     const [hoveredStock, setHoveredStock] = useState(null);
     const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+    const [treemapContainerNode, setTreemapContainerNode] = useState(null);
     const treemapContainerRef = useRef(null);
-    const [canvasDimensions, setCanvasDimensions] = useState({ width: 1200, height: 620 });
-
-    // Clicked Stock Detail Modal
+    const [canvasDimensions, setCanvasDimensions] = useState({ width: 1200, height: 640 });
     const [modalStock, setModalStock] = useState(null);
+    const [isMobileViewport, setIsMobileViewport] = useState(() =>
+        typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)").matches : false
+    );
 
-    // Track SVG container size responsively
     useEffect(() => {
-        if (!treemapContainerRef.current) return;
+        if (typeof window === "undefined") return;
+        const mq = window.matchMedia("(max-width: 639px)");
+        const onChange = (e) => setIsMobileViewport(e.matches);
+        setIsMobileViewport(mq.matches);
+        mq.addEventListener("change", onChange);
+        return () => mq.removeEventListener("change", onChange);
+    }, []);
+
+    useEffect(() => {
+        if (!modalStock && !isFullscreen) return;
+        const onKey = (e) => {
+            if (e.key === "Escape") {
+                if (modalStock) setModalStock(null);
+                else if (isFullscreen) setIsFullscreen(false);
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [modalStock, isFullscreen]);
+
+    useEffect(() => {
+        if (!treemapContainerNode) return;
         const ro = new ResizeObserver((entries) => {
             for (const entry of entries) {
                 const { width, height } = entry.contentRect;
@@ -225,11 +101,10 @@ export default function MarketMap() {
                 }
             }
         });
-        ro.observe(treemapContainerRef.current);
+        ro.observe(treemapContainerNode);
         return () => ro.disconnect();
-    }, [viewMode, isFullscreen]);
+    }, [treemapContainerNode, viewMode, isFullscreen, isMobileViewport]);
 
-    // Data loader
     const loadData = useCallback(() => {
         setLoading(true);
         fetchMarketMap()
@@ -244,6 +119,10 @@ export default function MarketMap() {
 
     useEffect(() => {
         loadData();
+    }, [loadData]);
+
+    useEffect(() => {
+        if (!autoRefresh) return;
         const interval = setInterval(() => {
             setCountdown((prev) => {
                 if (prev <= 1) {
@@ -254,25 +133,21 @@ export default function MarketMap() {
             });
         }, 1000);
         return () => clearInterval(interval);
-    }, [loadData]);
+    }, [autoRefresh, loadData]);
 
-    // Available sectors from loaded data
     const availableSectors = useMemo(() => {
         if (!data?.sectors) return [];
         return data.sectors.map((s) => s.sector);
     }, [data]);
 
-    // Filter and Sort stocks based on active tab and search query
     const filteredStocks = useMemo(() => {
         if (!data?.stocks) return [];
         let list = [...data.stocks];
 
-        // 1. Sector Filter
         if (selectedSector !== "all") {
             list = list.filter((s) => s.sector === selectedSector);
         }
 
-        // 2. Search Query Filter
         if (query.trim()) {
             const q = query.toLowerCase().trim();
             list = list.filter(
@@ -283,51 +158,42 @@ export default function MarketMap() {
             );
         }
 
-        // 3. Tab Filter & Order matching StockMojo
         switch (selectedTab) {
+            case "all":
+                // First pick top movers if user narrowed displayLimit, then sort signed (+max green -> 0 -> -max red)
+                list.sort((a, b) => Math.abs(b.pChange || 0) - Math.abs(a.pChange || 0));
+                break;
             case "turnover":
                 list.sort((a, b) => (b.turnover || 0) - (a.turnover || 0));
                 break;
-            case "all":
-                list.sort((a, b) => Math.abs(b.pChange || 0) - Math.abs(a.pChange || 0));
-                break;
             case "price_gainers":
-                list = list.filter((s) => (s.pChange || 0) >= 0);
-                list.sort((a, b) => (b.pChange || 0) - (a.pChange || 0));
+                list = list.filter((s) => (s.pChange || 0) >= 0).sort((a, b) => (b.pChange || 0) - (a.pChange || 0));
                 break;
             case "price_losers":
-                list = list.filter((s) => (s.pChange || 0) < 0);
-                list.sort((a, b) => (a.pChange || 0) - (b.pChange || 0));
+                list = list.filter((s) => (s.pChange || 0) < 0).sort((a, b) => (a.pChange || 0) - (b.pChange || 0));
                 break;
             case "oi_gainers":
-                list = list.filter((s) => (s.oiChangePercent || 0) >= 0);
-                list.sort((a, b) => (b.oiChangePercent || 0) - (a.oiChangePercent || 0));
+                list = list.filter((s) => (s.oiChangePercent || 0) >= 0).sort((a, b) => (b.oiChangePercent || 0) - (a.oiChangePercent || 0));
                 break;
             case "oi_losers":
-                list = list.filter((s) => (s.oiChangePercent || 0) < 0);
-                list.sort((a, b) => (a.oiChangePercent || 0) - (b.oiChangePercent || 0));
+                list = list.filter((s) => (s.oiChangePercent || 0) < 0).sort((a, b) => (a.oiChangePercent || 0) - (b.oiChangePercent || 0));
                 break;
             case "long_buildup":
-                list = list.filter((s) => s.sentiment === "long_buildup");
-                list.sort((a, b) => (b.oiChangePercent || 0) - (a.oiChangePercent || 0));
+                list = list.filter((s) => s.sentiment === "long_buildup").sort((a, b) => (b.oiChangePercent || 0) - (a.oiChangePercent || 0));
                 break;
             case "short_buildup":
-                list = list.filter((s) => s.sentiment === "short_buildup");
-                list.sort((a, b) => (b.oiChangePercent || 0) - (a.oiChangePercent || 0));
+                list = list.filter((s) => s.sentiment === "short_buildup").sort((a, b) => (b.oiChangePercent || 0) - (a.oiChangePercent || 0));
                 break;
             case "short_covering":
-                list = list.filter((s) => s.sentiment === "short_covering");
-                list.sort((a, b) => (a.oiChangePercent || 0) - (b.oiChangePercent || 0));
+                list = list.filter((s) => s.sentiment === "short_covering").sort((a, b) => (a.oiChangePercent || 0) - (b.oiChangePercent || 0));
                 break;
             case "long_unwinding":
-                list = list.filter((s) => s.sentiment === "long_unwinding");
-                list.sort((a, b) => (a.oiChangePercent || 0) - (b.oiChangePercent || 0));
+                list = list.filter((s) => s.sentiment === "long_unwinding").sort((a, b) => (a.oiChangePercent || 0) - (b.oiChangePercent || 0));
                 break;
             default:
                 break;
         }
 
-        // 3.5. Display limit to eliminate clutter & hotch-potch
         if (displayLimit !== "all") {
             const limit = Number(displayLimit);
             if (!isNaN(limit) && limit > 0) {
@@ -335,73 +201,134 @@ export default function MarketMap() {
             }
         }
 
-        // 4. Calculate Tile Size Weighting matching StockMojo
-        const total = list.length;
-        return list.map((item, index) => {
-            let f = 1;
-            if (sizingMode === "turnover") {
-                f = Math.abs(item.turnover || 0) + 1;
-            } else if (sizingMode === "price") {
-                f = Math.abs(item.pChange || 0) + 1;
-            } else if (sizingMode === "oi") {
-                f = Math.abs(item.oiChangePercent || 0) + 1;
-            } else {
-                // Auto mode matching StockMojo
-                if (selectedTab === "turnover") {
-                    f = Math.abs(item.turnover || 0) + 1;
-                } else if (selectedTab === "oi_gainers" || selectedTab === "oi_losers" ||
-                           selectedTab === "long_buildup" || selectedTab === "short_buildup" ||
-                           selectedTab === "short_covering" || selectedTab === "long_unwinding") {
-                    f = Math.abs(item.oiChangePercent || 0) + 1;
-                } else {
-                    f = Math.abs(item.pChange || 0) + 1;
-                }
+        // Order StockMojo 'All' cleanly from highest profit (deep green) -> neutral -> deepest loss (deep red)
+        // so green and red tiles never mix randomly across the canvas.
+        if (selectedTab === "all") {
+            list.sort((a, b) => (b.pChange || 0) - (a.pChange || 0));
+        }
+
+        return list.map((item) => {
+            const size =
+                selectedTab === "turnover"
+                    ? Math.max(1, Math.abs(item.turnover || 0))
+                    : selectedTab.includes("oi") ||
+                        selectedTab.includes("buildup") ||
+                        selectedTab.includes("covering") ||
+                        selectedTab.includes("unwinding")
+                      ? Math.max(0.55, Math.abs(item.oiChangePercent || 0))
+                      : Math.max(0.45, Math.abs(item.pChange || 0));
+
+            const color = getStockMojoTileColor({
+                pctChange: item.pChange,
+                buildup: item.sentiment,
+                tabId: selectedTab,
+                colorMode,
+            });
+
+            return { ...item, size, color, contrast: "#ffffff" };
+        });
+    }, [data, selectedSector, query, selectedTab, colorMode, displayLimit]);
+
+    const tableStocks = useMemo(() => {
+        const sorted = [...filteredStocks];
+        sorted.sort((a, b) => {
+            const aVal = a[sortKey];
+            const bVal = b[sortKey];
+            if (typeof aVal === "string") {
+                return sortDir === "asc" ? aVal.localeCompare(bVal || "") : (bVal || "").localeCompare(aVal);
+            }
+            const numA = Number(aVal) || 0;
+            const numB = Number(bVal) || 0;
+            return sortDir === "asc" ? numA - numB : numB - numA;
+        });
+        return sorted;
+    }, [filteredStocks, sortKey, sortDir]);
+
+    function handleSort(key) {
+        if (sortKey === key) {
+            setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+        } else {
+            setSortKey(key);
+            setSortDir(key === "symbol" ? "asc" : "desc");
+        }
+    }
+
+    const { treemapGroups, treemapLayout } = useMemo(() => {
+        if (!filteredStocks.length) return { treemapGroups: [], treemapLayout: [] };
+
+        const useGrouped = treemapMode === "grouped" && selectedSector === "all" && canvasDimensions.width >= 420;
+        if (!useGrouped) {
+            return {
+                treemapGroups: [],
+                treemapLayout: computeSquarifiedTreemap(filteredStocks, canvasDimensions.width, canvasDimensions.height),
+            };
+        }
+
+        const sectorMetaMap = new Map((data?.sectors || []).map((s) => [s.sector, s]));
+        const buckets = new Map();
+        for (const stock of filteredStocks) {
+            const sec = stock.sector || "Equities";
+            if (!buckets.has(sec)) buckets.set(sec, []);
+            buckets.get(sec).push(stock);
+        }
+
+        const sectorNodes = Array.from(buckets.entries())
+            .map(([sector, items]) => {
+                const totalSize = items.reduce((sum, it) => sum + (it.size || 1), 0);
+                const avgChange =
+                    sectorMetaMap.get(sector)?.avgChange ??
+                    Number((items.reduce((s, it) => s + (it.pChange || 0), 0) / items.length).toFixed(2));
+                return { sector, items, size: totalSize, avgChange };
+            })
+            .sort((a, b) => b.size - a.size);
+
+        const groupRects = computeSquarifiedTreemap(sectorNodes, canvasDimensions.width, canvasDimensions.height);
+        const groups = [];
+        const nodes = [];
+
+        for (const g of groupRects) {
+            const headerH = g.h >= 44 && g.w >= 64 ? 22 : 0;
+            const pad = 2;
+            const innerW = Math.max(0, g.w - pad * 2);
+            const innerH = Math.max(0, g.h - headerH - pad * 2);
+
+            if (headerH > 0) {
+                groups.push({
+                    sector: g.sector,
+                    avgChange: g.avgChange,
+                    x: g.x,
+                    y: g.y,
+                    w: g.w,
+                    h: g.h,
+                    headerH,
+                });
             }
 
-            // Rank dampening so top symbols stand out proportionately
-            const rankMultiplier = 1 + Math.max(0, total - index) / Math.max(1, total);
-            const size = Math.max(0.5, f * rankMultiplier);
-            const color = getTileColor(item, selectedTab);
-            const contrast = getContrastColor(color);
+            const innerNodes = computeSquarifiedTreemap(g.items, innerW, innerH);
+            for (const n of innerNodes) {
+                nodes.push({
+                    ...n,
+                    x: g.x + pad + n.x,
+                    y: g.y + headerH + pad + n.y,
+                });
+            }
+        }
 
-            return {
-                ...item,
-                size,
-                color,
-                contrast,
-            };
-        });
-    }, [data, selectedSector, query, selectedTab, sizingMode]);
+        return { treemapGroups: groups, treemapLayout: nodes };
+    }, [filteredStocks, canvasDimensions, treemapMode, selectedSector, data?.sectors]);
 
-    // Computed Treemap Layout Rectangles
-    const treemapLayout = useMemo(() => {
-        if (!filteredStocks.length) return [];
-        return computeSquarifiedTreemap(
-            filteredStocks,
-            canvasDimensions.width,
-            canvasDimensions.height
-        );
-    }, [filteredStocks, canvasDimensions]);
-
-    // Handle mouse movement for rich tooltip
     const handleMouseMove = useCallback((e, stock) => {
         if (!treemapContainerRef.current) return;
         const rect = treemapContainerRef.current.getBoundingClientRect();
         const rawX = e.clientX - rect.left;
         const rawY = e.clientY - rect.top;
 
-        // Smart tooltip placement with boundary clamping
-        const tooltipW = 280;
-        const tooltipH = 170;
-        let x = rawX + 16;
-        let y = rawY + 16;
-
-        if (x + tooltipW > rect.width) {
-            x = rawX - tooltipW - 12;
-        }
-        if (y + tooltipH > rect.height) {
-            y = rawY - tooltipH - 12;
-        }
+        const tooltipW = 270;
+        const tooltipH = 160;
+        let x = rawX + 14;
+        let y = rawY + 14;
+        if (x + tooltipW > rect.width) x = rawX - tooltipW - 12;
+        if (y + tooltipH > rect.height) y = rawY - tooltipH - 12;
 
         setTooltipPos({
             x: Math.max(8, Math.min(rect.width - tooltipW - 8, x)),
@@ -410,266 +337,148 @@ export default function MarketMap() {
         setHoveredStock(stock);
     }, []);
 
-    const handleMouseLeave = useCallback(() => {
-        setHoveredStock(null);
-    }, []);
-
-    // Summary counts for badges
-    const summary = data?.summary || {
-        totalScanned: 0,
-        advances: 0,
-        declines: 0,
-        longBuildup: 0,
-        shortBuildup: 0,
-        shortCovering: 0,
-        longUnwinding: 0,
-    };
-
+    const summary = data?.summary || { totalScanned: 0, advances: 0, declines: 0 };
     const tabCounts = data?.tabCounts || {};
 
     return (
-        <div className="mx-auto w-full max-w-[1440px] px-3 sm:px-6 py-4 sm:py-6 space-y-5">
-            {/* Header: Title, Breadth Stats & Refresh Controls */}
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div>
-                    <div className="flex items-center gap-2">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
-                            <FiActivity size={18} />
+        <div className="space-y-3 pb-8">
+            {/* Compact Header Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                    <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl truncate">
+                        Future Heatmap
+                    </h1>
+                    <div className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-micro font-mono tabular-nums font-bold">
+                        <span className="inline-flex items-center gap-1 text-up">
+                            <FiTrendingUp size={11} />
+                            {summary.advances}
                         </span>
-                        <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl">
-                            Future Heatmap
-                        </h1>
-                        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-micro font-bold uppercase tracking-wider text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">
-                            Live F&O
+                        <span className="text-fg-subtle">/</span>
+                        <span className="inline-flex items-center gap-1 text-down">
+                            <FiTrendingDown size={11} />
+                            {summary.declines}
                         </span>
                     </div>
-                    <p className="mt-1 text-xs text-fg-muted sm:text-sm">
-                        Live visualization of market breadth, momentum, and derivatives buildup across NSE F&O equities.
-                    </p>
                 </div>
 
-                {/* Right controls: Breadth Pill, Auto-Refresh & Fullscreen */}
-                <div className="flex flex-wrap items-center gap-2">
-                    {/* Market Breadth Pill */}
-                    <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1.5 shadow-xs text-xs">
-                        <span className="flex items-center gap-1 font-semibold text-up">
-                            <FiTrendingUp size={13} />
-                            <span className="font-mono tabular-nums">{summary.advances}</span> Adv
-                        </span>
-                        <span className="text-fg-subtle">|</span>
-                        <span className="flex items-center gap-1 font-semibold text-down">
-                            <FiTrendingDown size={13} />
-                            <span className="font-mono tabular-nums">{summary.declines}</span> Dec
-                        </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="inline-flex items-center rounded-xl border border-line bg-surface shadow-xs overflow-hidden">
+                        <button
+                            type="button"
+                            onClick={loadData}
+                            disabled={loading}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover disabled:opacity-50 cursor-pointer"
+                            title="Refresh live heatmap"
+                        >
+                            <FiRefreshCw size={12} className={loading ? "animate-spin text-emerald-600" : ""} />
+                            <span className="font-mono tabular-nums hidden sm:inline">
+                                {autoRefresh ? `${countdown}s` : "Paused"}
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setAutoRefresh((v) => !v)}
+                            aria-label={autoRefresh ? "Pause auto-refresh" : "Resume auto-refresh"}
+                            className="border-l border-line px-2 py-1.5 text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer"
+                        >
+                            {autoRefresh ? <FiPause size={12} /> : <FiPlay size={12} />}
+                        </button>
                     </div>
 
-                    {/* Live countdown & refresh */}
-                    <button
-                        onClick={loadData}
-                        disabled={loading}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg shadow-xs hover:bg-surface-hover active:scale-95 disabled:opacity-50"
-                        title="Auto-refreshes every 10 seconds"
-                    >
-                        <span className="relative flex h-2 w-2">
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-                        </span>
-                        <FiRefreshCw size={12} className={loading ? "animate-spin text-emerald-600" : ""} />
-                        <span>Live ({countdown}s)</span>
-                    </button>
-
-                    {/* View Switcher: Heatmap vs Grid */}
-                    <div className="flex items-center rounded-xl border border-line bg-surface p-0.5 shadow-xs">
+                    <div className="flex items-center rounded-xl border border-line bg-surface-raised p-0.5">
                         <button
+                            type="button"
                             onClick={() => setViewMode("heatmap")}
-                            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                                viewMode === "heatmap"
-                                    ? "bg-emerald-600 text-white"
-                                    : "text-fg-muted hover:text-fg"
+                            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                                viewMode === "heatmap" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                             }`}
-                            title="Interactive Squarified Treemap View"
                         >
                             <FiLayers size={13} />
                             <span className="hidden sm:inline">Heatmap</span>
                         </button>
                         <button
+                            type="button"
                             onClick={() => setViewMode("grid")}
-                            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                                viewMode === "grid"
-                                    ? "bg-emerald-600 text-white"
-                                    : "text-fg-muted hover:text-fg"
+                            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                                viewMode === "grid" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                             }`}
-                            title="Sector Cards Grid View"
                         >
                             <FiGrid size={13} />
                             <span className="hidden sm:inline">Sectors</span>
                         </button>
+                        <button
+                            type="button"
+                            onClick={() => setViewMode("table")}
+                            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                                viewMode === "table" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
+                            }`}
+                        >
+                            <FiList size={13} />
+                            <span className="hidden sm:inline">Table</span>
+                        </button>
                     </div>
 
-                    {/* Fullscreen Button */}
                     <button
-                        onClick={() => setIsFullscreen(!isFullscreen)}
-                        className="rounded-xl border border-line bg-surface p-2 text-fg-muted shadow-xs hover:bg-surface-hover hover:text-fg active:scale-95"
-                        title={isFullscreen ? "Exit Fullscreen" : "Fullscreen Treemap"}
+                        type="button"
+                        onClick={() => setIsFullscreen((v) => !v)}
+                        aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+                        className="rounded-xl border border-line bg-surface p-2 text-fg-muted shadow-xs hover:bg-surface-hover hover:text-fg cursor-pointer"
                     >
                         {isFullscreen ? <FiMinimize2 size={14} /> : <FiMaximize2 size={14} />}
                     </button>
                 </div>
             </div>
 
-            {/* Buildup Sentiment Summary Strip */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:gap-3">
-                <div
-                    onClick={() => setSelectedTab("long_buildup")}
-                    className={`cursor-pointer rounded-xl border border-line p-3 transition-all hover:scale-[1.01] ${
-                        selectedTab === "long_buildup"
-                            ? "bg-emerald-50 dark:bg-emerald-950/40 ring-2 ring-emerald-500"
-                            : "bg-surface"
-                    }`}
-                >
-                    <div className="flex items-center justify-between">
-                        <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
-                            Long Buildup
-                        </span>
-                        <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-micro font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                            Price ↑ · OI ↑
-                        </span>
-                    </div>
-                    <div className="mt-1 flex items-baseline gap-2">
-                        <span className="text-base font-bold text-up sm:text-lg font-mono tabular-nums">
-                            {summary.longBuildup}
-                        </span>
-                        <span className="text-label text-fg-muted">Bullish accumulation</span>
-                    </div>
-                </div>
-
-                <div
-                    onClick={() => setSelectedTab("short_buildup")}
-                    className={`cursor-pointer rounded-xl border border-line p-3 transition-all hover:scale-[1.01] ${
-                        selectedTab === "short_buildup"
-                            ? "bg-rose-50 dark:bg-rose-950/40 ring-2 ring-rose-500"
-                            : "bg-surface"
-                    }`}
-                >
-                    <div className="flex items-center justify-between">
-                        <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
-                            Short Buildup
-                        </span>
-                        <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-micro font-bold text-rose-800 dark:bg-rose-950 dark:text-rose-300">
-                            Price ↓ · OI ↑
-                        </span>
-                    </div>
-                    <div className="mt-1 flex items-baseline gap-2">
-                        <span className="text-base font-bold text-down sm:text-lg font-mono tabular-nums">
-                            {summary.shortBuildup}
-                        </span>
-                        <span className="text-label text-fg-muted">Bearish positioning</span>
-                    </div>
-                </div>
-
-                <div
-                    onClick={() => setSelectedTab("short_covering")}
-                    className={`cursor-pointer rounded-xl border border-line p-3 transition-all hover:scale-[1.01] ${
-                        selectedTab === "short_covering"
-                            ? "bg-sky-50 dark:bg-sky-950/40 ring-2 ring-sky-500"
-                            : "bg-surface"
-                    }`}
-                >
-                    <div className="flex items-center justify-between">
-                        <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
-                            Short Covering
-                        </span>
-                        <span className="rounded-md bg-sky-100 px-1.5 py-0.5 text-micro font-bold text-sky-800 dark:bg-sky-950 dark:text-sky-300">
-                            Price ↑ · OI ↓
-                        </span>
-                    </div>
-                    <div className="mt-1 flex items-baseline gap-2">
-                        <span className="text-base font-bold text-sky-600 dark:text-sky-400 sm:text-lg font-mono tabular-nums">
-                            {summary.shortCovering}
-                        </span>
-                        <span className="text-label text-fg-muted">Shorts exit rally</span>
-                    </div>
-                </div>
-
-                <div
-                    onClick={() => setSelectedTab("long_unwinding")}
-                    className={`cursor-pointer rounded-xl border border-line p-3 transition-all hover:scale-[1.01] ${
-                        selectedTab === "long_unwinding"
-                            ? "bg-amber-50 dark:bg-amber-950/40 ring-2 ring-amber-500"
-                            : "bg-surface"
-                    }`}
-                >
-                    <div className="flex items-center justify-between">
-                        <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
-                            Long Unwinding
-                        </span>
-                        <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-micro font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                            Price ↓ · OI ↓
-                        </span>
-                    </div>
-                    <div className="mt-1 flex items-baseline gap-2">
-                        <span className="text-base font-bold text-amber-600 dark:text-amber-400 sm:text-lg font-mono tabular-nums">
-                            {summary.longUnwinding}
-                        </span>
-                        <span className="text-label text-fg-muted">Longs exit / profit booking</span>
-                    </div>
-                </div>
-            </div>
-
-            {/* Primary StockMojo 10 Filter Tabs */}
-            <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-                {TABS.map((tab) => {
-                    const isActive = selectedTab === tab.id;
-                    const count = tabCounts[tab.id] ?? 0;
-                    return (
-                        <button
-                            key={tab.id}
-                            onClick={() => setSelectedTab(tab.id)}
-                            className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                                isActive
-                                    ? "bg-emerald-600 text-white shadow-xs"
-                                    : "border border-line bg-surface text-fg hover:bg-surface-hover"
-                            }`}
-                        >
-                            <span>{tab.label}</span>
-                            <span
-                                className={`rounded-full px-1.5 py-0.2 text-micro font-bold font-mono tabular-nums ${
+            {/* StockMojo Filter Tabs + Controls */}
+            <div className="rounded-xl border border-line bg-surface p-2.5 sm:p-3 shadow-xs space-y-2.5">
+                <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+                    {TABS.map((tab) => {
+                        const isActive = selectedTab === tab.id;
+                        const count = tabCounts[tab.id];
+                        return (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setSelectedTab(tab.id)}
+                                className={`inline-flex items-center gap-1.5 shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                                     isActive
-                                        ? "bg-white/20 text-white"
-                                        : "bg-surface-raised text-fg-muted"
+                                        ? "bg-emerald-600 text-white shadow-xs"
+                                        : "border border-line bg-surface-muted text-fg-muted hover:text-fg hover:bg-surface-hover"
                                 }`}
                             >
-                                {count}
-                            </span>
-                        </button>
-                    );
-                })}
-            </div>
-
-            {/* Search & Secondary Filters Bar */}
-            <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-                {/* Search Input */}
-                <div className="relative flex-1 sm:max-w-xs">
-                    <FiSearch className="absolute left-3 top-2.5 text-fg-subtle" size={14} />
-                    <input
-                        type="text"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Search stock symbol or industry..."
-                        className="w-full rounded-lg border border-line bg-surface-muted py-1.5 pl-9 pr-3 text-xs text-fg placeholder:text-fg-subtle focus:border-emerald-500 focus:outline-hidden"
-                    />
+                                <span>{tab.label}</span>
+                                {count != null && (
+                                    <span
+                                        className={`rounded-full px-1.5 py-0.2 text-micro font-mono tabular-nums font-bold ${
+                                            isActive ? "bg-white/20 text-white" : "bg-surface-raised text-fg-subtle"
+                                        }`}
+                                    >
+                                        {count}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
                 </div>
 
-                {/* Dropdown Filters */}
-                <div className="flex flex-wrap items-center gap-2">
-                    {/* Sector Filter */}
-                    <div className="flex items-center gap-1.5 text-xs text-fg-muted">
-                        <span>Sector:</span>
-                        <select
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-t border-line pt-2">
+                    <div className="relative flex-1 sm:max-w-xs">
+                        <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" size={13} />
+                        <input
+                            type="text"
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                            placeholder="Search company or symbol…"
+                            className="w-full rounded-lg border border-line bg-surface py-1.5 pl-8 pr-3 text-xs text-fg placeholder:text-fg-subtle focus:border-emerald-500 focus:outline-none"
+                        />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <ThemeSelect
                             value={selectedSector}
                             onChange={(e) => setSelectedSector(e.target.value)}
                             aria-label="Filter by Sector"
-                            className="rounded-lg border border-line bg-surface-muted px-2.5 py-1.5 text-xs font-medium text-fg focus:outline-hidden"
+                            className="rounded-lg border border-line bg-surface-muted px-2.5 py-1.5 text-xs font-semibold text-fg"
                         >
                             <option value="all">All Sectors</option>
                             {availableSectors.map((sec) => (
@@ -677,329 +486,338 @@ export default function MarketMap() {
                                     {sec}
                                 </option>
                             ))}
-                        </select>
-                    </div>
+                        </ThemeSelect>
 
-                    {/* Display Density */}
-                    <div className="flex items-center gap-1.5 text-xs text-fg-muted">
-                        <span>Show:</span>
-                        <select
+                        <ThemeSelect
+                            value={colorMode}
+                            onChange={(e) => setColorMode(e.target.value)}
+                            aria-label="Heatmap Color Metric"
+                            className="rounded-lg border border-line bg-surface-muted px-2.5 py-1.5 text-xs font-semibold text-fg"
+                        >
+                            <option value="stockmojo">StockMojo (Red ↔ Green)</option>
+                            <option value="pure_rg">Pure Red ↔ Green</option>
+                            <option value="buildup">4-Color Buildup</option>
+                        </ThemeSelect>
+
+                        <ThemeSelect
                             value={displayLimit}
                             onChange={(e) => setDisplayLimit(e.target.value)}
-                            aria-label="Display Density"
-                            className="rounded-lg border border-line bg-surface-muted px-2.5 py-1.5 text-xs font-medium text-fg focus:outline-hidden"
+                            aria-label="Display Limit"
+                            className="rounded-lg border border-line bg-surface-muted px-2.5 py-1.5 text-xs font-semibold text-fg"
                         >
-                            <option value="50">Top 50 (Clean)</option>
-                            <option value="100">Top 100 (Balanced)</option>
-                            <option value="all">All 217 (Full Universe)</option>
-                        </select>
-                    </div>
+                            <option value="50">Top 50</option>
+                            <option value="80">Top 80</option>
+                            <option value="120">Top 120</option>
+                            <option value="all">All ({summary.totalScanned || 217})</option>
+                        </ThemeSelect>
 
-                    {/* Tile Sizing Mode */}
-                    <div className="flex items-center gap-1.5 text-xs text-fg-muted">
-                        <span>Tile Size:</span>
-                        <select
-                            value={sizingMode}
-                            onChange={(e) => setSizingMode(e.target.value)}
-                            aria-label="Tile Sizing Metric"
-                            className="rounded-lg border border-line bg-surface-muted px-2.5 py-1.5 text-xs font-medium text-fg focus:outline-hidden"
-                        >
-                            <option value="auto">Auto (Category Metric)</option>
-                            <option value="turnover">By Turnover</option>
-                            <option value="price">By % Price Change</option>
-                            <option value="oi">By % OI Change</option>
-                        </select>
+                        {viewMode === "heatmap" && selectedSector === "all" && (
+                            <div className="hidden sm:inline-flex items-center rounded-lg border border-line bg-surface-muted p-0.5 text-micro font-semibold">
+                                <button
+                                    type="button"
+                                    onClick={() => setTreemapMode("flat")}
+                                    className={`rounded-md px-2 py-1 transition cursor-pointer ${
+                                        treemapMode === "flat" ? "bg-surface text-fg shadow-xs" : "text-fg-muted hover:text-fg"
+                                    }`}
+                                >
+                                    Heatmap
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setTreemapMode("grouped")}
+                                    className={`rounded-md px-2 py-1 transition cursor-pointer ${
+                                        treemapMode === "grouped" ? "bg-surface text-fg shadow-xs" : "text-fg-muted hover:text-fg"
+                                    }`}
+                                >
+                                    By Sector
+                                </button>
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>
 
-            {/* Error Banner */}
             {error && (
-                <div className="rounded-xl bg-rose-50 p-3 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
-                    Failed to refresh live telemetry: {error}
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-medium text-down">
+                    Failed to load market map: {error}
                 </div>
             )}
 
-            {/* Main Content Area: Heatmap Treemap OR Sector Grid */}
+            {/* Main Content */}
             {viewMode === "heatmap" ? (
                 <div
-                    className={`relative rounded-xl border border-line bg-surface shadow-xs transition-all overflow-hidden ${
-                        isFullscreen
-                            ? "fixed inset-0 z-50 rounded-none p-4 bg-page flex flex-col"
-                            : ""
+                    className={`relative rounded-xl border border-line bg-surface shadow-xs overflow-hidden ${
+                        isFullscreen ? "fixed inset-0 z-50 rounded-none p-3 bg-page flex flex-col" : ""
                     }`}
                 >
-                    {/* Fullscreen Header Bar */}
-                    {isFullscreen && (
-                        <div className="mb-3 flex items-center justify-between border-b border-line pb-2">
-                            <div className="flex items-center gap-2">
-                                <h3 className="text-sm font-bold text-fg sm:text-base">
-                                    Future Heatmap — {TABS.find((t) => t.id === selectedTab)?.label}
-                                </h3>
-                                <span className="text-xs text-fg-muted">
-                                    ({filteredStocks.length} symbols displayed)
-                                </span>
-                            </div>
-                            <button
-                                onClick={() => setIsFullscreen(false)}
-                                className="flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-fg hover:bg-surface-hover"
-                            >
-                                <FiX size={14} /> Exit Fullscreen
-                            </button>
+                    {/* Heatmap Legend & Active Breadcrumb */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-muted px-3 py-2 text-label">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            {selectedSector !== "all" && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedSector("all")}
+                                    className="rounded-md bg-emerald-600 px-2 py-0.5 text-micro font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                >
+                                    ← All Sectors
+                                </button>
+                            )}
+                            <span className="font-bold text-fg">
+                                {selectedSector !== "all"
+                                    ? selectedSector
+                                    : TABS.find((t) => t.id === selectedTab)?.label || "All"}
+                            </span>
+                            <span className="text-fg-subtle font-mono tabular-nums">({filteredStocks.length} stocks)</span>
                         </div>
-                    )}
 
-                    {/* Treemap SVG Canvas Container */}
-                    <div
-                        ref={treemapContainerRef}
-                        className={`relative w-full select-none ${
-                            isFullscreen
-                                ? "flex-1 min-h-[500px]"
-                                : "h-[520px] sm:h-[620px] lg:h-[700px]"
-                        }`}
-                        onMouseLeave={handleMouseLeave}
-                    >
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                            {colorMode === "buildup" ? (
+                                <div className="flex items-center gap-2.5 flex-wrap text-micro font-semibold text-fg-muted">
+                                    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-xs bg-emerald-700" /> Long Buildup</span>
+                                    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-xs bg-rose-700" /> Short Buildup</span>
+                                    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-xs bg-sky-600" /> Short Cover</span>
+                                    <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-xs bg-amber-600" /> Long Unwind</span>
+                                </div>
+                            ) : colorMode === "stockmojo" && selectedTab === "short_covering" ? (
+                                <div className="flex items-center gap-1.5 text-micro font-mono tabular-nums font-semibold text-fg-muted">
+                                    <span>0%</span>
+                                    <span
+                                        className="h-2.5 w-24 rounded-full"
+                                        style={{ background: "linear-gradient(to right, #58bbec, #0284c7)" }}
+                                    />
+                                    <span className="text-sky-600 dark:text-sky-400 font-bold">+3%+ Short Cover</span>
+                                </div>
+                            ) : colorMode === "stockmojo" && selectedTab === "long_unwinding" ? (
+                                <div className="flex items-center gap-1.5 text-micro font-mono tabular-nums font-semibold text-fg-muted">
+                                    <span>0%</span>
+                                    <span
+                                        className="h-2.5 w-24 rounded-full"
+                                        style={{ background: "linear-gradient(to right, #f0b234, #d97706)" }}
+                                    />
+                                    <span className="text-amber-600 dark:text-amber-400 font-bold">-2%+ Long Unwind</span>
+                                </div>
+                            ) : (
+                                <div className="flex items-center gap-1.5 text-micro font-mono tabular-nums font-semibold text-fg-muted">
+                                    <span className="font-bold text-down">-2.0%+</span>
+                                    <span
+                                        className="h-2.5 w-28 rounded-full"
+                                        style={{
+                                            background:
+                                                "linear-gradient(to right, #b30015 0%, #e38f93 45%, #707070 50%, #30b95b 55%, #005e2a 100%)",
+                                        }}
+                                    />
+                                    <span className="font-bold text-up">+3.0%+</span>
+                                </div>
+                            )}
+                            {isFullscreen && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsFullscreen(false)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-fg hover:bg-surface-hover cursor-pointer"
+                                >
+                                    <FiX size={13} />
+                                    <span>Exit</span>
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {isMobileViewport ? (
+                        /* Mobile Mosaic Grid (< sm) — single active mount prevents double-fetching 226 logos */
+                        <div className="p-2 bg-page">
+                            {loading && !data ? (
+                                <div className="grid grid-cols-3 gap-1.5">
+                                    {Array.from({ length: 18 }, (_, i) => (
+                                        <div key={i} className="h-20 rounded-lg bg-surface-raised animate-pulse" />
+                                    ))}
+                                </div>
+                            ) : filteredStocks.length === 0 ? (
+                                <div className="py-12 text-center text-xs text-fg-muted">No stocks match the selected filter.</div>
+                            ) : (
+                                <div className="grid grid-cols-3 gap-1.5">
+                                    {filteredStocks.map((st) => (
+                                        <button
+                                            key={st.symbol}
+                                            type="button"
+                                            onClick={() => setModalStock(st)}
+                                            style={{ backgroundColor: st.color, color: st.contrast }}
+                                            className="min-h-[82px] rounded-lg p-2 flex flex-col justify-between text-left transition active:scale-[0.98] cursor-pointer"
+                                        >
+                                            <div className="flex items-center justify-between gap-1">
+                                                <SymbolLogo symbol={st.symbol} size="xs" />
+                                                <span className="font-mono tabular-nums text-micro font-bold drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                    {st.pChange >= 0 ? "+" : ""}{st.pChange.toFixed(2)}%
+                                                </span>
+                                            </div>
+                                            <div className="mt-1.5 min-w-0 drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)]">
+                                                <div className="text-micro font-bold truncate leading-tight">{st.symbol}</div>
+                                                <div className="text-micro font-mono tabular-nums opacity-90 truncate">
+                                                    OI {(st.oiChangePercent || 0) >= 0 ? "+" : ""}{(st.oiChangePercent || 0).toFixed(1)}%
+                                                </div>
+                                            </div>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        /* Desktop/Tablet Squarified Future Heatmap Treemap (sm+) */
+                        <div
+                            ref={(el) => {
+                                treemapContainerRef.current = el;
+                                setTreemapContainerNode((prev) => (prev === el ? prev : el));
+                            }}
+                            onMouseLeave={() => setHoveredStock(null)}
+                            className={`relative w-full select-none overflow-hidden bg-page p-1.5 ${
+                                isFullscreen ? "flex-1 min-h-[480px]" : "h-[600px] lg:h-[680px]"
+                            }`}
+                        >
                         {treemapLayout.length > 0 ? (
-                            <svg
-                                width="100%"
-                                height="100%"
-                                viewBox={`0 0 ${canvasDimensions.width} ${canvasDimensions.height}`}
-                                className="h-full w-full block"
-                            >
+                            <div className="relative w-full h-full">
+                                {/* Optional Sector Group Headers */}
+                                {treemapGroups.map((g) => (
+                                    <div
+                                        key={`group-${g.sector}`}
+                                        style={{ left: g.x, top: g.y, width: g.w, height: g.h }}
+                                        className="absolute rounded-md border border-line bg-surface-muted/70 overflow-hidden pointer-events-none"
+                                    >
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedSector(g.sector)}
+                                            style={{ height: g.headerH }}
+                                            className="pointer-events-auto w-full flex items-center justify-between gap-1 px-1.5 bg-surface-raised border-b border-line text-micro font-bold text-fg hover:bg-surface-hover cursor-pointer text-left"
+                                        >
+                                            <span className="truncate uppercase tracking-wider">{g.sector}</span>
+                                            {g.w >= 115 && (
+                                                <span className={`font-mono tabular-nums shrink-0 ${g.avgChange >= 0 ? "text-up" : "text-down"}`}>
+                                                    {g.avgChange >= 0 ? "+" : ""}{g.avgChange}%
+                                                </span>
+                                            )}
+                                        </button>
+                                    </div>
+                                ))}
+
+                                {/* Stock Heatmap Tiles with Company Logos */}
                                 {treemapLayout.map((node) => {
                                     const { x, y, w, h, symbol, pChange, oiChangePercent, color, contrast } = node;
                                     const isHovered = hoveredStock?.symbol === symbol;
-
-                                    // Inner padding calculation
-                                    const padX = Math.min(6, Math.max(2, w * 0.05));
-                                    const padY = Math.min(6, Math.max(2, h * 0.05));
-                                    const availW = w - padX * 2;
-                                    const availH = h - padY * 2;
-
-                                    const canRenderText = availW >= 26 && availH >= 16;
-                                    const symLen = symbol.length;
-
-                                    // Dynamic optimal font size tailored to text length & tile boundaries
-                                    const maxFontForSym = Math.floor(availW / (symLen * 0.62));
-                                    const maxFontForHeight = Math.floor(availH / 2.5);
-                                    const optimalFontSize = Math.min(14, Math.max(8.5, Math.min(maxFontForSym, maxFontForHeight)));
-
-                                    const pChangeStr = `${pChange >= 0 ? "+" : ""}${pChange.toFixed(2)}%`;
-                                    const pChangeWidth = pChangeStr.length * (optimalFontSize * 0.55);
-                                    const symbolWidth = symLen * (optimalFontSize * 0.62);
-
-                                    // Strict collision-prevention fit tests
-                                    const fitsSymbol = availW >= symbolWidth && availH >= optimalFontSize + 4;
-                                    const fitsBoth = fitsSymbol && availW >= pChangeWidth && availH >= optimalFontSize * 2.3 + 4;
-                                    const fitsPChangeOnly = availW >= pChangeWidth && availH >= optimalFontSize + 4;
-                                    const fitsOi = fitsBoth && availW >= 68 && availH >= optimalFontSize * 3.6 + 6;
+                                    const showFull = w >= 78 && h >= 72;
+                                    const showMedium = !showFull && w >= 46 && h >= 44;
+                                    const showLogoOnly = !showFull && !showMedium && w >= 20 && h >= 20;
+                                    const showCompactText = !showFull && !showMedium && !showLogoOnly && w >= 28 && h >= 16;
 
                                     return (
-                                        <svg
+                                        <button
                                             key={symbol}
-                                            x={x}
-                                            y={y}
-                                            width={Math.max(0, w)}
-                                            height={Math.max(0, h)}
-                                            overflow="hidden"
+                                            type="button"
                                             onClick={() => setModalStock(node)}
                                             onMouseMove={(e) => handleMouseMove(e, node)}
-                                            className="cursor-pointer transition-opacity"
-                                            style={{ opacity: hoveredStock && !isHovered ? 0.75 : 1 }}
+                                            style={{
+                                                left: x + 1,
+                                                top: y + 1,
+                                                width: Math.max(0, w - 2),
+                                                height: Math.max(0, h - 2),
+                                                backgroundColor: color,
+                                                color: contrast,
+                                            }}
+                                            className={`absolute rounded-[3px] flex flex-col items-center justify-center p-1 text-center overflow-hidden transition-all cursor-pointer ${
+                                                isHovered ? "z-20 ring-2 ring-white brightness-110 shadow-md" : "z-10"
+                                            }`}
                                         >
-                                            <rect
-                                                x={0.5}
-                                                y={0.5}
-                                                width={Math.max(0, w - 1)}
-                                                height={Math.max(0, h - 1)}
-                                                fill={color}
-                                                rx={3}
-                                                ry={3}
-                                                stroke={isHovered ? "#ffffff" : "rgba(15, 23, 42, 0.25)"}
-                                                strokeWidth={isHovered ? 2 : 1}
-                                                className="transition-all"
-                                            />
-
-                                            {/* Dual Label: Symbol + % Change */}
-                                            {canRenderText && fitsBoth && (
+                                            {showFull && (
                                                 <>
-                                                    <text
-                                                        x={w / 2}
-                                                        y={h / 2 - (fitsOi ? optimalFontSize * 0.95 : optimalFontSize * 0.45)}
-                                                        fill={contrast}
-                                                        fontSize={optimalFontSize}
-                                                        fontWeight="bold"
-                                                        textAnchor="middle"
-                                                        dominantBaseline="central"
-                                                        className="pointer-events-none select-none font-sans"
-                                                    >
+                                                    <div className="mb-1 shrink-0 shadow-2xs">
+                                                        <SymbolLogo symbol={symbol} size="sm" />
+                                                    </div>
+                                                    <span className="text-xs font-bold leading-tight truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                         {symbol}
-                                                    </text>
-                                                    <text
-                                                        x={w / 2}
-                                                        y={h / 2 + (fitsOi ? optimalFontSize * 0.35 : optimalFontSize * 0.75)}
-                                                        fill={contrast}
-                                                        fontSize={Math.max(8, optimalFontSize - 1)}
-                                                        fontWeight="semibold"
-                                                        textAnchor="middle"
-                                                        dominantBaseline="central"
-                                                        className="pointer-events-none select-none font-mono tabular-nums"
-                                                    >
-                                                        {pChangeStr}
-                                                    </text>
-                                                    {fitsOi && (
-                                                        <text
-                                                            x={w / 2}
-                                                            y={h / 2 + optimalFontSize * 1.55}
-                                                            fill={contrast}
-                                                            fontSize={Math.max(7.5, optimalFontSize - 2.5)}
-                                                            opacity={0.9}
-                                                            textAnchor="middle"
-                                                            dominantBaseline="central"
-                                                            className="pointer-events-none select-none font-mono tabular-nums"
-                                                        >
-                                                            OI {oiChangePercent >= 0 ? "+" : ""}{oiChangePercent.toFixed(1)}%
-                                                        </text>
+                                                    </span>
+                                                    <span className="text-micro font-mono tabular-nums font-bold leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                        {pChange >= 0 ? "+" : ""}{pChange.toFixed(2)}%
+                                                    </span>
+                                                    {h >= 102 && (
+                                                        <span className="text-micro font-mono tabular-nums opacity-90 leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                            OI {(oiChangePercent || 0) >= 0 ? "+" : ""}{(oiChangePercent || 0).toFixed(1)}%
+                                                        </span>
                                                     )}
                                                 </>
                                             )}
 
-                                            {/* Single Label: Symbol only (when tile has width for name but not height for both) */}
-                                            {canRenderText && !fitsBoth && fitsSymbol && (
-                                                <text
-                                                    x={w / 2}
-                                                    y={h / 2}
-                                                    fill={contrast}
-                                                    fontSize={optimalFontSize}
-                                                    fontWeight="bold"
-                                                    textAnchor="middle"
-                                                    dominantBaseline="central"
-                                                    className="pointer-events-none select-none font-sans"
-                                                >
-                                                    {symbol}
-                                                </text>
+                                            {showMedium && (
+                                                <>
+                                                    <div className="mb-0.5 shrink-0 shadow-2xs">
+                                                        <SymbolLogo symbol={symbol} size="xs" />
+                                                    </div>
+                                                    {w >= 64 && h >= 60 && (
+                                                        <span className="text-micro font-bold leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                            {symbol}
+                                                        </span>
+                                                    )}
+                                                    <span className="text-micro font-mono tabular-nums font-bold leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                        {pChange >= 0 ? "+" : ""}{pChange.toFixed(2)}%
+                                                    </span>
+                                                </>
                                             )}
 
-                                            {/* Single Label: % Change only (when symbol is too long but % fits cleanly) */}
-                                            {canRenderText && !fitsBoth && !fitsSymbol && fitsPChangeOnly && (
-                                                <text
-                                                    x={w / 2}
-                                                    y={h / 2}
-                                                    fill={contrast}
-                                                    fontSize={Math.max(8, optimalFontSize - 0.5)}
-                                                    fontWeight="semibold"
-                                                    textAnchor="middle"
-                                                    dominantBaseline="central"
-                                                    className="pointer-events-none select-none font-mono tabular-nums"
-                                                >
-                                                    {pChangeStr}
-                                                </text>
+                                            {showLogoOnly && (
+                                                <SymbolLogo symbol={symbol} size="xs" />
                                             )}
-                                        </svg>
+
+                                            {showCompactText && (
+                                                <span className="text-micro font-bold leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                    {symbol}
+                                                </span>
+                                            )}
+                                        </button>
                                     );
                                 })}
-                            </svg>
+                            </div>
                         ) : (
                             <div className="flex h-full w-full items-center justify-center text-xs text-fg-muted">
-                                {loading ? "Loading live market heatmap..." : "No stocks match the selected filter."}
+                                {loading ? "Loading live future heatmap…" : "No stocks match the selected filter."}
                             </div>
                         )}
 
-                        {/* Interactive Rich Tooltip Card */}
+                        {/* Hover Tooltip */}
                         {hoveredStock && (
                             <div
-                                style={{
-                                    left: `${tooltipPos.x}px`,
-                                    top: `${tooltipPos.y}px`,
-                                }}
-                                className="pointer-events-none absolute z-40 w-72 rounded-xl border border-line bg-surface/95 p-3.5 shadow-xl backdrop-blur-md transition-all duration-75 text-xs text-fg"
+                                style={{ left: `${tooltipPos.x}px`, top: `${tooltipPos.y}px` }}
+                                className="pointer-events-none absolute z-40 w-64 rounded-xl border border-line bg-surface/95 p-3 shadow-xl backdrop-blur-md text-xs text-fg"
                             >
-                                <div className="flex items-start justify-between border-b border-line pb-2">
-                                    <div>
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="text-sm font-bold text-fg">
-                                                {hoveredStock.symbol}
-                                            </span>
-                                            <span className="rounded-md bg-surface-raised px-1.5 py-0.5 text-micro font-medium text-fg-muted">
-                                                {hoveredStock.industry}
-                                            </span>
-                                        </div>
-                                        <p className="text-micro text-fg-subtle truncate max-w-[180px]">
-                                            {hoveredStock.sector}
-                                        </p>
+                                <div className="flex items-start gap-2 border-b border-line pb-2">
+                                    <SymbolLogo symbol={hoveredStock.symbol} size="md" />
+                                    <div className="min-w-0 flex-1">
+                                        <div className="font-bold text-fg truncate">{hoveredStock.symbol}</div>
+                                        <div className="text-micro text-fg-subtle truncate">{hoveredStock.sector}</div>
                                     </div>
-
-                                    {/* Sentiment Pill */}
-                                    <span
-                                        className={`rounded-md px-1.5 py-0.5 text-micro font-bold uppercase tracking-wider ${
-                                            hoveredStock.sentiment === "long_buildup"
-                                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                                : hoveredStock.sentiment === "short_buildup"
-                                                ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
-                                                : hoveredStock.sentiment === "short_covering"
-                                                ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"
-                                                : hoveredStock.sentiment === "long_unwinding"
-                                                ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                                                : "bg-surface-raised text-fg-muted"
-                                        }`}
-                                    >
-                                        {hoveredStock.sentiment?.replace("_", " ")}
+                                    <span className={`font-mono tabular-nums font-bold ${hoveredStock.pChange >= 0 ? "text-up" : "text-down"}`}>
+                                        {hoveredStock.pChange >= 0 ? "+" : ""}{hoveredStock.pChange.toFixed(2)}%
                                     </span>
                                 </div>
-
-                                <div className="mt-2.5 space-y-1.5">
-                                    <div className="flex items-baseline justify-between">
-                                        <span className="text-fg-muted">Last Price (LTP):</span>
-                                        <div className="flex items-baseline gap-1.5">
-                                            <span className="font-bold text-fg font-mono tabular-nums">
-                                                ₹{formatPrice(hoveredStock.price)}
-                                            </span>
-                                            <span
-                                                className={`font-semibold font-mono tabular-nums ${
-                                                    hoveredStock.pChange >= 0 ? "text-up" : "text-down"
-                                                }`}
-                                            >
-                                                {hoveredStock.pChange >= 0 ? "+" : ""}
-                                                {hoveredStock.pChange.toFixed(2)}%
-                                            </span>
-                                        </div>
+                                <div className="mt-2 space-y-1 font-mono tabular-nums text-label">
+                                    <div className="flex justify-between">
+                                        <span className="text-fg-muted font-sans">LTP</span>
+                                        <span className="font-bold text-fg">₹{formatPrice(hoveredStock.price)}</span>
                                     </div>
-
-                                    <div className="flex items-baseline justify-between">
-                                        <span className="text-fg-muted">Open Interest (OI):</span>
-                                        <div className="flex items-baseline gap-1.5">
-                                            <span className="font-mono tabular-nums text-fg">
-                                                {hoveredStock.oi ? (hoveredStock.oi / 100000).toFixed(2) + " L" : "—"}
-                                            </span>
-                                            <span
-                                                className={`font-semibold font-mono tabular-nums ${
-                                                    hoveredStock.oiChangePercent >= 0 ? "text-up" : "text-down"
-                                                }`}
-                                            >
-                                                {hoveredStock.oiChangePercent >= 0 ? "+" : ""}
-                                                {hoveredStock.oiChangePercent?.toFixed(2)}%
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex items-baseline justify-between">
-                                        <span className="text-fg-muted">Turnover:</span>
-                                        <span className="font-semibold text-fg font-mono tabular-nums">
-                                            ₹{hoveredStock.turnover?.toFixed(2)} Cr
+                                    <div className="flex justify-between">
+                                        <span className="text-fg-muted font-sans">OI Chg</span>
+                                        <span className={hoveredStock.oiChangePercent >= 0 ? "text-up font-semibold" : "text-down font-semibold"}>
+                                            {hoveredStock.oiChangePercent >= 0 ? "+" : ""}{(hoveredStock.oiChangePercent || 0).toFixed(2)}%
                                         </span>
                                     </div>
-                                </div>
-
-                                <div className="mt-2.5 border-t border-line pt-1.5 text-center text-micro text-fg-subtle">
-                                    Click tile to inspect complete telemetry
+                                    <div className="flex justify-between">
+                                        <span className="text-fg-muted font-sans">Turnover</span>
+                                        <span className="font-semibold text-fg">₹{(hoveredStock.turnover || 0).toFixed(2)} Cr</span>
+                                    </div>
                                 </div>
                             </div>
                         )}
-                    </div>
+                        </div>
+                    )}
                 </div>
-            ) : (
-                /* Sector Cards Grid View (Alternative View Mode) */
-                <div className="space-y-4">
+            ) : viewMode === "grid" ? (
+                /* Sector Cards Grid View */
+                <div className="space-y-3">
                     {data?.sectors?.map((s) => {
                         if (selectedSector !== "all" && s.sector !== selectedSector) return null;
                         const sStocks = s.stocks.filter(
@@ -1011,57 +829,57 @@ export default function MarketMap() {
                         if (sStocks.length === 0) return null;
 
                         return (
-                            <div key={s.sector} className="rounded-xl border border-line bg-surface p-4 shadow-xs">
-                                <div className="mb-3 flex items-center justify-between border-b border-line pb-2">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-sm font-bold text-fg sm:text-base">
-                                            {s.sector}
-                                        </span>
+                            <div key={s.sector} className="rounded-xl border border-line bg-surface p-3 sm:p-4 shadow-xs">
+                                <div className="mb-2.5 flex items-center justify-between border-b border-line pb-2 gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="text-sm font-bold text-fg truncate">{s.sector}</span>
                                         <span
-                                            className={`rounded-md px-1.5 py-0.5 text-micro font-bold font-mono tabular-nums ${
+                                            className={`rounded-md px-1.5 py-0.5 text-micro font-bold font-mono tabular-nums shrink-0 ${
                                                 s.avgChange >= 0
                                                     ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
                                                     : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400"
                                             }`}
                                         >
-                                            {s.avgChange >= 0 ? "+" : ""}
-                                            {s.avgChange}%
+                                            {s.avgChange >= 0 ? "+" : ""}{s.avgChange}%
                                         </span>
                                     </div>
-                                    <span className="text-label text-fg-muted">
-                                        {sStocks.length} stocks · {s.advances} Adv / {s.declines} Dec
+                                    <span className="text-micro text-fg-muted shrink-0 font-mono tabular-nums">
+                                        {sStocks.length} stocks
                                     </span>
                                 </div>
 
                                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
                                     {sStocks.map((st) => {
-                                        const color = getTileColor(st, selectedTab);
-                                        const contrast = getContrastColor(color);
+                                        const color = getStockMojoTileColor({
+                                            pctChange: st.pChange,
+                                            buildup: st.sentiment,
+                                            tabId: selectedTab,
+                                            colorMode,
+                                        });
                                         return (
-                                            <div
+                                            <button
                                                 key={st.symbol}
+                                                type="button"
                                                 onClick={() => setModalStock(st)}
-                                                style={{ backgroundColor: color, color: contrast }}
-                                                className="flex flex-col justify-between rounded-lg p-2.5 transition-all hover:scale-[1.03] hover:shadow-md cursor-pointer border border-black/10"
+                                                style={{ backgroundColor: color, color: "#ffffff" }}
+                                                className="flex flex-col justify-between rounded-lg p-2.5 text-left transition hover:scale-[1.02] cursor-pointer border border-line/30"
                                             >
-                                                <div className="flex items-start justify-between">
-                                                    <span className="font-bold tracking-tight text-xs">
-                                                        {st.symbol}
+                                                <div className="flex items-center justify-between gap-1.5">
+                                                    <span className="flex items-center gap-1.5 font-bold text-xs min-w-0 truncate">
+                                                        <SymbolLogo symbol={st.symbol} size="xs" />
+                                                        <span className="truncate">{st.symbol}</span>
                                                     </span>
-                                                    <span className="text-micro opacity-90 font-mono tabular-nums">
-                                                        {st.pChange >= 0 ? "+" : ""}
-                                                        {st.pChange.toFixed(2)}%
-                                                    </span>
-                                                </div>
-                                                <div className="mt-2 flex items-baseline justify-between text-label">
-                                                    <span className="font-semibold font-mono tabular-nums">
-                                                        ₹{formatPrice(st.price)}
-                                                    </span>
-                                                    <span className="text-micro opacity-75 truncate max-w-[65px]">
-                                                        {st.industry}
+                                                    <span className="text-micro font-mono tabular-nums font-bold shrink-0">
+                                                        {st.pChange >= 0 ? "+" : ""}{st.pChange.toFixed(2)}%
                                                     </span>
                                                 </div>
-                                            </div>
+                                                <div className="mt-2 flex items-baseline justify-between text-micro font-mono tabular-nums">
+                                                    <span className="font-semibold">₹{formatPrice(st.price)}</span>
+                                                    <span className="opacity-80">
+                                                        OI {(st.oiChangePercent || 0) >= 0 ? "+" : ""}{(st.oiChangePercent || 0).toFixed(1)}%
+                                                    </span>
+                                                </div>
+                                            </button>
                                         );
                                     })}
                                 </div>
@@ -1069,245 +887,203 @@ export default function MarketMap() {
                         );
                     })}
                 </div>
+            ) : (
+                /* Responsive Table View: Mobile Cards + Desktop Table */
+                <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
+                    {/* Mobile Cards (< sm) */}
+                    <div className="sm:hidden p-2.5 space-y-2">
+                        {tableStocks.map((st) => (
+                            <button
+                                key={st.symbol}
+                                type="button"
+                                onClick={() => setModalStock(st)}
+                                className="w-full text-left rounded-xl border border-line bg-surface-muted/40 hover:bg-surface-hover p-3 transition flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <SymbolLogo symbol={st.symbol} size="sm" />
+                                    <div className="min-w-0">
+                                        <div className="text-xs font-bold text-fg truncate">{st.symbol}</div>
+                                        <div className="text-micro text-fg-subtle truncate">{st.sector}</div>
+                                    </div>
+                                </div>
+                                <div className="text-right font-mono tabular-nums shrink-0">
+                                    <div className="text-xs font-bold text-fg">₹{formatPrice(st.price)}</div>
+                                    <div className={`text-micro font-bold ${st.pChange >= 0 ? "text-up" : "text-down"}`}>
+                                        {st.pChange >= 0 ? "+" : ""}{(st.pChange || 0).toFixed(2)}%
+                                    </div>
+                                </div>
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* Desktop Table (sm+) */}
+                    <div className="hidden sm:block overflow-x-auto">
+                        <table className="w-full min-w-[720px] text-left text-xs">
+                            <thead className="border-b border-line bg-surface-muted">
+                                <tr>
+                                    {[
+                                        { key: "symbol", label: "Symbol & Sector", align: "left" },
+                                        { key: "price", label: "LTP (₹)", align: "right" },
+                                        { key: "pChange", label: "Price Chg %", align: "right" },
+                                        { key: "oi", label: "Open Interest", align: "right" },
+                                        { key: "oiChangePercent", label: "OI Chg %", align: "right" },
+                                        { key: "turnover", label: "Turnover", align: "right" },
+                                    ].map((col) => {
+                                        const active = sortKey === col.key;
+                                        return (
+                                            <th key={col.key} scope="col" className="p-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleSort(col.key)}
+                                                    className={`flex w-full items-center gap-1 px-3.5 py-2.5 text-micro font-bold uppercase tracking-wider hover:text-fg transition cursor-pointer ${
+                                                        col.align === "right" ? "justify-end" : "justify-start"
+                                                    } ${active ? "text-fg" : "text-fg-subtle"}`}
+                                                >
+                                                    <span>{col.label}</span>
+                                                    {active && (sortDir === "asc" ? <FiArrowUp size={11} /> : <FiArrowDown size={11} />)}
+                                                </button>
+                                            </th>
+                                        );
+                                    })}
+                                    <th scope="col" className="px-3.5 py-2.5 text-right text-micro font-bold uppercase tracking-wider text-fg-subtle">
+                                        Buildup
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-line">
+                                {tableStocks.map((st) => (
+                                    <tr key={st.symbol} onClick={() => setModalStock(st)} className="cursor-pointer hover:bg-surface-hover transition">
+                                        <td className="px-3.5 py-2.5">
+                                            <div className="flex items-center gap-2.5">
+                                                <SymbolLogo symbol={st.symbol} size="sm" />
+                                                <div className="min-w-0">
+                                                    <div className="font-bold text-fg">{st.symbol}</div>
+                                                    <div className="text-micro text-fg-subtle truncate max-w-[180px]">{st.sector}</div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums font-bold text-fg">
+                                            ₹{formatPrice(st.price)}
+                                        </td>
+                                        <td className={`px-3.5 py-2.5 text-right font-mono tabular-nums font-bold ${st.pChange >= 0 ? "text-up" : "text-down"}`}>
+                                            {st.pChange >= 0 ? "+" : ""}{(st.pChange || 0).toFixed(2)}%
+                                        </td>
+                                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-fg-muted">
+                                            {st.oi ? `${(st.oi / 100000).toFixed(2)} L` : "—"}
+                                        </td>
+                                        <td className={`px-3.5 py-2.5 text-right font-mono tabular-nums font-semibold ${(st.oiChangePercent || 0) >= 0 ? "text-up" : "text-down"}`}>
+                                            {(st.oiChangePercent || 0) >= 0 ? "+" : ""}{(st.oiChangePercent || 0).toFixed(2)}%
+                                        </td>
+                                        <td className="px-3.5 py-2.5 text-right font-mono tabular-nums font-semibold text-fg">
+                                            ₹{(st.turnover || 0).toFixed(2)} Cr
+                                        </td>
+                                        <td className="px-3.5 py-2.5 text-right">
+                                            <span className="rounded-md bg-surface-raised px-2 py-0.5 text-micro font-bold uppercase tracking-wider text-fg-muted">
+                                                {st.sentiment?.replace("_", " ")}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             )}
 
-            {/* Educational Section & Buildup Quadrants Matrix */}
-            <div className="rounded-xl border border-line bg-surface p-4 sm:p-5 shadow-xs space-y-4">
-                <div>
-                    <h2 className="text-sm font-bold text-fg sm:text-base">
-                        About the F&O Market Heatmap
-                    </h2>
-                    <p className="mt-1 text-xs text-fg-muted leading-relaxed sm:text-sm">
-                        The Future Heatmap provides institutional-grade market breadth and positioning intelligence.
-                        By pairing real-time price change with Open Interest (OI) changes, you can immediately identify
-                        institutional accumulation, aggressive shorting, short-squeeze rallies, and profit-booking unwinding.
-                    </p>
-                </div>
-
-                {/* 4 Quadrants Matrix Cards */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-lg border border-line bg-surface-muted p-3">
-                        <div className="flex items-center gap-2">
-                            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                            <span className="text-xs font-bold text-fg">Long Buildup</span>
-                        </div>
-                        <p className="mt-1 text-micro font-semibold text-up">Price ↑ + OI ↑</p>
-                        <p className="mt-1 text-micro text-fg-muted leading-snug">
-                            Fresh buyers entering with high conviction. Bullish bias indicates strong upward momentum.
-                        </p>
-                    </div>
-
-                    <div className="rounded-lg border border-line bg-surface-muted p-3">
-                        <div className="flex items-center gap-2">
-                            <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-                            <span className="text-xs font-bold text-fg">Short Buildup</span>
-                        </div>
-                        <p className="mt-1 text-micro font-semibold text-down">Price ↓ + OI ↑</p>
-                        <p className="mt-1 text-micro text-fg-muted leading-snug">
-                            Aggressive short positioning by sellers. Bearish bias indicates downside pressure.
-                        </p>
-                    </div>
-
-                    <div className="rounded-lg border border-line bg-surface-muted p-3">
-                        <div className="flex items-center gap-2">
-                            <span className="h-2.5 w-2.5 rounded-full bg-sky-500" />
-                            <span className="text-xs font-bold text-fg">Short Covering</span>
-                        </div>
-                        <p className="mt-1 text-micro font-semibold text-sky-600 dark:text-sky-400">Price ↑ + OI ↓</p>
-                        <p className="mt-1 text-micro text-fg-muted leading-snug">
-                            Sellers closing out short positions in panic or profit. Causes sharp relief rallies.
-                        </p>
-                    </div>
-
-                    <div className="rounded-lg border border-line bg-surface-muted p-3">
-                        <div className="flex items-center gap-2">
-                            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-                            <span className="text-xs font-bold text-fg">Long Unwinding</span>
-                        </div>
-                        <p className="mt-1 text-micro font-semibold text-amber-600 dark:text-amber-400">Price ↓ + OI ↓</p>
-                        <p className="mt-1 text-micro text-fg-muted leading-snug">
-                            Buyers taking profit or cutting losses. Signals momentum exhaustion and consolidation.
-                        </p>
-                    </div>
-                </div>
-
-                {/* Frequently Asked Questions (Accordion) */}
-                <div className="pt-2">
-                    <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-fg-subtle">
-                        Frequently Asked Questions
-                    </h3>
-                    <div className="space-y-2">
-                        <details className="group rounded-lg border border-line bg-surface-muted p-3 open:bg-surface">
-                            <summary className="flex cursor-pointer items-center justify-between font-semibold text-fg text-xs sm:text-sm">
-                                <span>How do I read the F&O heatmap?</span>
-                                <FiChevronDown className="transition-transform group-open:rotate-180 text-fg-muted" />
-                            </summary>
-                            <p className="mt-2 text-xs text-fg-muted leading-relaxed">
-                                Each rectangular tile represents an NSE F&O underlying stock. Tile size reflects trading
-                                activity (turnover, price change magnitude, or OI change), while the color immediately shows
-                                the price direction and institutional buildup classification.
-                            </p>
-                        </details>
-
-                        <details className="group rounded-lg border border-line bg-surface-muted p-3 open:bg-surface">
-                            <summary className="flex cursor-pointer items-center justify-between font-semibold text-fg text-xs sm:text-sm">
-                                <span>What makes the heatmap better than a table?</span>
-                                <FiChevronDown className="transition-transform group-open:rotate-180 text-fg-muted" />
-                            </summary>
-                            <p className="mt-2 text-xs text-fg-muted leading-relaxed">
-                                Visual treemaps activate cognitive pattern recognition. Instead of scrolling through 200+
-                                rows of tables, you can immediately spot market rotation, dominant sector leadership, and
-                                outliers in a split-second glance.
-                            </p>
-                        </details>
-
-                        <details className="group rounded-lg border border-line bg-surface-muted p-3 open:bg-surface">
-                            <summary className="flex cursor-pointer items-center justify-between font-semibold text-fg text-xs sm:text-sm">
-                                <span>Can I filter by specific sectors or buildup types?</span>
-                                <FiChevronDown className="transition-transform group-open:rotate-180 text-fg-muted" />
-                            </summary>
-                            <p className="mt-2 text-xs text-fg-muted leading-relaxed">
-                                Yes. Use the top pill tabs to filter directly by Long Buildup, Short Buildup, Top Gainers,
-                                Top Losers, or Turnover. You can also use the Sector dropdown to focus specifically on
-                                Banking, IT, Auto, Energy, or Pharma.
-                            </p>
-                        </details>
-
-                        <details className="group rounded-lg border border-line bg-surface-muted p-3 open:bg-surface">
-                            <summary className="flex cursor-pointer items-center justify-between font-semibold text-fg text-xs sm:text-sm">
-                                <span>How often does the heatmap update?</span>
-                                <FiChevronDown className="transition-transform group-open:rotate-180 text-fg-muted" />
-                            </summary>
-                            <p className="mt-2 text-xs text-fg-muted leading-relaxed">
-                                The heatmap updates continuously with real-time ticks from Upstox market data feeds every 10
-                                seconds during market hours (9:15 AM to 3:30 PM IST), or instantly whenever you click the Live refresh button.
-                            </p>
-                        </details>
-                    </div>
-                </div>
-            </div>
-
-            {/* Clicked Stock Telemetry Detail Modal */}
+            {/* Clicked Stock Detail Modal */}
             {modalStock && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-                    <div className="w-full max-w-lg rounded-2xl border border-line bg-surface p-5 shadow-2xl space-y-4">
+                <div
+                    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs"
+                    onClick={() => setModalStock(null)}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="marketmap-modal-title"
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border-t sm:border border-line bg-surface p-5 shadow-2xl space-y-4"
+                    >
                         <div className="flex items-start justify-between border-b border-line pb-3">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <h3 className="text-lg font-bold text-fg">
-                                        {modalStock.symbol}
-                                    </h3>
-                                    <span
-                                        className={`rounded-md px-2 py-0.5 text-micro font-bold uppercase tracking-wider ${
-                                            modalStock.sentiment === "long_buildup"
-                                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                                : modalStock.sentiment === "short_buildup"
-                                                ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
-                                                : modalStock.sentiment === "short_covering"
-                                                ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"
-                                                : modalStock.sentiment === "long_unwinding"
-                                                ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                                                : "bg-surface-raised text-fg-muted"
-                                        }`}
-                                    >
-                                        {modalStock.sentiment?.replace("_", " ")}
-                                    </span>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <SymbolLogo symbol={modalStock.symbol} size="lg" />
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <h3 id="marketmap-modal-title" className="text-lg font-bold text-fg">
+                                            {modalStock.symbol}
+                                        </h3>
+                                        <span className="rounded-md bg-surface-raised px-2 py-0.5 text-micro font-bold uppercase tracking-wider text-fg-muted">
+                                            {modalStock.sentiment?.replace("_", " ")}
+                                        </span>
+                                    </div>
+                                    <p className="text-xs text-fg-muted truncate">
+                                        {modalStock.name} • {modalStock.sector}
+                                    </p>
                                 </div>
-                                <p className="text-xs text-fg-muted">
-                                    {modalStock.name} • {modalStock.industry} ({modalStock.sector})
-                                </p>
                             </div>
                             <button
+                                type="button"
                                 onClick={() => setModalStock(null)}
-                                className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-hover hover:text-fg"
+                                aria-label="Close modal"
+                                className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
                             >
                                 <FiX size={18} />
                             </button>
                         </div>
 
-                        {/* Price & Metrics Grid */}
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        <div className="grid grid-cols-3 gap-2.5">
                             <div className="rounded-xl border border-line bg-surface-muted p-2.5">
-                                <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
-                                    Last Price (LTP)
-                                </span>
+                                <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">LTP</span>
                                 <div className="mt-1 text-sm font-bold text-fg font-mono tabular-nums">
                                     ₹{formatPrice(modalStock.price)}
                                 </div>
-                                <div
-                                    className={`text-micro font-semibold font-mono tabular-nums ${
-                                        modalStock.pChange >= 0 ? "text-up" : "text-down"
-                                    }`}
-                                >
-                                    {modalStock.pChange >= 0 ? "+" : ""}
-                                    {modalStock.pChange.toFixed(2)}% ({modalStock.change >= 0 ? "+" : ""}₹{modalStock.change})
+                                <div className={`text-micro font-semibold font-mono tabular-nums ${modalStock.pChange >= 0 ? "text-up" : "text-down"}`}>
+                                    {modalStock.pChange >= 0 ? "+" : ""}{modalStock.pChange.toFixed(2)}%
                                 </div>
                             </div>
 
                             <div className="rounded-xl border border-line bg-surface-muted p-2.5">
-                                <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
-                                    Open Interest
-                                </span>
+                                <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">OI</span>
                                 <div className="mt-1 text-sm font-bold text-fg font-mono tabular-nums">
-                                    {modalStock.oi ? (modalStock.oi / 100000).toFixed(2) + " L" : "—"}
+                                    {modalStock.oi ? `${(modalStock.oi / 100000).toFixed(1)} L` : "—"}
                                 </div>
-                                <div
-                                    className={`text-micro font-semibold font-mono tabular-nums ${
-                                        modalStock.oiChangePercent >= 0 ? "text-up" : "text-down"
-                                    }`}
-                                >
-                                    {modalStock.oiChangePercent >= 0 ? "+" : ""}
-                                    {modalStock.oiChangePercent?.toFixed(2)}% Chg
+                                <div className={`text-micro font-semibold font-mono tabular-nums ${modalStock.oiChangePercent >= 0 ? "text-up" : "text-down"}`}>
+                                    {modalStock.oiChangePercent >= 0 ? "+" : ""}{(modalStock.oiChangePercent || 0).toFixed(2)}%
                                 </div>
                             </div>
 
                             <div className="rounded-xl border border-line bg-surface-muted p-2.5">
-                                <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
-                                    Turnover
-                                </span>
+                                <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">Turnover</span>
                                 <div className="mt-1 text-sm font-bold text-fg font-mono tabular-nums">
-                                    ₹{modalStock.turnover?.toFixed(2)} Cr
+                                    ₹{(modalStock.turnover || 0).toFixed(1)} Cr
                                 </div>
-                                <div className="text-micro text-fg-muted">
-                                    {modalStock.volume ? (modalStock.volume / 100000).toFixed(2) + " L Vol" : "—"}
+                                <div className="text-micro text-fg-muted font-mono tabular-nums">
+                                    {modalStock.volume ? `${(modalStock.volume / 100000).toFixed(1)} L` : "—"}
                                 </div>
                             </div>
                         </div>
 
-                        {/* Buildup Interpretation Note */}
-                        <div className="rounded-xl border border-line bg-surface-raised p-3 text-xs text-fg-muted">
-                            <span className="font-semibold text-fg">Analysis: </span>
-                            {modalStock.sentiment === "long_buildup" &&
-                                "Strong bullish momentum with active institutional buying and expansion in open interest."}
-                            {modalStock.sentiment === "short_buildup" &&
-                                "Bearish pressure with heavy short accumulation and rising open interest as sellers press down."}
-                            {modalStock.sentiment === "short_covering" &&
-                                "Short squeeze bounce driven by bears covering their liabilities rather than fresh long buyers."}
-                            {modalStock.sentiment === "long_unwinding" &&
-                                "Consolidation or profit taking by previously profitable longs exiting their positions."}
-                            {modalStock.sentiment === "neutral" &&
-                                "Price and derivatives open interest are flat within range-bound consolidation."}
-                        </div>
-
-                        {/* Modal Action Links */}
                         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-line">
-                            <Link
-                                to="/option-chain"
-                                onClick={() => setModalStock(null)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover"
+                            <a
+                                href={`/equity-data/chart/${encodeURIComponent(modalStock.symbol)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
                             >
-                                <FiExternalLink size={13} /> Option Chain
-                            </Link>
+                                <span>AI Chart</span>
+                                <FiExternalLink size={12} />
+                            </a>
                             <Link
-                                to="/equity-data/52-week-high-low"
+                                to="/paper-trade"
                                 onClick={() => setModalStock(null)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition"
                             >
-                                <FiTrendingUp size={13} /> 52W Range
+                                <FiZap size={12} />
+                                <span>Paper Trade</span>
                             </Link>
                             <button
+                                type="button"
                                 onClick={() => setModalStock(null)}
-                                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
                             >
                                 Close
                             </button>

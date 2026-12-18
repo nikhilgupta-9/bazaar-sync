@@ -34,40 +34,67 @@ function getCryptoPair(name) {
 }
 
 const configuration = {
-    supported_resolutions: ["1", "5", "15", "60", "1D", "1W", "1M"],
+    supported_resolutions: [
+        "1", "2", "3", "4", "5", "10", "15", "20", "25", "30", "45",
+        "60", "75", "120", "125", "180", "240",
+        "1D", "1W", "1M", "3M", "6M", "12M",
+    ],
     supports_search: true,
     supports_group_request: false,
     supports_marks: false,
     supports_timescale_marks: false,
     supports_time: true,
     exchanges: [
-        { value: "NSE", name: "NSE", desc: "Bazaar Sync stored data" },
+        { value: "NSE", name: "NSE", desc: "Bazaar Sync Equity & Indices" },
+        { value: "NFO", name: "NFO", desc: "Options & Futures Chain" },
         { value: "CRYPTO", name: "CRYPTO", desc: "Crypto 24/7 Spot Indices" },
     ],
     symbols_types: [
         { name: "All", value: "" },
         { name: "Index", value: "index" },
         { name: "Stock", value: "stock" },
+        { name: "Option", value: "option" },
+        { name: "Future", value: "future" },
         { name: "Crypto", value: "crypto" },
     ],
 };
 
-const cryptoSockets = new Map();
-
-// Option contract tickers (NIFTY_20261019_23150_CE) — see
-// server/routes/tvDatafeed.js. Built from the chain's strike/expiry/right.
+// Option contract tickers (NIFTY_20261019_23150_CE) & Future tickers (NIFTY_20261123_FUT)
+// see server/routes/tvDatafeed.js. Built from the chain's strike/expiry/right.
 export function optionTicker(symbol, expiry, strike, right) {
     const ymd = String(expiry || "").slice(0, 10).replace(/-/g, "");
+    if (right === "FUT" || strike == null) {
+        return `${String(symbol || "").toUpperCase()}_${ymd}_FUT`;
+    }
     return `${String(symbol || "").toUpperCase()}_${ymd}_${Number(strike)}_${right}`;
 }
-const OPTION_TICKER_RE = /^[A-Z0-9&-]+_\d{8}_\d+(\.\d+)?_(CE|PE)$/;
+export function futureTicker(symbol, expiry) {
+    const ymd = String(expiry || "").slice(0, 10).replace(/-/g, "");
+    return `${String(symbol || "").toUpperCase()}_${ymd}_FUT`;
+}
+const OPTION_TICKER_RE = /^[A-Z0-9&-]+_\d{8}(?:_\d+(\.\d+)?)?_(CE|PE|FUT)$/;
 const isOptionTicker = (name) => OPTION_TICKER_RE.test(String(name || "").toUpperCase().replace(/^(NFO|BFO|NSE|BSE):/, ""));
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function formatReadableContract(rawSymbol) {
+    const clean = String(rawSymbol || "").toUpperCase().replace(/^(NFO|BFO|NSE|BSE|CRYPTO):/, "").trim();
+    const m = /^([A-Z0-9&-]+)_(\d{4})(\d{2})(\d{2})(?:_(\d+(?:\.\d+)?))?_(CE|PE|FUT)$/.exec(clean);
+    if (!m) return clean;
+    const [, und, y, mo, d, strike, right] = m;
+    const mon = MONTHS_SHORT[Number(mo) - 1] || mo;
+    return right === "FUT"
+        ? `${und} · ${Number(d)} ${mon} ${y} · FUT`
+        : `${und} · ${Number(d)} ${mon} ${y} · ${strike} ${right}`;
+}
 
 // Option charts poll the stored live ticks for the current bar — the market
 // worker writes them every ~2s, so a 15s poll keeps the last candle moving
 // during market hours without a socket subscription per chart.
 const OPTION_POLL_MS = 15000;
-const RESOLUTION_SECONDS = { 1: 60, 5: 300, 15: 900, 60: 3600 };
+const RESOLUTION_SECONDS = {
+    1: 60, 2: 120, 3: 180, 4: 240, 5: 300, 10: 600, 15: 900, 20: 1200, 25: 1500, 30: 1800, 45: 2700,
+    60: 3600, 75: 4500, 120: 7200, 125: 7500, 180: 10800, 240: 14400,
+};
 const optionPollers = new Map();
 
 // UDF /history → { bars (ms times), noData, nextTime (ms) }.
@@ -157,9 +184,11 @@ async function strategyBars(strat, resolution, from, to) {
     return { bars, noData: bars.length === 0 };
 }
 
-const INTRADAY_POLL_RESOLUTIONS = new Set(["1", "5", "15", "60"]);
+const INTRADAY_POLL_RESOLUTIONS = new Set(Object.keys(RESOLUTION_SECONDS));
 
-export function createBazaarDatafeed() {
+export function createBazaarDatafeed(options = {}) {
+    const getReplayCutoff = typeof options.getReplayCutoff === "function" ? options.getReplayCutoff : null;
+    const notifyBarsLoaded = typeof options.onBarsLoaded === "function" ? options.onBarsLoaded : null;
     return {
         onReady(callback) {
             setTimeout(() => callback(configuration), 0);
@@ -167,16 +196,20 @@ export function createBazaarDatafeed() {
 
         searchSymbols(userInput, exchange, symbolType, onResult) {
             const queryUpper = (userInput || "").toUpperCase();
-            const cryptoMatches = [
-                { symbol: "BTC", full_name: "CRYPTO:BTC", description: "Bitcoin / USD Index", exchange: "CRYPTO", ticker: "BTC", type: "crypto" },
-                { symbol: "ETH", full_name: "CRYPTO:ETH", description: "Ethereum / USD Index", exchange: "CRYPTO", ticker: "ETH", type: "crypto" },
-                { symbol: "SOL", full_name: "CRYPTO:SOL", description: "Solana / USD Index", exchange: "CRYPTO", ticker: "SOL", type: "crypto" },
-            ].filter((c) => !userInput || c.symbol.includes(queryUpper) || c.description.toUpperCase().includes(queryUpper));
+            const cryptoMatches = (!symbolType || symbolType === "crypto")
+                ? [
+                    { symbol: "BTC", full_name: "CRYPTO:BTC", description: "Bitcoin / USD Index", exchange: "CRYPTO", ticker: "BTC", type: "crypto" },
+                    { symbol: "ETH", full_name: "CRYPTO:ETH", description: "Ethereum / USD Index", exchange: "CRYPTO", ticker: "ETH", type: "crypto" },
+                    { symbol: "SOL", full_name: "CRYPTO:SOL", description: "Solana / USD Index", exchange: "CRYPTO", ticker: "SOL", type: "crypto" },
+                ].filter((c) => !userInput || c.symbol.includes(queryUpper) || c.description.toUpperCase().includes(queryUpper))
+                : [];
 
-            const params = new URLSearchParams({ query: userInput || "", type: symbolType || "", limit: "30" });
+            const params = new URLSearchParams({ query: userInput || "", type: symbolType || "", limit: "40" });
             getJson(`/search?${params}`)
                 .then((rows) => {
-                    const combined = [...cryptoMatches, ...(rows || [])];
+                    const list = Array.isArray(rows) ? rows : [];
+                    const hasCryptoInRows = list.some((r) => r.type === "crypto");
+                    const combined = hasCryptoInRows ? list : [...cryptoMatches, ...list];
                     onResult(combined);
                 })
                 .catch(() => onResult(cryptoMatches));
@@ -232,7 +265,7 @@ export function createBazaarDatafeed() {
                     has_intraday: true,
                     has_daily: true,
                     has_weekly_and_monthly: true,
-                    supported_resolutions: ["1", "5", "15", "60", "1D", "1W", "1M"],
+                    supported_resolutions: configuration.supported_resolutions,
                     volume_precision: 2,
                     data_status: "streaming",
                 };
@@ -248,7 +281,7 @@ export function createBazaarDatafeed() {
         },
 
         getBars(symbolInfo, resolution, periodParams, onResult, onError) {
-            const { from, to, firstDataRequest } = periodParams;
+            const { from, to } = periodParams;
             const strat = strategyOf(symbolInfo.ticker || symbolInfo.name);
             if (strat) {
                 strategyBars(strat, resolution, from, to)
@@ -276,7 +309,7 @@ export function createBazaarDatafeed() {
                         onError(data.errmsg || "getBars failed");
                         return;
                     }
-                    const bars = data.t.map((time, i) => ({
+                    const allBars = data.t.map((time, i) => ({
                         time: time * 1000, // library expects ms
                         open: data.o[i],
                         high: data.h[i],
@@ -284,6 +317,15 @@ export function createBazaarDatafeed() {
                         close: data.c[i],
                         volume: data.v ? data.v[i] : undefined,
                     }));
+                    if (notifyBarsLoaded && allBars.length) {
+                        notifyBarsLoaded(allBars);
+                    }
+                    const cutoffSec = getReplayCutoff ? getReplayCutoff() : null;
+                    const bars = cutoffSec != null ? allBars.filter((b) => b.time <= cutoffSec * 1000) : allBars;
+                    if (!bars.length && cutoffSec != null && allBars.length) {
+                        onResult([], { noData: true, nextTime: cutoffSec });
+                        return;
+                    }
                     onResult(bars, { noData: bars.length === 0 });
                 })
                 .catch((err) => {
@@ -304,6 +346,7 @@ export function createBazaarDatafeed() {
                 let lastTime = 0;
                 let reqSeq = 0;
                 const poll = () => {
+                    if (getReplayCutoff && getReplayCutoff() != null) return;
                     const mySeq = ++reqSeq;
                     const now = Math.floor(Date.now() / 1000);
                     const from = now - Math.max(step * 3, isCrypto ? 86400 : 4 * 3600);

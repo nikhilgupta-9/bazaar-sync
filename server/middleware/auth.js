@@ -17,12 +17,20 @@ async function requireAuth(req, res, next) {
         // Single-device session validation
         if (decoded.sid) {
             const [[user]] = await pool.query(
-                "SELECT id, email, tier, role, current_session_id FROM users WHERE id = ?",
+                "SELECT id, email, tier, role, day_trader_access, is_active, current_session_id FROM users WHERE id = ?",
                 [decoded.sub]
             );
 
             if (!user) {
                 return res.status(401).json({ error: "USER_NOT_FOUND", message: "User account not found." });
+            }
+
+            // Re-checked live on every request (not just at login) — same
+            // "don't trust the JWT, re-check the DB" convention requirePro.js
+            // uses for tier, so a disabled account is logged out immediately
+            // rather than waiting for the token to expire (2026-11-10).
+            if (!user.is_active) {
+                return res.status(403).json({ error: "ACCOUNT_DISABLED", message: "This account has been disabled. Contact support if you believe this is a mistake." });
             }
 
             if (user.current_session_id && user.current_session_id !== decoded.sid) {
@@ -36,9 +44,22 @@ async function requireAuth(req, res, next) {
                 ...decoded,
                 tier: user.tier,
                 role: user.role,
+                day_trader_access: !!user.day_trader_access,
             };
         } else {
-            req.user = decoded;
+            const [[user]] = await pool.query(
+                "SELECT id, email, tier, role, day_trader_access, is_active FROM users WHERE id = ?",
+                [decoded.sub]
+            );
+            if (user && !user.is_active) {
+                return res.status(403).json({ error: "ACCOUNT_DISABLED", message: "This account has been disabled. Contact support if you believe this is a mistake." });
+            }
+            req.user = {
+                ...decoded,
+                tier: user?.tier || decoded.tier,
+                role: user?.role || decoded.role,
+                day_trader_access: !!user?.day_trader_access,
+            };
         }
 
         next();

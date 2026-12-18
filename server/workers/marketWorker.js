@@ -37,14 +37,16 @@ const instrumentMaster = require("../services/instrumentMaster");
 const bs = require("../utils/blackScholes");
 const { workerLogger } = require("../config/logger");
 
-const DEFAULT_SYMBOLS = "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY,NIFTYNXT50,SENSEX,BANKEX";
+const DEFAULT_SYMBOLS = "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY,SENSEX,BANKEX";
 const SYMBOLS = (process.env.WORKER_SYMBOLS || DEFAULT_SYMBOLS)
     .split(",")
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
 
-// How many strikes either side of ATM to subscribe per symbol.
-const STRIKES_PER_SIDE = Number(process.env.WORKER_STRIKES_PER_SIDE || 15);
+// How many strikes either side of ATM to subscribe per symbol. Capped to 20
+// strikes per side (±20 ATM window = ~41 strikes = 82 contracts per expiry)
+// to strictly respect Angel One's ~1000-token limit across all active indices.
+const STRIKES_PER_SIDE = Number(process.env.WORKER_STRIKES_PER_SIDE || 20);
 
 const GREEKS_INTERVAL_MS = 5000;
 const MINUTE_INTERVAL_MS = 60000;
@@ -158,10 +160,12 @@ async function subscribeOptionsFor(underlying, spotPrice, specificExpiry = null)
             return;
         }
 
-        // Subscribe requested expiry or the top 3 expiries
+        // Subscribe requested expiry or nearest active expiries (top 2 for NIFTY/BANKNIFTY, top 1 for others)
+        // to stay safely within Angel One's ~1000-token per-connection budget.
+        const defaultCount = (underlying === "NIFTY" || underlying === "BANKNIFTY") ? 2 : 1;
         const targetExpiries = specificExpiry
             ? (expiries.includes(specificExpiry) ? [specificExpiry] : [])
-            : expiries.slice(0, Math.min(3, expiries.length));
+            : expiries.slice(0, Math.min(defaultCount, expiries.length));
 
         for (const exp of targetExpiries) {
             const subKey = `${underlying}:${exp}`;
@@ -281,6 +285,17 @@ ws.on("tick", (tick) => {
         volume: tick.volume ?? (prev ? prev.volume : null),
         oi: tick.oi ?? (prev ? prev.oi : null),
         oiChangePercent: tick.oiChangePercent ?? (prev ? prev.oiChangePercent : null),
+        // Real "number of buyers/sellers" proxy — Angel One's own WS 2.0
+        // QUOTE-mode payload carries total pending buy/sell quantity at the
+        // best bid/ask (parseBinaryTick already decodes these at offsets
+        // 75/83), but they were parsed and immediately discarded here —
+        // never stored on `entry`, never sent over IPC, so the option chain
+        // had no way to show them even though the broker already provides
+        // them. Not a headcount of literal buyers/sellers (brokers don't
+        // expose that), but the standard exchange-level buy-side vs
+        // sell-side quantity figure for this contract.
+        totalBuyQty: tick.totalBuyQty ?? (prev ? prev.totalBuyQty : null),
+        totalSellQty: tick.totalSellQty ?? (prev ? prev.totalSellQty : null),
         open: tick.open ?? (prev ? prev.open : null),
         high: tick.high ?? (prev ? prev.high : null),
         low: tick.low ?? (prev ? prev.low : null),
@@ -307,7 +322,22 @@ ws.on("tick", (tick) => {
         }
         // Spot price triggers/updates option-chain subscription
         subscribeOptionsFor(meta.underlying, tick.ltp);
-    } else if (meta.kind === "vix" || meta.kind === "future") {
+    } else if (meta.kind === "vix") {
+        // Persisted into the same live_index_ticks table (symbol="INDIAVIX")
+        // as indices/stocks — previously cache/IPC-only (see CLAUDE.md
+        // Gotcha #13), which meant optionChainService.getPreviousDayClose
+        // had no real intraday fallback for VIX the way NIFTY/BANKNIFTY do,
+        // and was stuck reading a stale ohlcv_data row (nightly cron gap).
+        // Reusing the existing table/columns, not a new schema tier.
+        if (lastPersistedIndexMinute.get(meta.underlying) !== minuteKey) {
+            lastPersistedIndexMinute.set(meta.underlying, minuteKey);
+            buffer.push(
+                "live_index_ticks",
+                ["symbol", "tick_date", "tick_time", "ltp", "open", "high", "low", "close", "volume", "exchange_ts"],
+                [meta.underlying, date, time, tick.ltp, entry.open, entry.high, entry.low, entry.close, entry.volume, ts]
+            );
+        }
+    } else if (meta.kind === "future") {
         // Cached in `latest` (above) + sent over IPC (sendTickSummary) only
     } else {
         if (entry.lastPersistedMinute !== minuteKey) {
@@ -446,6 +476,15 @@ function sendTickSummary() {
             volume: entry.volume,
             oi: entry.oi,
             oiChangePercent: entry.oiChangePercent,
+            totalBuyQty: entry.totalBuyQty,
+            totalSellQty: entry.totalSellQty,
+            // Broker-reported previous close — only meaningful for
+            // index/stock/vix kinds (optionChainController reads
+            // marketCache.getVix().close for a live-sourced vixPrevClose;
+            // previously this was dropped from the IPC summary entirely, so
+            // that field was always undefined in the Express process even
+            // though the worker itself had it in `entry.close`).
+            close: entry.close,
             timestamp: entry.exchangeTimestamp,
         });
     }

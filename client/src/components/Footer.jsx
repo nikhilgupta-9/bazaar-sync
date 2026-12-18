@@ -28,6 +28,7 @@ const PRODUCTS = [
     { to: "/option-chain", label: "Live Option Chain Matrix", badge: "Realtime" },
     { to: "/paper-trade", label: "Virtual Paper Trading", badge: "₹50k Virtual" },
     { to: "/historical-chart", label: "Historical Contract Charts", badge: "1-Min" },
+    { to: "/expected-move", label: "Expected Premium Move", badge: "IV-Based" },
 ];
 
 const EQUITY_ANALYTICS = [
@@ -37,6 +38,11 @@ const EQUITY_ANALYTICS = [
     { to: "/equity-data/52-week-high-low", label: "52-Week High / Low Breakouts" },
     { to: "/equity-data/industry-momentum", label: "Industry Momentum Stocks" },
     { to: "/equity-data/most-active", label: "High Activity Options" },
+    { to: "/equity-data/candlestick-scanner", label: "Candlestick Scanner" },
+    { to: "/equity-data/prev-day-high", label: "Prev Day High (PDH) Scanner" },
+    { to: "/equity-data/prev-day-low", label: "Prev Day Low (PDL) Scanner" },
+    { to: "/equity-data/profit-hunter", label: "Profit Hunter (Sector)" },
+    { to: "/equity-data/future-heatmap", label: "Futures Heatmap" },
 ];
 
 const COMPANY_LINKS = [

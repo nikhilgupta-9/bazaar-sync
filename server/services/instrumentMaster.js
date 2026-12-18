@@ -43,6 +43,14 @@ const INDEX_TOKENS = {
     NIFTYNXT50: { token: process.env.ANGEL_TOKEN_NIFTYNXT50 || "99926013", exch: "NSE_CM", exchSeg: "NSE" },
     SENSEX: { token: process.env.ANGEL_TOKEN_SENSEX || "99919000", exch: "BSE_CM", exchSeg: "BSE" },
     BANKEX: { token: process.env.ANGEL_TOKEN_BANKEX || "99919012", exch: "BSE_CM", exchSeg: "BSE" },
+    // Added 2026-11-11 — SENSEX50 was already in optionChainService.js's
+    // INDEX_SYMBOLS/indexOrder (it has real OPTIDX contracts in the scrip
+    // master, confirmed via instrumentMaster.hasOptions), but had no spot
+    // token here at all, so it could never go live (marketCache.getSpot
+    // always null -> getLiveOptionChain always null -> silently fell back to
+    // historical/scrip-master-only). Token confirmed against the real scrip
+    // master: symbol "SNSX50", name "S&P BSE SENSEX 50".
+    SENSEX50: { token: process.env.ANGEL_TOKEN_SENSEX50 || "99919082", exch: "BSE_CM", exchSeg: "BSE" },
     INDIAVIX: { token: process.env.ANGEL_TOKEN_INDIAVIX || "99926017", exch: "NSE_CM", exchSeg: "NSE" },
 };
 
@@ -276,6 +284,22 @@ async function getNearestFuture(underlying) {
     return list[0] || null;
 }
 
+/**
+ * Every currently-listed future contract for an underlying (front month,
+ * next month, far month — whatever NSE actually has trading today), sorted
+ * by expiry. This is ground truth from the scrip master, independent of
+ * whether `futures_history` has any price data backfilled for a given
+ * expiry yet — the controller merges this in so the dropdown shows every
+ * REAL contract, not just whichever ones happen to have stored history
+ * (2026-11-09: NIFTY's far month was missing from the dropdown because
+ * `futures_history` only had 2 of the 3 live months backfilled).
+ */
+async function getAllFutures(underlying) {
+    const { futures } = await ensureLoaded();
+    const today = todayIst();
+    return (futures.get((underlying || "").toUpperCase()) || []).filter((f) => f.expiry >= today);
+}
+
 module.exports = {
     ensureLoaded,
     getExpiries,
@@ -286,6 +310,7 @@ module.exports = {
     hasOptions,
     getAllSymbols,
     getNearestFuture,
+    getAllFutures,
     getLotSize,
     expiryToSql,
     todayIst,

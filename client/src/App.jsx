@@ -4,6 +4,8 @@ import TopNav from "./components/TopNav";
 import Footer from "./components/Footer";
 import Home from "./pages/Home";
 import OptionChain from "./pages/OptionChain";
+import BuyersSellers from "./pages/BuyersSellers";
+import ExpectedMove from "./pages/ExpectedMove";
 import StrategyBuilder from "./pages/StrategyBuilder";
 import CryptoStrategyBuilder from "./pages/CryptoStrategyBuilder";
 import Simulator from "./pages/Simulator";
@@ -12,6 +14,7 @@ import HistoricalChart from "./pages/HistoricalChart";
 import EquityData from "./pages/EquityData";
 import SectorRotation from "./pages/SectorRotation";
 import SectorPerformance from "./pages/SectorPerformance";
+import ChartWindow from "./pages/equity/ChartWindow";
 import Pricing from "./pages/Pricing";
 import EventsPage from "./pages/Events";
 import Terms from "./pages/Terms";
@@ -25,14 +28,18 @@ import { usePageSeo } from "./hooks/usePageSeo";
 function App() {
     usePageSeo();
     const location = useLocation();
-    const isChartPage = location.pathname.startsWith("/historical-chart");
+    const isDedicatedChartWindow = location.pathname.startsWith("/equity-data/chart");
+    const isChartPage = location.pathname.startsWith("/historical-chart") || isDedicatedChartWindow;
     const isStrategyBuilderPage = location.pathname.startsWith("/strategy-builder");
-    const isOptionChainPage = location.pathname.startsWith("/option-chain");
-    const hideFooter = isChartPage || isStrategyBuilderPage || isOptionChainPage;
+    // Option Chain now shows the Footer (2026-11-10 request) — it used to be
+    // hidden here along with the other full-height tool pages, but Option
+    // Chain now has real content below the table (OptionChainContent) that a
+    // footer makes sense to close out.
+    const hideFooter = isChartPage || isStrategyBuilderPage;
 
     return (
         <div className="flex min-h-screen flex-col bg-gray-50 text-gray-900 transition-colors dark:bg-[#0b1420] dark:text-gray-100">
-            <TopNav />
+            {!isDedicatedChartWindow && <TopNav />}
             <div className="flex-1 flex flex-col">
                 <Routes>
                     <Route path="/" element={<Home />} />
@@ -40,6 +47,10 @@ function App() {
                     <Route path="/option-chain/:symbol" element={<OptionChain />} />
                     <Route path="/option-chain/crypto" element={<Navigate to="/option-chain/crypto/btc" replace />} />
                     <Route path="/option-chain/crypto/:coin" element={<OptionChain />} />
+                    <Route path="/buyers-sellers" element={<Navigate to="/buyers-sellers/nifty" replace />} />
+                    <Route path="/buyers-sellers/:symbol" element={<BuyersSellers />} />
+                    <Route path="/expected-move/:symbol" element={<ExpectedMove />} />
+                    <Route path="/expected-move" element={<ExpectedMove />} />
                     <Route path="/strategy-builder" element={<StrategyBuilder />} />
                     <Route path="/strategy-builder/crypto" element={<CryptoStrategyBuilder />} />
                     <Route path="/simulator" element={<Simulator />} />
@@ -51,6 +62,8 @@ function App() {
                     <Route path="/equity-data" element={<EquityData />} />
                     <Route path="/equity-data/sector-rotation" element={<SectorRotation />} />
                     <Route path="/equity-data/sector-performance" element={<SectorPerformance />} />
+                    <Route path="/equity-data/chart/:symbol" element={<ChartWindow />} />
+                    <Route path="/equity-data/chart" element={<ChartWindow />} />
                     <Route path="/equity-data/:tool" element={<EquityData />} />
                     <Route path="/pricing" element={<Pricing />} />
                     <Route path="/events" element={<EventsPage />} />

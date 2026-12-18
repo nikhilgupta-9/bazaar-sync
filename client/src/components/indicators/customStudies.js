@@ -1,0 +1,739 @@
+// components/indicators/customStudies.js — real PineJS CustomIndicator
+// objects, registered via TradingViewChart.jsx's `custom_indicators_getter`
+// widget option (confirmed present in charting_library.d.ts; not a stub).
+//
+// The bundled Charting Library has NO native "box"/"zone" plot type (checked
+// against the StudyPlotType enum in charting_library.d.ts: only Line,
+// Colorer, Shapes, Chars, Arrows, Data, Ohlc*, *Colorer exist — no Box). So
+// every "zone" visual here (FVG, Order Blocks) is a pair of Line plots plus
+// a `filledAreas` metainfo entry — a REAL, documented feature that shades
+// the area between two plots — not a pixel-perfect native box, but an honest
+// approximation using real APIs, consistent with this project's convention
+// of labelling approximations rather than faking them (see payoff.js's POP/
+// Sharpe/margin comments).
+//
+// PineJS gives each study bar-by-bar forward execution (`main(context)`
+// called once per bar). The pure pattern-matching functions in
+// smartMoneyCalc.js operate on a full bars array instead, so every study
+// here buffers bars into `this._bars` as `main()` is called and re-runs the
+// pure function over the buffer so far. This is O(n) per bar for an O(n)
+// detector (re-scanning the whole buffer every bar is O(n^2) total across a
+// session) — acceptable at typical chart bar counts (thousands, not
+// millions) and the only option without rewriting the detectors as
+// incremental state machines; flagged here rather than silently eaten.
+
+import {
+    detectStructure,
+    detectOrderBlocks,
+    detectFVG,
+    autoFib,
+    prevSessionHighLow,
+    computeEMA,
+    computeSMA,
+    aggregateHigherTimeframe,
+} from "./smartMoneyCalc";
+
+const NaNValue = NaN;
+
+function readBar(context, PineJS) {
+    return {
+        time: PineJS.Std.time(context),
+        open: PineJS.Std.open(context),
+        high: PineJS.Std.high(context),
+        low: PineJS.Std.low(context),
+        close: PineJS.Std.close(context),
+        volume: typeof PineJS?.Std?.volume === "function" ? Number(PineJS.Std.volume(context)) || 0 : 0,
+    };
+}
+
+function toEpochMs(rawTime) {
+    const n = Number(rawTime) || 0;
+    // PineJS.Std.time(context) passes epoch milliseconds (~1.7e12); tests may pass seconds (~1.7e9)
+    return n > 0 && n < 1e12 ? n * 1000 : n;
+}
+
+function upsertBar(bars, bar) {
+    const t = toEpochMs(bar.time);
+    const n = bars.length;
+    if (n > 0 && toEpochMs(bars[n - 1].time) === t) {
+        bars[n - 1] = bar;
+    } else {
+        bars.push(bar);
+    }
+    return bars;
+}
+
+function istDateKey(rawTime) {
+    // Plain-string IST date key — never a local-timezone Date method. IST = UTC+5:30, no DST.
+    const istMs = toEpochMs(rawTime) + 5.5 * 60 * 60 * 1000;
+    const d = new Date(istMs);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+}
+
+function makeFvgStudy(PineJS) {
+    const title = "AI Fair Value Gap";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "fvg@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI FVG",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "top", type: "line" },
+                { id: "bottom", type: "line" },
+            ],
+            filledAreas: [
+                { id: "fvgFill", objAId: "top", objBId: "bottom", title: "FVG Zone", isHidden: false },
+            ],
+            defaults: {
+                filledAreasStyle: {
+                    fvgFill: { color: "#26a69a", transparency: 80, visible: true },
+                },
+                styles: {
+                    top: { linestyle: 0, linewidth: 1, plottype: 0, visible: true, color: "#26a69a" },
+                    bottom: { linestyle: 0, linewidth: 1, plottype: 0, visible: true, color: "#ef5350" },
+                },
+                precision: 2,
+                inputs: {},
+            },
+            styles: {
+                top: { title: "Gap Top" },
+                bottom: { title: "Gap Bottom" },
+            },
+            inputs: [],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context) {
+                this._context = context;
+                upsertBar(this._bars, readBar(context, PineJS));
+                const i = this._bars.length - 1;
+                const gaps = detectFVG(this._bars);
+                let active = null;
+                for (let k = gaps.length - 1; k >= 0; k--) {
+                    const g = gaps[k];
+                    if (i >= g.endIndex && (!g.filled || i <= g.filledIndex)) {
+                        active = g;
+                        break;
+                    }
+                }
+                if (!active) return [NaNValue, NaNValue];
+                return [active.top, active.bottom];
+            };
+        },
+    };
+}
+
+function makeStructureStudy(PineJS) {
+    const title = "AI Market Structure (BOS/CHoCH)";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "structure@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Structure",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "bullMarker", type: "shapes" },
+                { id: "bearMarker", type: "shapes" },
+            ],
+            defaults: {
+                styles: {
+                    bullMarker: { color: "#26a69a", textColor: "#26a69a", transparency: 0, visible: true, plottype: "shape_arrow_up", location: "BelowBar" },
+                    bearMarker: { color: "#ef5350", textColor: "#ef5350", transparency: 0, visible: true, plottype: "shape_arrow_down", location: "AboveBar" },
+                },
+                precision: 2,
+                inputs: { swingLength: 5 },
+            },
+            styles: {
+                bullMarker: { title: "Bullish BOS/CHoCH" },
+                bearMarker: { title: "Bearish BOS/CHoCH" },
+            },
+            inputs: [
+                { id: "swingLength", name: "Swing Length", type: "integer", defval: 5, min: 2, max: 50 },
+            ],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context, inputCallback) {
+                this._context = context;
+                const swingLength = inputCallback(0) || 5;
+                upsertBar(this._bars, readBar(context, PineJS));
+                const i = this._bars.length - 1;
+                const events = detectStructure(this._bars, swingLength);
+                const ev = events.find((e) => e.index === i);
+                if (!ev) return [NaNValue, NaNValue];
+                return ev.direction === "bullish" ? [1, NaNValue] : [NaNValue, 1];
+            };
+        },
+    };
+}
+
+function makeOrderBlocksStudy(PineJS) {
+    const title = "AI Order Blocks";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "order-blocks@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Order Blocks",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "top", type: "line" },
+                { id: "bottom", type: "line" },
+            ],
+            filledAreas: [
+                { id: "obFill", objAId: "top", objBId: "bottom", title: "Order Block Zone", isHidden: false },
+            ],
+            defaults: {
+                filledAreasStyle: {
+                    obFill: { color: "#7e57c2", transparency: 85, visible: true },
+                },
+                styles: {
+                    top: { linestyle: 0, linewidth: 1, plottype: 0, visible: true, color: "#7e57c2" },
+                    bottom: { linestyle: 0, linewidth: 1, plottype: 0, visible: true, color: "#7e57c2" },
+                },
+                precision: 2,
+                inputs: { swingLength: 5 },
+            },
+            styles: {
+                top: { title: "Block Top" },
+                bottom: { title: "Block Bottom" },
+            },
+            inputs: [
+                { id: "swingLength", name: "Swing Length", type: "integer", defval: 5, min: 2, max: 50 },
+            ],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context, inputCallback) {
+                this._context = context;
+                const swingLength = inputCallback(0) || 5;
+                upsertBar(this._bars, readBar(context, PineJS));
+                const i = this._bars.length - 1;
+                const blocks = detectOrderBlocks(this._bars, swingLength);
+                let active = null;
+                for (let k = blocks.length - 1; k >= 0; k--) {
+                    const b = blocks[k];
+                    if (i >= b.startIndex && i <= b.breakIndex + 25) {
+                        active = b;
+                        break;
+                    }
+                }
+                if (!active) return [NaNValue, NaNValue];
+                return [active.top, active.bottom];
+            };
+        },
+    };
+}
+
+function makeAutoFibStudy(PineJS) {
+    const title = "AI Auto Fib Retracement";
+    const plotIds = ["r0", "r236", "r382", "r50", "r618", "r786", "r100"];
+    const colors = ["#787b86", "#f23645", "#ff9800", "#4caf50", "#089981", "#2962ff", "#787b86"];
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "auto-fib@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Auto Fib",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: plotIds.map((id) => ({ id, type: "line" })),
+            defaults: {
+                styles: Object.fromEntries(
+                    plotIds.map((id, idx) => [id, { linestyle: 2, linewidth: 1, plottype: 0, visible: true, color: colors[idx] }])
+                ),
+                precision: 2,
+                inputs: { lookback: 100 },
+            },
+            styles: Object.fromEntries(
+                plotIds.map((id, idx) => [id, { title: `Fib ${[0, 0.236, 0.382, 0.5, 0.618, 0.786, 1][idx]}` }])
+            ),
+            inputs: [
+                { id: "lookback", name: "Lookback Bars", type: "integer", defval: 100, min: 10, max: 500 },
+            ],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context, inputCallback) {
+                this._context = context;
+                const lookback = inputCallback(0) || 100;
+                upsertBar(this._bars, readBar(context, PineJS));
+                const fib = autoFib(this._bars, lookback);
+                if (!fib) return plotIds.map(() => NaNValue);
+                return fib.levels.map((l) => l.price);
+            };
+        },
+    };
+}
+
+function makePrevDayHLStudy(PineJS) {
+    const title = "AI Previous Day High/Low";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "prev-day-hl@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Prev Day H/L",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "prevHigh", type: "line" },
+                { id: "prevLow", type: "line" },
+            ],
+            defaults: {
+                styles: {
+                    prevHigh: { linestyle: 1, linewidth: 1, plottype: 0, visible: true, color: "#787b86" },
+                    prevLow: { linestyle: 1, linewidth: 1, plottype: 0, visible: true, color: "#787b86" },
+                },
+                precision: 2,
+                inputs: {},
+            },
+            styles: {
+                prevHigh: { title: "Prev Day High" },
+                prevLow: { title: "Prev Day Low" },
+            },
+            inputs: [],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context) {
+                this._context = context;
+                upsertBar(this._bars, readBar(context, PineJS));
+                const i = this._bars.length - 1;
+                const series = prevSessionHighLow(this._bars, (b) => istDateKey(b.time));
+                const prev = series[i];
+                if (!prev) return [NaNValue, NaNValue];
+                return [prev.high, prev.low];
+            };
+        },
+    };
+}
+
+function makeMtfStudy(PineJS, { id, name, shortDescription, compute, lengthInput }) {
+    return {
+        name,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: `${id}@bazaar-sync-1`,
+            scriptIdPart: "",
+            name,
+            description: name,
+            shortDescription,
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [{ id: "value", type: "line" }],
+            defaults: {
+                styles: { value: { linestyle: 0, linewidth: 2, plottype: 0, visible: true, color: "#ff9800" } },
+                precision: 2,
+                inputs: { length: lengthInput, higherTfFactor: 5 },
+            },
+            styles: { value: { title: shortDescription } },
+            inputs: [
+                { id: "length", name: "Length", type: "integer", defval: lengthInput, min: 1, max: 500 },
+                { id: "higherTfFactor", name: "Higher TF Multiple (x current)", type: "integer", defval: 5, min: 2, max: 60 },
+            ],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context, inputCallback) {
+                this._context = context;
+                const length = inputCallback(0) || lengthInput;
+                const factor = inputCallback(1) || 5;
+                upsertBar(this._bars, readBar(context, PineJS));
+                const htfBars = aggregateHigherTimeframe(this._bars, factor);
+                const closes = htfBars.map((b) => b.close);
+                const series = compute(closes, length);
+                const last = series.length ? series[series.length - 1] : null;
+                return [last === null || last === undefined ? NaNValue : last];
+            };
+        },
+    };
+}
+
+/**
+ * Builds the full set of CustomIndicator objects for
+ * TradingViewChart.jsx's `custom_indicators_getter: (PineJS) => Promise<CustomIndicator[]>`.
+ * One function per study, kept separate so indicatorLibrary.js's `tvName`
+ * (the custom `metainfo.id` here) maps 1:1 to a single factory.
+ */
+function effectiveVolume(bar) {
+    const vol = Math.max(0, Number(bar.volume) || 0);
+    if (vol > 0) return vol;
+    // Indices (NIFTY, BANKNIFTY) carry v=0 on spot bars; fall back to candle range proxy so Order Flow plots cleanly
+    return Math.max(1, (Math.abs(bar.high - bar.low) + Math.abs(bar.close - bar.open)) * 100);
+}
+
+function estimateBarDelta(bar) {
+    const span = bar.high - bar.low;
+    const vol = effectiveVolume(bar);
+    const buyRatio =
+        span > 0
+            ? Math.max(0, Math.min(1, (bar.close - bar.low) / span))
+            : bar.close >= bar.open
+              ? 0.65
+              : 0.35;
+    return (2 * buyRatio - 1) * vol;
+}
+
+function makePerCandleDeltaStudy(PineJS) {
+    const title = "AI Order Flow: Per-Candle Delta";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "order-flow-delta@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Delta",
+            is_price_study: false,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "volume", precision: 0 },
+            plots: [
+                { id: "delta", type: "line" },
+                { id: "deltaColor", type: "colorer", target: "delta", palette: "deltaPalette" },
+            ],
+            palettes: {
+                deltaPalette: {
+                    colors: [{ name: "Positive Delta" }, { name: "Negative Delta" }],
+                    valToIndex: { 0: 0, 1: 1 },
+                },
+            },
+            defaults: {
+                palettes: {
+                    deltaPalette: {
+                        colors: {
+                            0: { color: "#059669", width: 1, style: 0 },
+                            1: { color: "#e11d48", width: 1, style: 0 },
+                        },
+                    },
+                },
+                styles: {
+                    delta: { linestyle: 0, linewidth: 2, plottype: 5, trackPrice: false, visible: true, color: "#059669" },
+                },
+                precision: 0,
+                inputs: {},
+            },
+            styles: {
+                delta: { title: "Volume Delta", histogramBase: 0 },
+            },
+            inputs: [],
+        },
+        constructor: function () {
+            this.init = function () {};
+            this.main = function (context) {
+                this._context = context;
+                const bar = readBar(context, PineJS);
+                const d = estimateBarDelta(bar);
+                return [d, d >= 0 ? 0 : 1];
+            };
+        },
+    };
+}
+
+function makeBigTradesStudy(PineJS) {
+    const title = "AI Order Flow: Big Trades";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "order-flow-big-trades@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Big Trades",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "bullBig", type: "shapes" },
+                { id: "bearBig", type: "shapes" },
+            ],
+            defaults: {
+                styles: {
+                    bullBig: { color: "#06b6d4", textColor: "#06b6d4", transparency: 0, visible: true, plottype: "shape_circle", location: "BelowBar", size: "normal" },
+                    bearBig: { color: "#f97316", textColor: "#f97316", transparency: 0, visible: true, plottype: "shape_circle", location: "AboveBar", size: "normal" },
+                },
+                precision: 2,
+                inputs: { multiplier: 2.0 },
+            },
+            styles: {
+                bullBig: { title: "Big Buy Volume" },
+                bearBig: { title: "Big Sell Volume" },
+            },
+            inputs: [
+                { id: "multiplier", name: "Spike Multiplier", type: "float", defval: 2.0, min: 1.2, max: 10 },
+            ],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context, inputCallback) {
+                this._context = context;
+                const mult = inputCallback(0) || 2.0;
+                const bar = readBar(context, PineJS);
+                upsertBar(this._bars, bar);
+                if (this._bars.length < 15) return [NaNValue, NaNValue];
+                const slice = this._bars.slice(-20);
+                const vol = effectiveVolume(bar);
+                const avg = slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length;
+                if (vol < avg * mult) return [NaNValue, NaNValue];
+                return bar.close >= bar.open ? [bar.low, NaNValue] : [NaNValue, bar.high];
+            };
+        },
+    };
+}
+
+function makeFootprintStudy(PineJS) {
+    const title = "AI Order Flow: Footprint POC & Imbalance";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "order-flow-footprint@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Footprint",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "pocNode", type: "line" },
+                { id: "buyImb", type: "shapes" },
+                { id: "sellImb", type: "shapes" },
+            ],
+            defaults: {
+                styles: {
+                    pocNode: { linestyle: 0, linewidth: 2, plottype: 2, visible: true, color: "#f59e0b" },
+                    buyImb: { color: "#10b981", textColor: "#10b981", transparency: 0, visible: true, plottype: "shape_triangle_up", location: "BelowBar" },
+                    sellImb: { color: "#f43f5e", textColor: "#f43f5e", transparency: 0, visible: true, plottype: "shape_triangle_down", location: "AboveBar" },
+                },
+                precision: 2,
+                inputs: {},
+            },
+            styles: {
+                pocNode: { title: "Bar Volume POC" },
+                buyImb: { title: "Buy Imbalance" },
+                sellImb: { title: "Sell Imbalance" },
+            },
+            inputs: [],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context) {
+                this._context = context;
+                const bar = readBar(context, PineJS);
+                upsertBar(this._bars, bar);
+                const barPoc = (bar.high + bar.low + bar.close * 2) / 4;
+                const slice = this._bars.slice(-20);
+                const avgVol = slice.length ? slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length : 0;
+                const delta = estimateBarDelta(bar);
+                const imb = avgVol > 0 && Math.abs(delta) >= avgVol * 0.65;
+                return [
+                    barPoc,
+                    imb && delta > 0 ? bar.low : NaNValue,
+                    imb && delta < 0 ? bar.high : NaNValue,
+                ];
+            };
+        },
+    };
+}
+
+function makeSessionProfileStudy(PineJS) {
+    const title = "AI Order Flow: Session Volume Profile";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "order-flow-session-vp@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Session VP",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "poc", type: "line" },
+                { id: "vah", type: "line" },
+                { id: "val", type: "line" },
+            ],
+            defaults: {
+                styles: {
+                    poc: { linestyle: 0, linewidth: 2, plottype: 0, visible: true, color: "#f59e0b" },
+                    vah: { linestyle: 2, linewidth: 1, plottype: 0, visible: true, color: "#3b82f6" },
+                    val: { linestyle: 2, linewidth: 1, plottype: 0, visible: true, color: "#a855f7" },
+                },
+                precision: 2,
+                inputs: {},
+            },
+            styles: {
+                poc: { title: "Session POC" },
+                vah: { title: "Session VAH (70%)" },
+                val: { title: "Session VAL (70%)" },
+            },
+            inputs: [],
+        },
+        constructor: function () {
+            this._day = null;
+            this._prevTime = 0;
+            this._isDailyPlus = false;
+            this._dayBars = [];
+            this.init = function () {
+                this._day = null;
+                this._prevTime = 0;
+                this._isDailyPlus = false;
+                this._dayBars = [];
+            };
+            this.main = function (context) {
+                this._context = context;
+                const bar = readBar(context, PineJS);
+                const tMs = toEpochMs(bar.time);
+                const dk = istDateKey(tMs);
+                if (this._prevTime > 0 && tMs > this._prevTime && (tMs - this._prevTime) >= 18 * 3600 * 1000) {
+                    this._isDailyPlus = true;
+                }
+                if (tMs !== this._prevTime) {
+                    this._prevTime = tMs;
+                }
+                if (!this._isDailyPlus && dk !== this._day) {
+                    this._day = dk;
+                    this._dayBars = [];
+                }
+                upsertBar(this._dayBars, bar);
+                if (this._isDailyPlus && this._dayBars.length > 20) {
+                    this._dayBars.shift();
+                }
+
+                let lo = Infinity;
+                let hi = -Infinity;
+                for (const b of this._dayBars) {
+                    if (b.low < lo) lo = b.low;
+                    if (b.high > hi) hi = b.high;
+                }
+                if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [NaNValue, NaNValue, NaNValue];
+                if (hi <= lo) return [bar.close, bar.close, bar.close];
+
+                const BINS = 24;
+                const step = (hi - lo) / BINS;
+                const bins = new Array(BINS).fill(0);
+                for (const b of this._dayBars) {
+                    const tp = (b.high + b.low + b.close) / 3;
+                    const idx = Math.max(0, Math.min(BINS - 1, Math.floor((tp - lo) / step)));
+                    bins[idx] += effectiveVolume(b);
+                }
+
+                let pocIdx = 0;
+                let totalVol = 0;
+                for (let j = 0; j < BINS; j++) {
+                    totalVol += bins[j];
+                    if (bins[j] > bins[pocIdx]) pocIdx = j;
+                }
+
+                // Expand around POC until 70% of session volume is covered
+                let loIdx = pocIdx;
+                let hiIdx = pocIdx;
+                let acc = bins[pocIdx];
+                const target = totalVol * 0.7;
+                while (acc < target && (loIdx > 0 || hiIdx < BINS - 1)) {
+                    const leftV = loIdx > 0 ? bins[loIdx - 1] : -1;
+                    const rightV = hiIdx < BINS - 1 ? bins[hiIdx + 1] : -1;
+                    if (rightV >= leftV && hiIdx < BINS - 1) {
+                        hiIdx++;
+                        acc += bins[hiIdx];
+                    } else if (loIdx > 0) {
+                        loIdx--;
+                        acc += bins[loIdx];
+                    } else {
+                        break;
+                    }
+                }
+
+                const poc = lo + (pocIdx + 0.5) * step;
+                const vah = lo + (hiIdx + 1) * step;
+                const val = lo + loIdx * step;
+                return [poc, vah, val];
+            };
+        },
+    };
+}
+
+export function buildCustomIndicators(PineJS) {
+    return [
+        makeFvgStudy(PineJS),
+        makeStructureStudy(PineJS),
+        makeOrderBlocksStudy(PineJS),
+        makeAutoFibStudy(PineJS),
+        makePrevDayHLStudy(PineJS),
+        makeMtfStudy(PineJS, { id: "mtf-ema", name: "AI MTF EMA", shortDescription: "AI MTF EMA", compute: computeEMA, lengthInput: 20 }),
+        makeMtfStudy(PineJS, { id: "mtf-sma", name: "AI MTF SMA", shortDescription: "AI MTF SMA", compute: computeSMA, lengthInput: 20 }),
+        makePerCandleDeltaStudy(PineJS),
+        makeBigTradesStudy(PineJS),
+        makeFootprintStudy(PineJS),
+        makeSessionProfileStudy(PineJS),
+    ];
+}

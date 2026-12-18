@@ -11,8 +11,8 @@ async function requirePaperAccess(req, res, next) {
         const [[user]] = await pool.query("SELECT id, role, tier, pro_expires_at FROM users WHERE id = ?", [req.user.sub]);
         if (!user) return res.status(401).json({ error: "user not found" });
 
-        // Admins, localhost, or institute IPs always have paper trading access
-        if (user.role === "admin" || req.ip === "127.0.0.1" || req.ip === "::1" || req.ip === "::ffff:127.0.0.1") {
+        // Admins always have paper trading access
+        if (user.role === "admin") {
             return next();
         }
 

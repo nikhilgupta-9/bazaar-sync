@@ -246,7 +246,7 @@ export default function PayoffIcon({ shape }) {
     const segments = SHAPES[shape];
     if (!segments) return null;
     return (
-        <svg viewBox="0 0 100 50" className="h-14 w-full overflow-visible" preserveAspectRatio="none">
+        <svg viewBox="0 0 100 50" className="h-16 sm:h-20 w-full overflow-visible" preserveAspectRatio="none">
             <defs>
                 <linearGradient id="profitGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#10b981" stopOpacity="0.25" />

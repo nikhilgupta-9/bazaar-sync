@@ -6,11 +6,11 @@ async function handle(res) {
     return body;
 }
 
-export async function register(name, email, password) {
+export async function register(name, email, password, phone) {
     const res = await fetch(`${API_URL}/api/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name, email, password, phone }),
     });
     return handle(res);
 }

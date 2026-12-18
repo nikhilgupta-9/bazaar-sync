@@ -17,7 +17,7 @@ import { useMemo } from "react";
 import TradingViewChart from "./TradingViewChart";
 import { registerStrategy } from "../lib/tvDatafeed";
 
-export default function StrategyTradingViewChart({ symbol, legs, mode = "strategy", height = 460 }) {
+export default function StrategyTradingViewChart({ symbol, legs, mode = "strategy", height = 460, chartStyle = "1" }) {
     const strategyTicker = useMemo(() => (mode === "nifty" ? null : registerStrategy(symbol, legs)), [symbol, legs, mode]);
 
     if (mode !== "nifty" && !strategyTicker) {
@@ -30,16 +30,24 @@ export default function StrategyTradingViewChart({ symbol, legs, mode = "strateg
     }
 
     return (
-        <div className="w-full overflow-hidden rounded-xl border border-line" style={{ height }}>
+        <div className="w-full overflow-visible" style={{ height }}>
             {mode === "nifty" ? (
-                <TradingViewChart key={`nifty-${symbol}`} symbol={symbol} interval="1" height="100%" />
+                <TradingViewChart key={`nifty-${symbol}`} symbol={symbol} interval="1" chartStyle={chartStyle} height="100%" contextKey="strategy-nifty" />
             ) : (
                 <TradingViewChart
-                    // remount only when switching between plain and combined view; leg edits switch symbol in place
+                    // remount only when switching between plain and combined view; leg edits switch symbol in place —
+                    // chartStyle itself switches live via TradingViewChart's own effect, no remount needed for it
                     key={`strategy-${mode}`}
                     symbol={strategyTicker}
                     interval="1"
-                    chartStyle="2"
+                    // Caller-controlled (2026-11-09: Candle/Line toggle in
+                    // StrategyBuilder.jsx) — defaults to "1" (Candles). Used to be
+                    // hardcoded to "2" (Line) here, which was why the Strategy
+                    // Chart tab never showed candles even though the registered
+                    // strategy ticker's datafeed (registerStrategy in
+                    // lib/tvDatafeed.js) supplies real per-minute OHLC, not just a
+                    // single running value.
+                    chartStyle={chartStyle}
                     compareSymbol={mode === "combined" ? symbol : null}
                     height="100%"
                 />

@@ -11,6 +11,7 @@ const LIVE_LINKS = [
     { to: "/payments", label: "Payments", icon: FiCreditCard },
     { to: "/positions", label: "Paper Trade", icon: FiTrendingUp },
     { to: "/strategies", label: "Strategies", icon: FiFileText },
+    { to: "/day-trader-access", label: "Day Trader Access", icon: FiZap },
 ];
 
 const MANAGEMENT_LINKS = [

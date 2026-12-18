@@ -12,6 +12,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 // - Full Mobile Responsiveness with Tab Switcher
 
 import { Link, useNavigate } from "react-router-dom";
+import ThemeSelect from "../components/ThemeSelect";
 import {
     FiPlay,
     FiPause,
@@ -1087,16 +1088,17 @@ export default function BitcoinSimulator() {
                                 <span>{isPlaying ? "Pause" : "Play"}</span>
                             </button>
 
-                            <select
+                            <ThemeSelect
                                 value={playSpeed}
                                 onChange={(e) => setPlaySpeed(Number(e.target.value))}
-                                className="bg-gray-800 border border-gray-700 rounded text-[11px] font-bold text-gray-200 px-1 py-0.5 outline-none cursor-pointer"
+                                aria-label="Replay speed"
+                                className="bg-surface-raised border border-line rounded text-micro font-bold text-fg px-1.5 py-0.5"
                             >
                                 <option value="1">1x</option>
                                 <option value="2">2x</option>
                                 <option value="5">5x</option>
                                 <option value="10">10x</option>
-                            </select>
+                            </ThemeSelect>
                         </div>
                     </div>
                 </div>
@@ -1348,7 +1350,7 @@ export default function BitcoinSimulator() {
 
                 <div className="text-[11px] text-gray-400 hidden sm:flex items-center gap-2 shrink-0 font-medium">
                     <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span>Real-time Historical Replay Engine (Deribit/Binance)</span>
+                    <span>Real-time Historical Replay Engine</span>
                 </div>
             </div>
 
@@ -2547,23 +2549,24 @@ export default function BitcoinSimulator() {
                                 <label className="block text-gray-400 font-bold mb-1">
                                     Strikes Visible (Above &amp; Below ATM)
                                 </label>
-                                <select
+                                <ThemeSelect
                                     value={strikeRangeCount}
                                     onChange={(e) => setStrikeRangeCount(Number(e.target.value))}
-                                    className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white outline-none"
+                                    aria-label="Strikes visible"
+                                    className="w-full rounded-lg bg-surface-raised border border-line px-3 py-2 text-fg"
                                 >
                                     <option value="8">8 Strikes (Compact)</option>
                                     <option value="14">14 Strikes (Standard)</option>
                                     <option value="20">20 Strikes (Deep OTM)</option>
                                     <option value="30">30 Strikes (Full Spectrum)</option>
-                                </select>
+                                </ThemeSelect>
                             </div>
 
                             <div>
                                 <label className="block text-gray-400 font-bold mb-1">
                                     Primary Crypto Underlying (Strictly 3 Assets)
                                 </label>
-                                <select
+                                <ThemeSelect
                                     value={selectedAsset.symbol}
                                     onChange={(e) => {
                                         const found = CRYPTO_ASSETS.find((a) => a.symbol === e.target.value);
@@ -2572,14 +2575,15 @@ export default function BitcoinSimulator() {
                                             setLegs([]);
                                         }
                                     }}
-                                    className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white outline-none"
+                                    aria-label="Primary crypto asset"
+                                    className="w-full rounded-lg bg-surface-raised border border-line px-3 py-2 text-fg"
                                 >
                                     {CRYPTO_ASSETS.map((a) => (
                                         <option key={a.symbol} value={a.symbol}>
                                             {a.name} ({a.symbol})
                                         </option>
                                     ))}
-                                </select>
+                                </ThemeSelect>
                             </div>
                         </div>
 

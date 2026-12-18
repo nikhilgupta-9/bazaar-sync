@@ -126,6 +126,22 @@ export async function fetchContractHistory(symbol, { strike, expiry, right }) {
     return res.json();
 }
 
+export async function fetchEpmAnalysis(symbol, { expiry, strike, right, horizon = "expiry", calibrated = true } = {}) {
+    const url = new URL(`${API_URL}/api/option-chain/${encodeURIComponent(symbol.toLowerCase())}/epm`);
+    if (expiry) url.searchParams.set("expiry", expiry);
+    if (strike != null) url.searchParams.set("strike", strike);
+    if (right) url.searchParams.set("right", right);
+    if (horizon) url.searchParams.set("horizon", horizon);
+    url.searchParams.set("calibrated", String(Boolean(calibrated)));
+
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `EPM analysis fetch failed (${res.status})`);
+    }
+    return res.json();
+}
+
 /**
  * Fetch stored OHLCV history for the underlying (index/stock), for the
  * Strategy Builder's "Underlying Chart" tab. Reads ohlcv_data only — see

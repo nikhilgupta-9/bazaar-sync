@@ -149,6 +149,8 @@ function getChain(underlying, requestedExpiry = null) {
             volume: e.volume,
             oi: e.oi,
             oiChangePercent: e.oiChangePercent,
+            totalBuyQty: e.totalBuyQty,
+            totalSellQty: e.totalSellQty,
             timestamp: e.timestamp,
         };
         if (e.right === "CE") row.ce = side;
@@ -183,6 +185,8 @@ function getBroadcastPayload(underlying, requestedExpiry = null) {
             ceLtp: r.ce ? r.ce.ltp : null,
             ceOi: r.ce ? r.ce.oi : null,
             ceVolume: r.ce ? r.ce.volume : null,
+            ceBuyQty: r.ce ? r.ce.totalBuyQty : null,
+            ceSellQty: r.ce ? r.ce.totalSellQty : null,
             // Per-contract last-tick time (ms epoch) — the frontend flags a
             // contract as "stale" (amber ⚠, carried-forward value) when its
             // own timestamp falls far behind while the feed is otherwise
@@ -192,6 +196,8 @@ function getBroadcastPayload(underlying, requestedExpiry = null) {
             peLtp: r.pe ? r.pe.ltp : null,
             peOi: r.pe ? r.pe.oi : null,
             peVolume: r.pe ? r.pe.volume : null,
+            peBuyQty: r.pe ? r.pe.totalBuyQty : null,
+            peSellQty: r.pe ? r.pe.totalSellQty : null,
             peTs: r.pe ? r.pe.timestamp ?? null : null,
         })),
         timestamp: lastUpdateAt,
@@ -213,4 +219,5 @@ module.exports = {
     getChain,
     getBroadcastPayload,
     addTickListener,
+    _getRawCacheForDebug: () => cache,
 };

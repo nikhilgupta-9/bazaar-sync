@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 // Real-time Payoff Chart with Spot Line, Target Date MTM Curve, Slider, Greeks, and Delta Cyber Theme.
 
 import { Link, useNavigate } from "react-router-dom";
+import ThemeSelect from "../components/ThemeSelect";
 import {
     FiTrendingUp,
     FiTrendingDown,
@@ -21,6 +22,7 @@ import {
     FiChevronRight,
     FiChevronLeft,
     FiChevronDown,
+    FiChevronUp,
     FiShield,
     FiZap,
     FiPlus,
@@ -53,6 +55,7 @@ import {
     Area,
     LineChart,
     Line,
+    Bar,
     XAxis,
     YAxis,
     Tooltip,
@@ -60,12 +63,33 @@ import {
     ReferenceLine,
     ComposedChart,
 } from "recharts";
-import { bsPrice, calculateGreeks, normCdf, calculatePOP } from "../utils/blackScholes";
-import { computeMarginDetails } from "../utils/payoff";
+import {
+    getDeltaExpiryCode,
+    computeLegCoinVolume,
+    computeFuturesLegPnl,
+    computeOptionIntrinsicPnl,
+    buildFutureLeg,
+    addOrMergeOptionLeg,
+    updateLegActionInList,
+    updateLegPriceSourceInList,
+    updateLegLotsInList,
+    setLegCoinQtyInList,
+    detectCryptoStrategyName,
+    computeCryptoPortfolioGreeks,
+    computeCryptoStrategyPayoff,
+} from "../utils/cryptoLegMath";
+import {
+    executeCryptoOrder,
+    repriceCryptoPositions,
+    closeCryptoPosition,
+    closeAllCryptoPositions,
+} from "../utils/cryptoOrderEngine";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { saveStrategy } from "../services/strategiesApi";
 import TradingViewChart from "../components/TradingViewChart";
+import CryptoPresetStrategies from "../components/CryptoPresetStrategies";
+import PayoffIcon from "../components/PayoffIcon";
 
 const BACKEND_BASE = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
@@ -281,6 +305,26 @@ export default function CryptoStrategyBuilder({ historical = false }) {
     const [viewMode, setViewMode] = useState("option_chain"); // "option_chain" | "chart"
     const [isStrategyBuilderOpen, setIsStrategyBuilderOpen] = useState(true);
 
+    // Coin, Expiry & Future dropdowns + Ready-Made Strategy Modal
+    const [coinDropdownOpen, setCoinDropdownOpen] = useState(false);
+    const [expiryDropdownOpen, setExpiryDropdownOpen] = useState(false);
+    const [futureDropdownOpen, setFutureDropdownOpen] = useState(false);
+    const [readyMadeModalOpen, setReadyMadeModalOpen] = useState(false);
+    const [isContractsCollapsed, setIsContractsCollapsed] = useState(false);
+    const [isPayoffCollapsed, setIsPayoffCollapsed] = useState(false);
+    const coinDropdownRef = useRef(null);
+    const expiryDropdownRef = useRef(null);
+    const futureDropdownRef = useRef(null);
+    useEffect(() => {
+        function onClickOutside(e) {
+            if (coinDropdownRef.current && !coinDropdownRef.current.contains(e.target)) setCoinDropdownOpen(false);
+            if (expiryDropdownRef.current && !expiryDropdownRef.current.contains(e.target)) setExpiryDropdownOpen(false);
+            if (futureDropdownRef.current && !futureDropdownRef.current.contains(e.target)) setFutureDropdownOpen(false);
+        }
+        document.addEventListener("mousedown", onClickOutside);
+        return () => document.removeEventListener("mousedown", onClickOutside);
+    }, []);
+
     // Chart Specific Controls
     const [chartInterval, setChartInterval] = useState("15");
     const [chartStyle, setChartStyle] = useState("1"); // "1" = Candles, "8" = Heikin Ashi, "2" = Line
@@ -328,8 +372,51 @@ export default function CryptoStrategyBuilder({ historical = false }) {
         return CRYPTO_COINS.find((c) => c.symbol === selectedCoin) || CRYPTO_COINS[0];
     }, [selectedCoin]);
 
+    // Active expiry object from Delta Exchange
+    const currentExpiryObj = useMemo(() => {
+        return (
+            (chainData?.expiries || []).find((e) => e.raw === selectedExpiry) ||
+            chainData?.activeExpiry ||
+            chainData?.expiries?.[0] ||
+            null
+        );
+    }, [chainData?.expiries, chainData?.activeExpiry, selectedExpiry]);
+
+    const currentExpiryIndex = useMemo(() => {
+        if (!chainData?.expiries?.length) return -1;
+        return chainData.expiries.findIndex((e) => e.raw === (selectedExpiry || chainData?.activeExpiry?.raw));
+    }, [chainData?.expiries, chainData?.activeExpiry, selectedExpiry]);
+
+    const hasPrevExpiry = currentExpiryIndex > 0;
+    const hasNextExpiry = currentExpiryIndex >= 0 && currentExpiryIndex < (chainData?.expiries?.length || 0) - 1;
+
+    const handlePrevExpiry = () => {
+        if (hasPrevExpiry) {
+            setSelectedExpiry(chainData.expiries[currentExpiryIndex - 1].raw);
+            setLoading(true);
+        }
+    };
+
+    const handleNextExpiry = () => {
+        if (hasNextExpiry) {
+            setSelectedExpiry(chainData.expiries[currentExpiryIndex + 1].raw);
+            setLoading(true);
+        }
+    };
+
+    const getMaturityBadge = (index, exp) => {
+        if (index === 0) return { tag: "Today", color: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" };
+        if (index === 1) return { tag: "Tomorrow", color: "bg-blue-500/20 text-blue-300 border-blue-500/40" };
+        if (index === 2) return { tag: "This Week", color: "bg-cyan-500/20 text-cyan-300 border-cyan-500/40" };
+        if (index === 3) return { tag: "Next Week", color: "bg-purple-500/20 text-purple-300 border-purple-500/40" };
+        if (index === 4) return { tag: "2 Weeks", color: "bg-indigo-500/20 text-indigo-300 border-indigo-500/40" };
+        if (index === 5) return { tag: "Monthly", color: "bg-amber-500/20 text-amber-300 border-amber-500/40" };
+        if (index === 6) return { tag: "Quarterly", color: "bg-rose-500/20 text-rose-300 border-rose-500/40" };
+        return { tag: `${exp?.dte || 0}d`, color: "bg-gray-500/20 text-gray-300 border-gray-500/40" };
+    };
+
     const [globalMultiplier, setGlobalMultiplier] = useState(1);
-    const [payoffTab, setPayoffTab] = useState("chart"); // "chart" | "pnl_table" | "greeks"
+    const [payoffTab, setPayoffTab] = useState("chart"); // "chart" | "pnl_table" | "greeks" | "ready_made"
     const [bottomTab, setBottomTab] = useState("positions"); // "positions" | "open_orders" | "stop_orders" | "fills" | "order_history"
     const [mobileTab, setMobileTab] = useState("chain"); // "chain" | "builder" | "positions"
 
@@ -341,35 +428,21 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
     // Fetch Real-time USD/USDT to INR Rate
     const fetchInrRate = useCallback(async () => {
+        // CoinGecko's public endpoint has no CORS header for browser calls and
+        // rate-limits (429) aggressively — it was failing on every poll.
+        // open.er-api.com is free, keyless, and sends Access-Control-Allow-Origin: *.
         try {
             setFxLoading(true);
-            // 1. Try CoinGecko USDT INR
-            const res = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=inr");
+            const res = await fetch("https://open.er-api.com/v6/latest/USD");
             if (res.ok) {
                 const data = await res.json();
-                if (data?.tether?.inr && data.tether.inr > 50) {
-                    setUsdtInrRate(data.tether.inr);
+                if (data?.rates?.INR && data.rates.INR > 50) {
+                    setUsdtInrRate(data.rates.INR);
                     setFxLastUpdated(new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
-                    return;
                 }
             }
         } catch (e) {
-            console.warn("CoinGecko USDT/INR fetch error:", e.message);
-        }
-
-        try {
-            // 2. Fallback to open exchange rate API
-            const res2 = await fetch("https://open.er-api.com/v6/latest/USD");
-            if (res2.ok) {
-                const data2 = await res2.json();
-                if (data2?.rates?.INR && data2.rates.INR > 50) {
-                    setUsdtInrRate(data2.rates.INR);
-                    setFxLastUpdated(new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
-                    return;
-                }
-            }
-        } catch (e2) {
-            console.warn("Open ER API USD/INR error:", e2.message);
+            console.warn("Open ER API USD/INR error:", e.message);
         } finally {
             setFxLoading(false);
         }
@@ -377,7 +450,9 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
     useEffect(() => {
         fetchInrRate();
-        const fxTimer = setInterval(fetchInrRate, 60000); // refresh FX rate every 1 min
+        // open.er-api.com's rates update roughly every few hours — polling every
+        // 5 min is plenty and avoids hammering the free endpoint.
+        const fxTimer = setInterval(fetchInrRate, 5 * 60 * 1000);
         return () => clearInterval(fxTimer);
     }, [fetchInrRate]);
 
@@ -685,78 +760,15 @@ export default function CryptoStrategyBuilder({ historical = false }) {
     // -------------------------------------------------------------
     const handleAddLeg = (option, action = "BUY", priceSource = "MARK") => {
         if (!option) return;
-        const act = action.toUpperCase();
-        const contractVal = option.contractValue || currentCoinConfig.defaultLot || 0.001;
-
-        // Select price based on source (Ask for buy, Bid for sell, or Mark)
-        let legPrice = option.markPrice && option.markPrice > 0 ? option.markPrice : (option.bidPrice || option.askPrice || 100);
-        if (priceSource === "BID" && option.bidPrice > 0) legPrice = option.bidPrice;
-        else if (priceSource === "ASK" && option.askPrice > 0) legPrice = option.askPrice;
-
-        // Check if this strike & type already exists in legs
-        const existingIdx = strategyLegs.findIndex(
-            (l) => l.strike === option.strike && l.type?.toLowerCase() === (option.contractType || "").toLowerCase()
+        const expLabel = chainData.activeExpiry?.label || "11 Oct 26";
+        setStrategyLegs((prev) =>
+            addOrMergeOptionLeg(prev, option, action, priceSource, currentCoinConfig, selectedCoin, expLabel)
         );
-
-        if (existingIdx !== -1) {
-            setStrategyLegs((prev) =>
-                prev.map((l, i) => {
-                    if (i === existingIdx) {
-                        if (l.action === act) {
-                            return { ...l, lots: (l.lots || 1) + 1, selected: true };
-                        } else {
-                            return { ...l, action: act, selected: true };
-                        }
-                    }
-                    return l;
-                })
-            );
-            if (!isStrategyBuilderOpen) setIsStrategyBuilderOpen(true);
-            return;
-        }
-
-        const newLeg = {
-            id: `leg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            symbol: option.symbol || `${option.contractType === "call" ? "C" : "P"}-${selectedCoin}-${option.strike}`,
-            action: act,
-            type: option.contractType?.toUpperCase() || (option.symbol?.startsWith("C") ? "CALL" : "PUT"),
-            strike: option.strike,
-            expiry: chainData.activeExpiry?.label || "11 Oct 26",
-            lots: 1, // Number of contracts
-            contractValue: contractVal, // e.g. 0.001 for BTC
-            price: legPrice, // Entry Price
-            markPrice: option.markPrice || legPrice,
-            bidPrice: option.bidPrice || 0,
-            askPrice: option.askPrice || 0,
-            priceSource: priceSource.toUpperCase(),
-            iv: option.markIv || 22.0,
-            delta: option.delta != null ? Number(option.delta) : (option.contractType === "call" ? 0.5 : -0.5),
-            gamma: option.gamma != null ? Number(option.gamma) : 0.0002,
-            theta: option.theta != null ? Number(option.theta) : -1.5,
-            vega: option.vega != null ? Number(option.vega) : 3.0,
-            leverage: currentCoinConfig.leverage || "100x",
-            selected: true,
-            // Percentage SL only applies to BUY legs, never to SELL legs
-            slPct: act === "BUY" ? 25 : null,
-            tpPct: act === "BUY" ? 50 : null,
-        };
-        setStrategyLegs((prev) => [...prev, newLeg]);
         if (!isStrategyBuilderOpen) setIsStrategyBuilderOpen(true);
     };
 
     const handleSetLegPriceSource = (id, source) => {
-        setStrategyLegs((prev) =>
-            prev.map((l) => {
-                if (l.id === id) {
-                    const s = source.toUpperCase();
-                    let p = l.markPrice;
-                    if (s === "BID" && l.bidPrice > 0) p = l.bidPrice;
-                    else if (s === "ASK" && l.askPrice > 0) p = l.askPrice;
-                    return { ...l, priceSource: s, price: p };
-                }
-                return l;
-            })
-        );
+        setStrategyLegs((prev) => updateLegPriceSourceInList(prev, id, source));
     };
 
     const handleRemoveLeg = (id) => {
@@ -773,6 +785,93 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
     const handleClearAllLegs = () => {
         setStrategyLegs([]);
+    };
+
+    // Auto-detect strategy name (e.g. Short Straddle, Bull Call Spread, Iron Condor, Covered Call)
+    const detectedStrategyName = useMemo(() => detectCryptoStrategyName(strategyLegs), [strategyLegs]);
+
+    const handleUpdateLegType = (id, newType) => {
+        setStrategyLegs((prev) =>
+            prev.map((l) => {
+                if (l.id !== id) return l;
+                if (newType === "FUT") {
+                    const futPrice = Number(chainData.futurePrice || chainData.spotPrice || 85000);
+                    return {
+                        ...l,
+                        type: "FUT",
+                        strike: futPrice,
+                        price: futPrice,
+                        markPrice: futPrice,
+                        delta: l.action === "BUY" ? 1.0 : -1.0,
+                        gamma: 0,
+                        theta: 0,
+                        vega: 0,
+                    };
+                }
+                const row = (chainData?.chain || []).find((r) => r.strike === l.strike);
+                const opt = newType === "CALL" ? row?.call : row?.put;
+                const p = opt?.markPrice || l.price;
+                return {
+                    ...l,
+                    type: newType,
+                    price: p,
+                    markPrice: p,
+                    delta: opt?.delta != null ? Number(opt.delta) : (newType === "CALL" ? 0.5 : -0.5),
+                    gamma: opt?.gamma != null ? Number(opt.gamma) : l.gamma,
+                    theta: opt?.theta != null ? Number(opt.theta) : l.theta,
+                    vega: opt?.vega != null ? Number(opt.vega) : l.vega,
+                };
+            })
+        );
+    };
+
+    const handleUpdateLegStrike = (id, newStrike) => {
+        setStrategyLegs((prev) =>
+            prev.map((l) => {
+                if (l.id !== id) return l;
+                const row = (chainData?.chain || []).find((r) => r.strike === newStrike);
+                const opt = l.type === "CALL" ? row?.call : row?.put;
+                const p = opt?.markPrice || l.price;
+                return {
+                    ...l,
+                    strike: newStrike,
+                    price: p,
+                    markPrice: p,
+                    delta: opt?.delta != null ? Number(opt.delta) : l.delta,
+                    gamma: opt?.gamma != null ? Number(opt.gamma) : l.gamma,
+                    theta: opt?.theta != null ? Number(opt.theta) : l.theta,
+                    vega: opt?.vega != null ? Number(opt.vega) : l.vega,
+                };
+            })
+        );
+    };
+
+    const handleUpdateLegExpiry = (id, newExpiry) => {
+        setStrategyLegs((prev) =>
+            prev.map((l) => (l.id === id ? { ...l, expiry: newExpiry } : l))
+        );
+    };
+
+    // Add Future Leg (Delta Exchange Perpetual Future)
+    const handleAddFutureLeg = (act = "BUY", customPrice = null) => {
+        const futPrice = customPrice != null ? Number(customPrice) : Number(chainData.futurePrice || chainData.spotPrice || 85000);
+        const newLeg = buildFutureLeg({
+            action: act,
+            price: futPrice,
+            symbol: chainData.futureSymbol || `${selectedCoin}-PERPETUAL`,
+            selectedCoin,
+            currentCoinConfig,
+        });
+        setStrategyLegs((prev) => [...prev, newLeg]);
+        if (!isStrategyBuilderOpen) setIsStrategyBuilderOpen(true);
+    };
+
+    // Apply full Ready-Made Strategy legs
+    const handleApplyReadyMadeLegs = (legs) => {
+        if (!legs || legs.length === 0) return;
+        setStrategyLegs(legs);
+        setPayoffTab("chart");
+        if (!isStrategyBuilderOpen) setIsStrategyBuilderOpen(true);
     };
 
     // 1-Click Delta Exchange Pre-Built Strategy Mapper
@@ -874,19 +973,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
     };
 
     const handleUpdateLegAction = (id, newAction) => {
-        setStrategyLegs((prev) =>
-            prev.map((l) =>
-                l.id === id
-                    ? {
-                          ...l,
-                          action: newAction,
-                          // Percentage SL only applies to BUY legs, never to SELL legs
-                          slPct: newAction === "BUY" ? (l.slPct ?? 25) : null,
-                          tpPct: newAction === "BUY" ? (l.tpPct ?? 50) : null,
-                      }
-                    : l
-            )
-        );
+        setStrategyLegs((prev) => updateLegActionInList(prev, id, newAction));
     };
 
     // Open dedicated % SL/TP modal for a specific BUY leg
@@ -921,34 +1008,15 @@ export default function CryptoStrategyBuilder({ historical = false }) {
     };
 
     const handleUpdateLegLots = (id, delta) => {
-        setStrategyLegs((prev) => prev.map((l) => {
-            if (l.id === id) {
-                const updated = Math.max(1, (l.lots || 1) + delta);
-                return { ...l, lots: updated };
-            }
-            return l;
-        }));
+        setStrategyLegs((prev) => updateLegLotsInList(prev, id, delta, false));
     };
 
     const handleSetLegLots = (id, exactLots) => {
-        setStrategyLegs((prev) => prev.map((l) => {
-            if (l.id === id) {
-                const updated = Math.max(1, Math.round(Number(exactLots)) || 1);
-                return { ...l, lots: updated };
-            }
-            return l;
-        }));
+        setStrategyLegs((prev) => updateLegLotsInList(prev, id, exactLots, true));
     };
 
     const handleSetLegCoinQty = (id, coinQty) => {
-        setStrategyLegs((prev) => prev.map((l) => {
-            if (l.id === id) {
-                const cVal = l.contractValue || currentCoinConfig.defaultLot || 0.001;
-                const computedLots = Math.max(1, Math.round(Number(coinQty) / cVal));
-                return { ...l, lots: computedLots };
-            }
-            return l;
-        }));
+        setStrategyLegs((prev) => setLegCoinQtyInList(prev, id, coinQty, currentCoinConfig.defaultLot));
     };
 
     const handleUpdateLegPrice = (id, newPrice) => {
@@ -974,248 +1042,36 @@ export default function CryptoStrategyBuilder({ historical = false }) {
         return strategyLegs.filter((l) => l.selected);
     }, [strategyLegs]);
 
-    const payoffMetrics = useMemo(() => {
-        if (activeSelectedLegs.length === 0) {
-            return {
-                maxProfit: 0,
-                maxLoss: 0,
-                rewardRisk: 0,
-                breakevens: [],
-                pop: null,
-                isMaxProfitUnlimited: false,
-                isMaxLossUnlimited: false,
-                orderMargin: 0,
-                fundsRequired: 0,
-                marginBenefit: 0,
-                nakedMargin: 0,
-                totalNetPremium: 0,
-                isHedged: false,
-                spotExpiryPnl: 0,
-                spotTargetPnl: 0,
-                totalNotionalUsd: 0,
-                totalCoins: 0,
-                chartData: [],
-            };
-        }
-
-        const spot = chainData.spotPrice || 83025.0;
-        const minPrice = spot * 0.75;
-        const maxPrice = spot * 1.25;
-        const steps = 100;
-        const priceStep = (maxPrice - minPrice) / steps;
-
-        const chartData = [];
-        let maxP = -Infinity;
-        let minP = Infinity;
-        let breakevens = [];
-        let prevPnl = null;
-        let netCallVol = 0;
-        let netPutVol = 0;
-        let totalIvSum = 0;
-
-        activeSelectedLegs.forEach((leg) => {
-            const cVal = leg.contractValue || currentCoinConfig.defaultLot || 0.001;
-            const vol = (leg.lots || 1) * cVal * globalMultiplier;
-            const dir = leg.action === "BUY" ? 1 : -1;
-            if (leg.type === "CALL") netCallVol += dir * vol;
-            else netPutVol += dir * vol;
-            totalIvSum += (leg.iv || 22);
-        });
-
-        // Detect unlimited profit / loss on wings
-        const isMaxProfitUnlimited = netCallVol > 0.0001 || netPutVol > 0.0001;
-        const isMaxLossUnlimited = netCallVol < -0.0001 || netPutVol < -0.0001;
-
-        for (let p = minPrice; p <= maxPrice; p += priceStep) {
-            let expiryPnl = 0;
-            let targetPnl = 0;
-
-            activeSelectedLegs.forEach((leg) => {
-                const cVal = leg.contractValue || currentCoinConfig.defaultLot || 0.001;
-                // Coin volume = lots * contractValue * globalMultiplier (Delta Exchange coin sizing)
-                const coinVolume = (leg.lots || 1) * cVal * globalMultiplier;
-                const isBuy = leg.action === "BUY";
-                const isCall = leg.type === "CALL";
-                const k = leg.strike;
-                const premium = leg.price || leg.markPrice || 100;
-
-                // Expiry Payoff per full coin
-                let intrinsic = 0;
-                if (isCall) intrinsic = Math.max(0, p - k);
-                else intrinsic = Math.max(0, k - p);
-
-                const legExpiryPnl = isBuy ? (intrinsic - premium) * coinVolume : (premium - intrinsic) * coinVolume;
-                expiryPnl += legExpiryPnl;
-
-                // Target Date Projected Payoff (Black-Scholes dynamic MTM curve with IV Shift)
-                const tYears = Math.max(0.002, (1 - targetDaysAhead / 30) * (3 / 365));
-                const effectiveVol = Math.max(0.05, ((leg.iv || 22) + targetIvShift) / 100);
-                const bsTheoretical = bsPrice({
-                    spot: p,
-                    strike: k,
-                    t: tYears,
-                    vol: effectiveVol,
-                    right: isCall ? "CE" : "PE",
-                });
-                const legTargetPnl = isBuy ? (bsTheoretical - premium) * coinVolume : (premium - bsTheoretical) * coinVolume;
-                targetPnl += legTargetPnl;
-            });
-
-            if (expiryPnl > maxP) maxP = expiryPnl;
-            if (expiryPnl < minP) minP = expiryPnl;
-
-            // Linear interpolation on zero crossings for exact breakevens
-            if (prevPnl !== null && ((prevPnl < 0 && expiryPnl >= 0) || (prevPnl > 0 && expiryPnl <= 0))) {
-                const zeroP = (p - priceStep) + (-prevPnl / (expiryPnl - prevPnl)) * priceStep;
-                breakevens.push(Math.round(zeroP));
-            }
-            prevPnl = expiryPnl;
-
-            chartData.push({
-                price: Math.round(p),
-                expiryPnl: parseFloat(expiryPnl.toFixed(2)),
-                targetPnl: parseFloat(targetPnl.toFixed(2)),
-                profitArea: expiryPnl >= 0 ? parseFloat(expiryPnl.toFixed(2)) : 0,
-                lossArea: expiryPnl < 0 ? parseFloat(expiryPnl.toFixed(2)) : 0,
-            });
-        }
-
-        const maxLoss = minP < 0 ? Math.abs(minP) : 0;
-        const rewardRisk = isMaxProfitUnlimited
-            ? "Unlimited"
-            : isMaxLossUnlimited
-            ? "N/A"
-            : maxLoss > 0
-            ? (maxP / maxLoss).toFixed(2)
-            : "Unlimited";
-
-        // Calculate Probability of Profit (POP)
-        const avgIv = (totalIvSum / Math.max(1, activeSelectedLegs.length)) / 100;
-        const pop = calculatePOP({
-            chartData,
-            spot,
-            tYears: Math.max(1 / 365, 3 / 365),
-            avgIv,
-        });
-
-        // Delta Exchange Initial Margin & Capital Requirements
-        const mappedLegs = activeSelectedLegs.map((leg) => {
-            const cVal = leg.contractValue || currentCoinConfig.defaultLot || (selectedCoin === "BTC" ? 0.001 : selectedCoin === "ETH" ? 0.01 : 0.1);
-            return {
-                type: leg.type === "CALL" ? "CE" : "PE",
-                action: leg.action?.toLowerCase() === "buy" ? "buy" : "sell",
-                strike: Number(leg.strike),
-                lotSize: cVal,
-                qty: (leg.lots || 1) * globalMultiplier,
-                premium: Number(leg.price || leg.markPrice || 0),
-                expiry: leg.expiry,
-            };
-        });
-
-        const leverageVal = currentCoinConfig.leverage ? parseInt(currentCoinConfig.leverage, 10) : 20;
-        const marginInfo = computeMarginDetails(mappedLegs, spot, selectedCoin, {
-            isCrypto: true,
-            leverage: leverageVal,
-        });
-
-        let totalNotionalUsd = 0;
-        let totalCoins = 0;
-        let spotExpiryPnl = 0;
-        let spotTargetPnl = 0;
-
-        activeSelectedLegs.forEach((leg) => {
-            const cVal = leg.contractValue || currentCoinConfig.defaultLot || 0.001;
-            const coinVolume = (leg.lots || 1) * cVal * globalMultiplier;
-            const isBuy = leg.action === "BUY";
-            const isCall = leg.type === "CALL";
-            const k = leg.strike;
-            const premium = leg.price || leg.markPrice || 100;
-            const notional = spot * coinVolume;
-
-            totalCoins += coinVolume;
-            totalNotionalUsd += notional;
-
-            const intrinsic = isCall ? Math.max(0, spot - k) : Math.max(0, k - spot);
-            spotExpiryPnl += isBuy ? (intrinsic - premium) * coinVolume : (premium - intrinsic) * coinVolume;
-
-            const tYears = Math.max(0.002, (1 - targetDaysAhead / 30) * (3 / 365));
-            const effectiveVol = Math.max(0.05, ((leg.iv || 22) + targetIvShift) / 100);
-            const bsTheoretical = bsPrice({
-                spot,
-                strike: k,
-                t: tYears,
-                vol: effectiveVol,
-                right: isCall ? "CE" : "PE",
-            });
-            spotTargetPnl += isBuy ? (bsTheoretical - premium) * coinVolume : (premium - bsTheoretical) * coinVolume;
-        });
-
-        return {
-            maxProfit: maxP > 0 ? maxP : 0,
-            maxLoss: minP < 0 ? minP : 0,
-            rewardRisk,
-            breakevens,
-            pop,
-            isMaxProfitUnlimited,
-            isMaxLossUnlimited,
-            orderMargin: marginInfo.estMargin,
-            fundsRequired: marginInfo.fundsRequired,
-            marginBenefit: marginInfo.marginBenefit,
-            nakedMargin: marginInfo.nakedMargin,
-            totalNetPremium: marginInfo.netPremium,
-            isHedged: marginInfo.isHedged,
-            spotExpiryPnl: parseFloat(spotExpiryPnl.toFixed(2)),
-            spotTargetPnl: parseFloat(spotTargetPnl.toFixed(2)),
-            totalNotionalUsd,
-            totalCoins,
-            chartData,
-        };
-    }, [activeSelectedLegs, globalMultiplier, chainData.spotPrice, targetDaysAhead, targetIvShift, currentCoinConfig]);
+    const payoffMetrics = useMemo(
+        () =>
+            computeCryptoStrategyPayoff({
+                activeLegs: activeSelectedLegs,
+                spot: chainData.spotPrice || 83025.0,
+                globalMultiplier,
+                targetDaysAhead,
+                targetIvShift,
+                currentCoinConfig,
+                selectedCoin,
+                chainRows: chainData?.chain || [],
+            }),
+        [activeSelectedLegs, globalMultiplier, chainData.spotPrice, chainData?.chain, targetDaysAhead, targetIvShift, currentCoinConfig, selectedCoin]
+    );
 
     // Strategy Portfolio Greeks calculation (Delta, Gamma, Theta, Vega)
-    const strategyGreeks = useMemo(() => {
-        let netDelta = 0;
-        let netGamma = 0;
-        let netTheta = 0;
-        let netVega = 0;
-
-        activeSelectedLegs.forEach((leg) => {
-            const cVal = leg.contractValue || currentCoinConfig.defaultLot || 0.001;
-            const volume = (leg.lots || 1) * cVal * globalMultiplier;
-            const direction = leg.action === "BUY" ? 1 : -1;
-
-            const d = leg.delta != null ? Number(leg.delta) : (leg.type === "CALL" ? 0.5 : -0.5);
-            const g = leg.gamma != null ? Number(leg.gamma) : 0.0002;
-            const t = leg.theta != null ? Number(leg.theta) : -1.5;
-            const v = leg.vega != null ? Number(leg.vega) : 3.0;
-
-            netDelta += direction * d * volume;
-            netGamma += direction * g * volume;
-            netTheta += direction * t * volume;
-            netVega += direction * v * volume;
-        });
-
-        return {
-            delta: netDelta,
-            gamma: netGamma,
-            theta: netTheta,
-            vega: netVega,
-        };
-    }, [activeSelectedLegs, globalMultiplier, currentCoinConfig]);
+    const strategyGreeks = useMemo(
+        () => computeCryptoPortfolioGreeks(activeSelectedLegs, currentCoinConfig.defaultLot, globalMultiplier),
+        [activeSelectedLegs, globalMultiplier, currentCoinConfig]
+    );
 
     // Current PNL at Target Price
     const targetPricePnl = useMemo(() => {
         if (activeSelectedLegs.length === 0) return 0;
         let pnl = 0;
         activeSelectedLegs.forEach((leg) => {
-            const cVal = leg.contractValue || currentCoinConfig.defaultLot || 0.001;
-            const coinVolume = (leg.lots || 1) * cVal * globalMultiplier;
-            const isBuy = leg.action === "BUY";
-            const isCall = leg.type === "CALL";
-            const k = leg.strike;
-            const premium = leg.price || leg.markPrice || 100;
-            let intrinsic = isCall ? Math.max(0, targetPrice - k) : Math.max(0, k - targetPrice);
-            pnl += isBuy ? (intrinsic - premium) * coinVolume : (premium - intrinsic) * coinVolume;
+            const coinVolume = computeLegCoinVolume(leg, currentCoinConfig.defaultLot, globalMultiplier);
+            pnl += leg.type === "FUT"
+                ? computeFuturesLegPnl(leg, coinVolume, targetPrice)
+                : computeOptionIntrinsicPnl(leg, coinVolume, targetPrice);
         });
         return pnl;
     }, [activeSelectedLegs, globalMultiplier, targetPrice, currentCoinConfig]);
@@ -1244,186 +1100,38 @@ export default function CryptoStrategyBuilder({ historical = false }) {
     // Update live positions mark price and unrealized P&L when chainData refreshes
     useEffect(() => {
         if (!chainData?.chain || positions.length === 0) return;
-        setPositions((prevPositions) => {
-            let hasChanged = false;
-            const updated = prevPositions.map((pos) => {
-                // Only reprice from the chain this position belongs to (same coin + expiry) —
-                // otherwise viewing another expiry/coin, or an expiry settling mid-replay,
-                // would mark it with an unrelated contract's price.
-                if (pos.coinSymbol && chainData.underlying && pos.coinSymbol !== chainData.underlying) return pos;
-                if (pos.expiry && chainData.activeExpiry?.label && pos.expiry !== chainData.activeExpiry.label) return pos;
-                const row = chainData.chain.find((r) => r.strike === pos.strike);
-                if (!row) return pos;
-                const optionData = pos.type === "CALL" ? row.call : row.put;
-                const currentMark = optionData?.markPrice != null ? optionData.markPrice : pos.markPrice;
-                if (currentMark == null) return pos;
-
-                const cVal = pos.contractValue || (pos.coinSymbol === "BTC" ? 0.001 : 0.01);
-                const volume = (pos.lots || 1) * cVal;
-                const isBuy = pos.side === "BUY";
-                const pnl = isBuy
-                    ? (currentMark - pos.entryPrice) * volume
-                    : (pos.entryPrice - currentMark) * volume;
-                const pnlPct = pos.entryPrice > 0
-                    ? isBuy
-                        ? ((currentMark - pos.entryPrice) / pos.entryPrice) * 100
-                        : ((pos.entryPrice - currentMark) / pos.entryPrice) * 100
-                    : 0;
-
-                if (Math.abs(currentMark - pos.markPrice) > 0.0001 || Math.abs(pnl - pos.unrealizedPnl) > 0.005) {
-                    hasChanged = true;
-                    return {
-                        ...pos,
-                        markPrice: currentMark,
-                        unrealizedPnl: pnl,
-                        pnlPct: pnlPct,
-                    };
-                }
-                return pos;
-            });
-            return hasChanged ? updated : prevPositions;
-        });
-    }, [chainData]);
+        setPositions((prevPositions) => repriceCryptoPositions(prevPositions, chainData));
+    }, [chainData, positions.length]);
 
     // -------------------------------------------------------------
     // 4. ORDER EXECUTION & STOP LOSS MANAGEMENT ENGINE
     // -------------------------------------------------------------
     const handlePlaceOrder = () => {
         if (activeSelectedLegs.length === 0) return;
-        const now = new Date();
-        const timestamp = now.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        const dateStr = `${now.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} ${timestamp}`;
-
-        const newPositions = [];
-        const newStopOrders = [];
-        const newFills = [];
-        const newHistory = [];
-
-        const sellLegs = activeSelectedLegs.filter((l) => l.action === "SELL");
-        const sellLegsCount = sellLegs.length || 1;
-
-        activeSelectedLegs.forEach((leg, idx) => {
-            const posId = `pos-${Date.now()}-${idx}`;
-            const soId = `SO-${Math.floor(1000 + Math.random() * 9000)}`;
-            const tpId = `TP-${Math.floor(1000 + Math.random() * 9000)}`;
-            const ordId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
-            const entryPrice = leg.price || leg.markPrice || 100;
-            const cVal = leg.contractValue || currentCoinConfig.defaultLot || 0.001;
-            const coinQty = (leg.lots || 1) * cVal;
-            const sizeStr = `${leg.lots || 1} Ctr (${coinQty.toFixed(3)} ${selectedCoin})`;
-            const legMargin = leg.action === "BUY" ? 0 : (payoffMetrics.orderMargin || 0) / sellLegsCount;
-
-            // Calculate SL Trigger Description & Price
-            let slText = "None";
-            let slPrice = null;
-            if (enableStopLoss) {
-                if (slType === "mtm_loss") {
-                    slText = `-${formatMoney(slValue, 0)} MTM`;
-                    slPrice = leg.action === "BUY" ? Math.max(1, entryPrice * 0.7) : entryPrice * 1.3;
-                } else if (slType === "pct_loss") {
-                    slText = `-${slValue}% Loss`;
-                    slPrice = leg.action === "BUY" ? entryPrice * (1 - slValue / 100) : entryPrice * (1 + slValue / 100);
-                } else {
-                    slText = `Spot @ ${formatMoney(slValue, 0)}`;
-                    slPrice = leg.action === "BUY" ? entryPrice * 0.8 : entryPrice * 1.2;
-                }
-
-                newStopOrders.push({
-                    id: soId,
-                    contract: `${selectedCoin} ${leg.strike?.toLocaleString()} ${leg.type === "CALL" ? "CE" : "PE"}`,
-                    type: "STOP_LOSS",
-                    condition:
-                        slType === "spot_price"
-                            ? `${selectedCoin} Spot <= $${slValue}`
-                            : `Mark ${leg.action === "BUY" ? "<=" : ">="} $${formatNumber(slPrice)}`,
-                    triggerPrice: slPrice,
-                    orderType: "Market SL",
-                    status: "ACTIVE",
-                    createdAt: dateStr,
-                    posId,
-                });
-            }
-
-            // Calculate TP Trigger Description & Price
-            let tpText = "None";
-            let tpPrice = null;
-            if (enableTakeProfit) {
-                if (tpType === "mtm_profit") {
-                    tpText = `+${formatMoney(tpValue, 0)} MTM`;
-                    tpPrice = leg.action === "BUY" ? entryPrice * 1.5 : Math.max(1, entryPrice * 0.5);
-                } else if (tpType === "pct_profit") {
-                    tpText = `+${tpValue}% Gain`;
-                    tpPrice = leg.action === "BUY" ? entryPrice * (1 + tpValue / 100) : Math.max(1, entryPrice * (1 - tpValue / 100));
-                } else {
-                    tpText = `Spot @ ${formatMoney(tpValue, 0)}`;
-                    tpPrice = leg.action === "BUY" ? entryPrice * 1.3 : Math.max(1, entryPrice * 0.7);
-                }
-
-                newStopOrders.push({
-                    id: tpId,
-                    contract: `${selectedCoin} ${leg.strike?.toLocaleString()} ${leg.type === "CALL" ? "CE" : "PE"}`,
-                    type: "TAKE_PROFIT",
-                    condition:
-                        tpType === "spot_price"
-                            ? `${selectedCoin} Spot >= $${tpValue}`
-                            : `Mark ${leg.action === "BUY" ? ">=" : "<="} $${formatNumber(tpPrice)}`,
-                    triggerPrice: tpPrice,
-                    orderType: "Market TP",
-                    status: "ACTIVE",
-                    createdAt: dateStr,
-                    posId,
-                });
-            }
-
-            newPositions.push({
-                id: posId,
-                symbol: `${selectedCoin} ${leg.strike?.toLocaleString()} ${leg.type === "CALL" ? "CE" : "PE"}`,
-                side: leg.action,
-                type: leg.type,
-                strike: leg.strike,
-                expiry: leg.expiry || chainData.activeExpiry?.label || "11 Oct 26",
-                lots: leg.lots || 1,
-                contractValue: cVal,
-                coinQty,
-                coinSymbol: selectedCoin,
-                coinIcon: currentCoinConfig.icon || "₿",
-                size: sizeStr,
-                entryPrice,
-                markPrice: entryPrice,
-                margin: legMargin,
-                unrealizedPnl: 0.0,
-                pnlPct: 0.0,
-                slTrigger: slText,
-                tpTrigger: tpText,
-                slAmountUsd: enableStopLoss && slType === "mtm_loss" ? Number(slValue) : null,
-                tpAmountUsd: enableTakeProfit && tpType === "mtm_profit" ? Number(tpValue) : null,
-                stopOrderId: soId,
-                status: "OPEN",
-                createdAt: dateStr,
-            });
-
-            newFills.push({
-                id: `fill-${Date.now()}-${idx}`,
-                orderId: ordId,
-                contract: `${selectedCoin} ${leg.strike?.toLocaleString()} ${leg.type === "CALL" ? "CE" : "PE"}`,
-                side: leg.action,
-                size: sizeStr,
-                price: `$${formatNumber(entryPrice)}`,
-                fee: `$${(entryPrice * coinQty * 0.0005).toFixed(2)}`,
-                time: dateStr,
-                type: "ENTRY",
-            });
-
-            newHistory.push({
-                id: ordId,
-                contract: `${selectedCoin} ${leg.strike?.toLocaleString()} ${leg.type === "CALL" ? "CE" : "PE"}`,
-                side: leg.action,
-                type: "MARKET",
-                status: "FILLED",
-                price: `$${formatNumber(entryPrice)}`,
-                time: dateStr,
-            });
+        const result = executeCryptoOrder({
+            activeSelectedLegs,
+            demoBalance,
+            payoffMetrics,
+            selectedCoin,
+            currentCoinConfig,
+            globalMultiplier,
+            expiryLabel: chainData.activeExpiry?.label || "11 Oct 26",
+            spotPrice: chainData.spotPrice || 85000,
+            enableStopLoss,
+            slType,
+            slValue,
+            enableTakeProfit,
+            tpType,
+            tpValue,
+            formatMoneyFn: formatMoney,
+            formatNumberFn: formatNumber,
         });
+
+        if (!result.ok) {
+            setOrderSuccessMsg(`⚠️ ${result.error}`);
+            setTimeout(() => setOrderSuccessMsg(null), 4000);
+            return;
+        }
 
         // Central Paper Trade Sync to bazaar_sync_guest_positions and crypto wallet
         try {
@@ -1432,56 +1140,12 @@ export default function CryptoStrategyBuilder({ historical = false }) {
             const rawCryptoWallet = localStorage.getItem(GUEST_CRYPTO_WALLET_KEY);
             const currentCryptoWallet = rawCryptoWallet ? JSON.parse(rawCryptoWallet) : { balance: 10000, margin_utilized: 0 };
 
-            const paperTradeEntries = activeSelectedLegs.map((leg, idx) => {
-                const cVal = leg.contractValue || currentCoinConfig.defaultLot || 0.001;
-                const totalShares = (leg.lots || 1) * cVal;
-                const entryPrice = leg.price || leg.markPrice || 100;
-                const isBuy = leg.action === "BUY";
-                const allocatedMargin = isBuy
-                    ? entryPrice * totalShares
-                    : ((payoffMetrics.orderMargin || 10) / sellLegsCount);
-
-                let slPrice = null;
-                if (enableStopLoss) {
-                    if (slType === "mtm_loss") slPrice = isBuy ? Math.max(1, entryPrice * 0.7) : entryPrice * 1.3;
-                    else if (slType === "pct_loss") slPrice = isBuy ? entryPrice * (1 - slValue / 100) : entryPrice * (1 + slValue / 100);
-                    else slPrice = Number(slValue);
-                }
-
-                let tpPrice = null;
-                if (enableTakeProfit) {
-                    if (tpType === "mtm_profit") tpPrice = isBuy ? entryPrice * 1.5 : Math.max(1, entryPrice * 0.5);
-                    else if (tpType === "pct_profit") tpPrice = isBuy ? entryPrice * (1 + tpValue / 100) : Math.max(1, entryPrice * (1 - tpValue / 100));
-                    else tpPrice = Number(tpValue);
-                }
-
-                return {
-                    id: Date.now() + idx,
-                    symbol: selectedCoin,
-                    market: "crypto",
-                    expiry: leg.expiry || chainData.activeExpiry?.label || "11 Oct 26",
-                    strategy_name: `${selectedCoin} Strategy (${activeSelectedLegs.length} Legs)`,
-                    option_type: leg.type === "CALL" ? "CE" : "PE",
-                    strike: Number(leg.strike),
-                    side: isBuy ? "long" : "short",
-                    lots: leg.lots || 1,
-                    lot_size: cVal,
-                    entry_price: entryPrice,
-                    current_price: entryPrice,
-                    unrealizedPnl: 0,
-                    margin_blocked: allocatedMargin,
-                    stop_loss_price: slPrice,
-                    target_price: tpPrice,
-                    created_at: new Date().toISOString(),
-                };
-            });
-
-            const updatedPaperPositions = [...currentPaperPositions, ...paperTradeEntries];
+            const updatedPaperPositions = [...currentPaperPositions, ...result.paperTradeEntries];
             localStorage.setItem(GUEST_POSITIONS_KEY, JSON.stringify(updatedPaperPositions));
 
-            const totalBlocked = paperTradeEntries.reduce((s, p) => s + (p.margin_blocked || 0), 0);
+            const totalBlocked = result.paperTradeEntries.reduce((s, p) => s + (p.margin_blocked || 0), 0);
             const updatedCryptoWallet = {
-                balance: Math.max(0, (currentCryptoWallet.balance || 10000) - fundsNeeded),
+                balance: Math.max(0, (currentCryptoWallet.balance || 10000) - result.fundsNeeded),
                 margin_utilized: (currentCryptoWallet.margin_utilized || 0) + totalBlocked,
             };
             localStorage.setItem(GUEST_CRYPTO_WALLET_KEY, JSON.stringify(updatedCryptoWallet));
@@ -1489,19 +1153,18 @@ export default function CryptoStrategyBuilder({ historical = false }) {
             console.warn("Paper trade sync warning:", syncErr.message);
         }
 
-        setPositions((prev) => [...newPositions, ...prev]);
-        setStopOrders((prev) => [...newStopOrders, ...prev]);
-        setFills((prev) => [...newFills, ...prev]);
-        setOrderHistory((prev) => [...newHistory, ...prev]);
-        const fundsNeeded = payoffMetrics.fundsRequired > 0 ? payoffMetrics.fundsRequired : (payoffMetrics.orderMargin || 10);
-        setDemoBalance((prev) => Math.max(0, prev - fundsNeeded));
+        setPositions((prev) => [...result.newPositions, ...prev]);
+        setStopOrders((prev) => [...result.newStopOrders, ...prev]);
+        setFills((prev) => [...result.newFills, ...prev]);
+        setOrderHistory((prev) => [...result.newHistory, ...prev]);
+        setDemoBalance(result.nextBalance);
 
         // Automatically switch to positions tab so user sees their executed order immediately
         setBottomTab("positions");
         setMobileTab("positions");
 
         setOrderSuccessMsg(
-            `Order Executed! ${activeSelectedLegs.length} position(s) opened in Delta Simulator & Paper Trade Workstation. Funds Required: ${formatMoney(fundsNeeded)} (Margin: ${formatMoney(payoffMetrics.orderMargin || 0)})`
+            `Order Executed! ${activeSelectedLegs.length} position(s) opened in Delta Simulator & Paper Trade Workstation. Funds Required: ${formatMoney(result.fundsNeeded)} (Margin: ${formatMoney(payoffMetrics.orderMargin || 0)})`
         );
         setTimeout(() => setOrderSuccessMsg(null), 8000);
 
@@ -1515,97 +1178,45 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
     // Market Close Individual Position
     const handleClosePosition = (posId) => {
-        const targetPos = positions.find((p) => p.id === posId);
-        if (!targetPos) return;
+        const result = closeCryptoPosition({
+            positions,
+            stopOrders,
+            demoBalance,
+            posId,
+            formatNumberFn: formatNumber,
+        });
+        if (!result.ok) return;
 
-        const now = new Date();
-        const timestamp = now.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        const dateStr = `${now.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} ${timestamp}`;
-        const closeOrderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
-
-        setPositions((prev) => prev.filter((p) => p.id !== posId));
-        setStopOrders((prev) => prev.filter((so) => so.posId !== posId && so.id !== targetPos.stopOrderId));
-        setDemoBalance((prev) => prev + (targetPos.margin || 0) + (targetPos.unrealizedPnl || 0));
-
-        setFills((prev) => [
-            {
-                id: `fill-${Date.now()}`,
-                orderId: closeOrderId,
-                contract: targetPos.symbol,
-                side: targetPos.side === "BUY" ? "SELL" : "BUY",
-                size: targetPos.size,
-                price: `$${formatNumber(targetPos.markPrice)}`,
-                fee: "$0.10",
-                time: dateStr,
-                type: "MARKET_CLOSE",
-            },
-            ...prev,
-        ]);
-
-        setOrderHistory((prev) => [
-            {
-                id: closeOrderId,
-                contract: targetPos.symbol,
-                side: targetPos.side === "BUY" ? "SELL" : "BUY",
-                type: "MARKET_CLOSE",
-                status: "FILLED",
-                price: `$${formatNumber(targetPos.markPrice)}`,
-                time: dateStr,
-            },
-            ...prev,
-        ]);
+        setPositions(result.nextPositions);
+        setStopOrders(result.nextStopOrders);
+        setDemoBalance(result.nextBalance);
+        setFills((prev) => [result.fill, ...prev]);
+        setOrderHistory((prev) => [result.historyEntry, ...prev]);
 
         setOrderSuccessMsg(
-            `Position ${targetPos.symbol} closed at $${formatNumber(targetPos.markPrice)} (Realized: ${
-                targetPos.unrealizedPnl >= 0 ? "+" : ""
-            }$${formatNumber(targetPos.unrealizedPnl)})`
+            `Position ${result.closedPosition.symbol} closed at $${formatNumber(result.closedPosition.markPrice)} (Realized: ${
+                result.realizedPnl >= 0 ? "+" : ""
+            }$${formatNumber(result.realizedPnl)})`
         );
         setTimeout(() => setOrderSuccessMsg(null), 4000);
     };
 
     // Market Close All Open Positions
     const handleCloseAllPositions = () => {
-        if (positions.length === 0) return;
-        const now = new Date();
-        const timestamp = now.toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        const dateStr = `${now.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} ${timestamp}`;
-
-        let totalPnl = 0;
-        const newFills = [];
-        const newHistory = [];
-
-        positions.forEach((pos) => {
-            totalPnl += (pos.unrealizedPnl || 0);
-            const closeOrderId = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
-            newFills.push({
-                id: `fill-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-                orderId: closeOrderId,
-                contract: pos.symbol,
-                side: pos.side === "BUY" ? "SELL" : "BUY",
-                size: pos.size,
-                price: `$${formatNumber(pos.markPrice)}`,
-                fee: "$0.10",
-                time: dateStr,
-                type: "BATCH_CLOSE",
-            });
-            newHistory.push({
-                id: closeOrderId,
-                contract: pos.symbol,
-                side: pos.side === "BUY" ? "SELL" : "BUY",
-                type: "MARKET_CLOSE",
-                status: "FILLED",
-                price: `$${formatNumber(pos.markPrice)}`,
-                time: dateStr,
-            });
+        const result = closeAllCryptoPositions({
+            positions,
+            demoBalance,
+            formatNumberFn: formatNumber,
         });
+        if (!result.ok) return;
 
-        setDemoBalance((prev) => prev + portfolioSummary.totalMarginUsed + totalPnl);
-        setPositions([]);
-        setStopOrders([]);
-        setFills((prev) => [...newFills, ...prev]);
-        setOrderHistory((prev) => [...newHistory, ...prev]);
+        setDemoBalance(result.nextBalance);
+        setPositions(result.nextPositions);
+        setStopOrders(result.nextStopOrders);
+        setFills((prev) => [...result.newFills, ...prev]);
+        setOrderHistory((prev) => [...result.newHistory, ...prev]);
 
-        setOrderSuccessMsg(`✅ Closed all ${positions.length} position(s). Total Realized PnL: ${totalPnl >= 0 ? "+" : ""}$${formatNumber(totalPnl)}`);
+        setOrderSuccessMsg(`✅ Closed all ${result.closedCount} position(s). Total Realized PnL: ${result.totalPnl >= 0 ? "+" : ""}$${formatNumber(result.totalPnl)}`);
         setTimeout(() => setOrderSuccessMsg(null), 5000);
     };
 
@@ -1673,14 +1284,14 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                 ) : (
                                     <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-black uppercase tracking-wider inline-flex items-center gap-1 shadow-xs">
                                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping shrink-0" />
-                                        <span>LIVE DELTA FEED</span>
+                                        <span>LIVE CRYPTO FEED</span>
                                     </span>
                                 )}
                             </div>
                             <div className="text-[10px] text-gray-400 font-medium">
                                 {historical
-                                    ? "Real Delta Exchange 1-min history • Payoff & Greeks at any past minute"
-                                    : "Delta Exchange Derivatives Feed • Real-Time Greeks & Payoff"}
+                                    ? "Real 1-min crypto history • Payoff & Greeks at any past minute"
+                                    : "Bazaar Sync Crypto Feed • Real-Time Greeks & Payoff"}
                             </div>
                         </div>
                     </div>
@@ -1694,7 +1305,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     ? "bg-amber-500 text-black font-extrabold shadow-sm ring-1 ring-amber-400/50"
                                     : "text-gray-400 hover:text-gray-200 hover:bg-[#1a2030]"
                             }`}
-                            title="Delta Exchange Options Matrix"
+                            title="Crypto Options Matrix"
                         >
                             <FiGrid size={13} />
                             <span>Option Chain</span>
@@ -1743,95 +1354,226 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                     </div>
                 </div>
 
-                {/* Middle: Expiry Date Carousel with Skeleton Loading */}
-                <div className="flex items-center gap-1 overflow-x-auto py-1 custom-scrollbar max-w-full lg:max-w-md">
-                    <button
-                        onClick={() => {
-                            if (chainData.expiries.length > 0) {
-                                const idx = chainData.expiries.findIndex((e) => e.raw === selectedExpiry);
-                                if (idx > 0) {
-                                    setSelectedExpiry(chainData.expiries[idx - 1].raw);
-                                    setLoading(true);
-                                }
-                            }
-                        }}
-                        className="p-1.5 rounded bg-[#151926] hover:bg-[#1e2336] text-gray-400 cursor-pointer"
-                        title="Previous Expiry"
-                    >
-                        <FiChevronLeft size={14} />
-                    </button>
+                {/* Middle: Expiry Date Dropdown + Delta Perpetual Future + Ready-Made Strategies */}
+                <div className="flex flex-wrap items-center gap-2">
+                    {/* 1. EXPIRY DROPDOWN SELECTOR (All 7 Delta Maturities) */}
+                    <div className="relative" ref={expiryDropdownRef}>
+                        <div className="flex items-center rounded-lg bg-[#151926] border border-[#2b344a] p-0.5 shadow-sm">
+                            <button
+                                onClick={handlePrevExpiry}
+                                disabled={!hasPrevExpiry}
+                                className="p-1.5 rounded text-gray-400 hover:text-white hover:bg-[#1f2638] disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed transition"
+                                title="Previous Expiry"
+                            >
+                                <FiChevronLeft size={13} />
+                            </button>
 
-                    {chainData.expiries && chainData.expiries.length > 0 ? (
-                        chainData.expiries.map((exp) => {
-                            const isSelected = exp.raw === selectedExpiry;
-                            return (
-                                <button
-                                    key={exp.raw}
-                                    onClick={() => {
-                                        if (selectedExpiry !== exp.raw) {
-                                            setSelectedExpiry(exp.raw);
-                                            setLoading(true);
-                                        }
-                                    }}
-                                    className={`shrink-0 px-3 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
-                                        isSelected
-                                            ? "bg-amber-950/40 text-amber-300 border-amber-500/70 font-bold ring-1 ring-amber-500/50"
-                                            : "bg-[#151926] text-gray-400 border-[#252b3d] hover:text-gray-200"
-                                    }`}
-                                >
-                                    {exp.label}
-                                </button>
-                            );
-                        })
-                    ) : (
-                        <div className="flex items-center gap-1.5 overflow-hidden">
-                            {["17 Oct 26", "18 Oct 26", "24 Oct 26", "31 Oct 26", "07 Nov 26"].map((placeholder, idx) => (
-                                <div
-                                    key={idx}
-                                    className="shrink-0 px-3 py-1.5 rounded-lg bg-[#151926] border border-[#252b3d] animate-pulse flex items-center justify-center"
-                                >
-                                    <div className="w-14 h-3 rounded bg-gray-700/50" />
-                                </div>
-                            ))}
+                            <button
+                                onClick={() => setExpiryDropdownOpen(!expiryDropdownOpen)}
+                                className="flex items-center gap-2 px-2.5 py-1 text-xs font-bold text-white hover:bg-[#1c2233] rounded transition cursor-pointer"
+                                title="Select Crypto Expiry Date"
+                            >
+                                <FiCalendar size={13} className="text-amber-400 shrink-0" />
+                                <span className="font-mono">
+                                    {currentExpiryObj?.label || selectedExpiry || "Select Expiry"}
+                                </span>
+                                {currentExpiryIndex >= 0 && (
+                                    <span className={`text-[10px] px-1.5 py-0.2 rounded font-extrabold border ${getMaturityBadge(currentExpiryIndex, currentExpiryObj).color}`}>
+                                        {getMaturityBadge(currentExpiryIndex, currentExpiryObj).tag}
+                                    </span>
+                                )}
+                                <FiChevronDown
+                                    size={13}
+                                    className={`text-gray-400 transition-transform duration-200 ${expiryDropdownOpen ? "rotate-180" : ""}`}
+                                />
+                            </button>
+
+                            <button
+                                onClick={handleNextExpiry}
+                                disabled={!hasNextExpiry}
+                                className="p-1.5 rounded text-gray-400 hover:text-white hover:bg-[#1f2638] disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed transition"
+                                title="Next Expiry"
+                            >
+                                <FiChevronRight size={13} />
+                            </button>
                         </div>
-                    )}
 
+                        {/* Dropdown Menu displaying all Delta maturities */}
+                        {expiryDropdownOpen && (
+                            <div className="absolute left-0 mt-1.5 w-80 bg-[#111420] border border-[#2b344a] rounded-xl shadow-2xl p-2 z-40 animate-in fade-in zoom-in-95 duration-100">
+                                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[#1f2638] text-[11px]">
+                                    <span className="font-extrabold text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
+                                        <FiCalendar size={12} className="text-amber-400" />
+                                        Crypto Expiries
+                                    </span>
+                                    <span className="text-[10px] text-gray-400 font-mono">
+                                        {chainData.expiries?.length || 0} Maturities
+                                    </span>
+                                </div>
+
+                                <div className="max-h-64 overflow-y-auto py-1 custom-scrollbar space-y-1">
+                                    {chainData.expiries && chainData.expiries.length > 0 ? (
+                                        chainData.expiries.map((exp, idx) => {
+                                            const isSelected = exp.raw === selectedExpiry;
+                                            const badge = getMaturityBadge(idx, exp);
+                                            return (
+                                                <button
+                                                    key={exp.raw}
+                                                    onClick={() => {
+                                                        setSelectedExpiry(exp.raw);
+                                                        setLoading(true);
+                                                        setExpiryDropdownOpen(false);
+                                                    }}
+                                                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition cursor-pointer text-left ${
+                                                        isSelected
+                                                            ? "bg-amber-500/15 text-amber-300 font-bold border border-amber-500/40"
+                                                            : "text-gray-300 hover:bg-[#181d2c] hover:text-white"
+                                                    }`}
+                                                >
+                                                    <div className="flex items-center gap-2">
+                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-extrabold border ${badge.color}`}>
+                                                            {badge.tag}
+                                                        </span>
+                                                        <span className="font-mono font-semibold">{exp.label}</span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-[10px] text-gray-400 font-mono">
+                                                            {exp.dte != null ? `${exp.dte} DTE` : ""}
+                                                        </span>
+                                                        {isSelected && <FiCheck size={14} className="text-amber-400" />}
+                                                    </div>
+                                                </button>
+                                            );
+                                        })
+                                    ) : (
+                                        <div className="p-3 text-center text-xs text-gray-400">Loading expiries...</div>
+                                    )}
+                                </div>
+
+                                <div className="px-2.5 py-1.5 border-t border-[#1f2638] text-[10px] text-gray-400 flex items-center justify-between">
+                                    <span>Settles at 5:30 PM IST (12:00 UTC)</span>
+                                    <span className="text-amber-400 font-mono font-bold">Delta Ex</span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* 2. DELTA PERPETUAL FUTURE DROPDOWN */}
+                    <div className="relative" ref={futureDropdownRef}>
+                        <button
+                            onClick={() => setFutureDropdownOpen(!futureDropdownOpen)}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border cursor-pointer ${
+                                futureDropdownOpen
+                                    ? "bg-purple-900/40 text-purple-200 border-purple-500/70 shadow-sm ring-1 ring-purple-500/40"
+                                    : "bg-[#151926] text-purple-300 border-purple-500/40 hover:border-purple-400 hover:bg-[#1a1f33]"
+                            }`}
+                            title="Crypto Perpetual Futures (Long/Short 100x)"
+                        >
+                            <span className="px-1.5 py-0.2 rounded bg-purple-500/30 text-purple-300 text-[10px] font-black uppercase">
+                                FUT
+                            </span>
+                            <span className="font-mono">
+                                {formatMoney(chainData.futurePrice || chainData.spotPrice, 1)}
+                            </span>
+                            {chainData.futureBasis != null && (
+                                <span className={`text-[10px] font-mono hidden sm:inline ${
+                                    chainData.futureBasis >= 0 ? "text-emerald-400" : "text-rose-400"
+                                }`}>
+                                    ({chainData.futureBasis >= 0 ? "+" : ""}{formatMoney(chainData.futureBasis, 1)})
+                                </span>
+                            )}
+                            <FiChevronDown size={13} className={`transition-transform duration-200 ${futureDropdownOpen ? "rotate-180" : ""}`} />
+                        </button>
+
+                        {futureDropdownOpen && (
+                            <div className="absolute left-0 mt-1.5 w-80 bg-[#111420] border border-purple-500/40 rounded-xl shadow-2xl p-3 z-40 animate-in fade-in zoom-in-95 duration-100 space-y-3">
+                                <div className="flex items-center justify-between border-b border-[#1f2638] pb-2">
+                                    <div>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="font-extrabold text-xs text-white">
+                                                {chainData.futureSymbol || `${selectedCoin}USD`} Perpetual
+                                            </span>
+                                            <span className="text-[9px] px-1 py-0.2 rounded bg-purple-500/30 text-purple-300 font-bold">
+                                                100x
+                                            </span>
+                                        </div>
+                                        <div className="text-[10px] text-gray-400">Bazaar Sync Crypto Derivatives</div>
+                                    </div>
+                                    <div className="text-right">
+                                        <div className="font-mono font-bold text-xs text-purple-300">
+                                            {formatMoney(chainData.futurePrice || chainData.spotPrice, 2)}
+                                        </div>
+                                        <div className={`text-[10px] font-mono ${
+                                            (chainData.future24hChange || chainData.spot24hChange) >= 0 ? "text-emerald-400" : "text-rose-400"
+                                        }`}>
+                                            {(chainData.future24hChange || chainData.spot24hChange) >= 0 ? "+" : ""}
+                                            {Number(chainData.future24hChange || chainData.spot24hChange || 0).toFixed(2)}%
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-[#0c0f18] p-2 rounded-lg border border-[#1d2335]">
+                                    <div>
+                                        <span className="text-gray-400 text-[10px] block">Basis (Fut - Spot)</span>
+                                        <span className={chainData.futureBasis >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                                            {chainData.futureBasis != null ? formatMoney(chainData.futureBasis, 2) : "—"}
+                                        </span>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400 text-[10px] block">Delta & Leverage</span>
+                                        <span className="text-white font-bold">Δ ±1.0 • 100x</span>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-1.5 pt-1">
+                                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
+                                        Add Future Leg to Strategy:
+                                    </span>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            onClick={() => {
+                                                handleAddFutureLeg("BUY", chainData.futurePrice);
+                                                setFutureDropdownOpen(false);
+                                            }}
+                                            className="py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer text-center flex items-center justify-center gap-1 shadow-sm"
+                                        >
+                                            <span>+ Long Future</span>
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                handleAddFutureLeg("SELL", chainData.futurePrice);
+                                                setFutureDropdownOpen(false);
+                                            }}
+                                            className="py-2 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition cursor-pointer text-center flex items-center justify-center gap-1 shadow-sm"
+                                        >
+                                            <span>+ Short Future</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="text-[10px] text-gray-400 bg-purple-950/20 p-2 rounded border border-purple-500/20">
+                                    💡 Combine Futures with Options for Covered Calls, Protective Puts & Delta Neutral spreads.
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* 3. READY-MADE STRATEGY CATALOG BUTTON */}
                     <button
-                        onClick={() => {
-                            if (chainData.expiries.length > 0) {
-                                const idx = chainData.expiries.findIndex((e) => e.raw === selectedExpiry);
-                                if (idx < chainData.expiries.length - 1) {
-                                    setSelectedExpiry(chainData.expiries[idx + 1].raw);
-                                    setLoading(true);
-                                }
-                            }
-                        }}
-                        className="p-1.5 rounded bg-[#151926] hover:bg-[#1e2336] text-gray-400 cursor-pointer"
-                        title="Next Expiry"
+                        onClick={() => setReadyMadeModalOpen(true)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border cursor-pointer bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-yellow-500/15 text-amber-300 border-amber-500/50 hover:border-amber-400 hover:bg-amber-500/25 shadow-sm"
+                        title="Open Ready-Made Crypto Strategy Catalog"
                     >
-                        <FiChevronRight size={14} />
+                        <FiZap size={13} className="text-amber-400 animate-pulse" />
+                        <span>Ready-Made</span>
+                        <span className="text-[9px] px-1 py-0.2 rounded bg-amber-500 text-black font-extrabold">
+                            18+
+                        </span>
                     </button>
                 </div>
 
                 {/* Right: USD/INR Converter, Demo Wallet, Live Spot Index & Strategy Builder Toggle */}
                 <div className="flex items-center gap-2 lg:gap-3">
-                    {/* Live Spot Mini Badge with Reactive Price Flash */}
-                    <div className={`hidden sm:flex items-center gap-2 px-3 py-1 rounded-lg border transition-all ${
-                        spotFlash === "up"
-                            ? "bg-emerald-950/60 border-emerald-500 text-emerald-300 ring-1 ring-emerald-500/50"
-                            : spotFlash === "down"
-                            ? "bg-rose-950/60 border-rose-500 text-rose-300 ring-1 ring-rose-500/50"
-                            : "bg-[#131722] border-[#232a3d]"
-                    }`}>
-                        <span className="text-gray-400">{selectedCoin} {historical ? "Spot @ replay" : "Spot"}:</span>
-                        <span className="font-mono font-bold text-white">{formatMoney(chainData.spotPrice, 2)}</span>
-                        <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                            chainData.spot24hChange >= 0 ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"
-                        }`}>
-                            {chainData.spot24hChange >= 0 ? "+" : ""}{Number(chainData.spot24hChange || 0).toFixed(2)}%
-                        </span>
-                    </div>
-
                     {/* USD ($) <-> INR (₹) Converter Toggle Button */}
                     <div className="flex items-center bg-[#131722] p-0.5 rounded-lg border border-[#2b344a] shadow-xs">
                         <button
@@ -2097,19 +1839,20 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                         >
                             {isPlaying ? "❚❚ Pause" : "▶ Play"}
                         </button>
-                        <select
+                        <ThemeSelect
                             value={playSpeed}
                             onChange={(e) => setPlaySpeed(Number(e.target.value))}
-                            className="rounded-lg border border-[#2b344a] bg-[#151926] px-2 py-1 font-semibold text-gray-300 outline-none cursor-pointer"
+                            className="rounded-lg border border-line bg-surface-raised px-2 py-1 font-semibold text-fg"
                             title="Replay speed (minutes per second)"
+                            aria-label="Replay speed"
                         >
                             {[1, 2, 5, 10, 30].map((v) => (
                                 <option key={v} value={v}>{v}x</option>
                             ))}
-                        </select>
+                        </ThemeSelect>
 
                         <span className="ml-auto text-[11px] text-gray-500">
-                            Source: Delta Exchange mark price (1-min) · IV/Greeks solved from mark · bid/ask/OI not recorded
+                            Source: Historical mark price (1-min) · IV/Greeks solved from mark · bid/ask/OI not recorded
                         </span>
                     </div>
                     <input
@@ -2155,7 +1898,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
             {/* ------------------------------------------------------------- */}
             {/* 3. MAIN SPLIT LAYOUT: OPTION CHAIN + STRATEGY BUILDER         */}
             {/* ------------------------------------------------------------- */}
-            <div className="p-2 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4">
+            <div className="p-2 lg:p-4 pt-2 grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4">
                 {/* --------------------------------------------------------- */}
                 {/* LEFT COLUMN: DELTA OPTION CHAIN TABLE (8 COLS OR 12 COLS) */}
                 {/* --------------------------------------------------------- */}
@@ -2411,14 +2154,59 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             {error
                                                 ? error
                                                 : historical && chainData.historical?.hasOptions === false
-                                                ? `Delta Exchange has no ${selectedCoin} options history — pick BTC or ETH.`
+                                                ? `No ${selectedCoin} historical options data available — pick BTC or ETH.`
                                                 : historical
                                                 ? "No option contracts were trading at this minute."
                                                 : "No option contracts listed for this expiry."}
                                         </td>
                                     </tr>
                                 ) : (
-                                    chainData.chain.map((row) => {
+                                    <>
+                                        {/* DELTA PERPETUAL FUTURE ROW */}
+                                        {chainData.futurePrice && (
+                                            <tr className="bg-gradient-to-r from-purple-950/40 via-[#181a30] to-indigo-950/40 border-y border-purple-500/40 hover:bg-purple-900/30 transition-colors">
+                                                <td colSpan={historical ? 5 : 15} className="py-2.5 px-4 font-sans">
+                                                    <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                                                        <div className="flex items-center gap-2.5 flex-wrap">
+                                                            <span className="px-2 py-0.5 rounded bg-purple-500/30 text-purple-300 font-extrabold text-[10px] tracking-wider border border-purple-500/50 uppercase">
+                                                                PERPETUAL FUTURE
+                                                            </span>
+                                                            <span className="font-bold text-white font-mono">{chainData.futureSymbol || `${selectedCoin}USD`}</span>
+                                                            <span className="text-gray-500">•</span>
+                                                            <span className="text-gray-400">Mark:</span>
+                                                            <span className="font-mono font-bold text-purple-300">{formatMoney(chainData.futurePrice, 2)}</span>
+                                                            {chainData.futureBasis != null && (
+                                                                <span className={`text-[11px] font-mono px-1.5 py-0.2 rounded font-semibold ${
+                                                                    chainData.futureBasis >= 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"
+                                                                }`}>
+                                                                    Basis: {chainData.futureBasis >= 0 ? "+" : ""}{formatMoney(chainData.futureBasis, 2)}
+                                                                </span>
+                                                            )}
+                                                            <span className="text-[10px] text-gray-400 hidden sm:inline">100x Max Leverage • Linear Payoff (Δ ±1.0)</span>
+                                                        </div>
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="text-gray-400 text-[11px] hidden md:inline">Trade Future:</span>
+                                                            <button
+                                                                onClick={() => handleAddFutureLeg("BUY", chainData.futurePrice)}
+                                                                className="px-2.5 py-1 rounded bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-xs"
+                                                                title="Add Long Perpetual Future Leg to Strategy Builder"
+                                                            >
+                                                                <span>+ Buy FUT</span>
+                                                            </button>
+                                                            <button
+                                                                onClick={() => handleAddFutureLeg("SELL", chainData.futurePrice)}
+                                                                className="px-2.5 py-1 rounded bg-rose-600/90 hover:bg-rose-500 text-white font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-xs"
+                                                                title="Add Short Perpetual Future Leg to Strategy Builder"
+                                                            >
+                                                                <span>+ Sell FUT</span>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        )}
+
+                                        {chainData.chain.map((row) => {
                                     const isAtm = row.strike === atmStrike;
                                     const isCallSelected = isContractSelected(row.strike, "call");
                                     const isPutSelected = isContractSelected(row.strike, "put");
@@ -2661,7 +2449,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             </td>
                                         </tr>
                                     );
-                                })
+                                })}
+                                </>
                             )}
                             </tbody>
                         </table>
@@ -2679,31 +2468,67 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                             mobileTab !== "builder" ? "hidden lg:flex" : "flex"
                         } flex-col gap-3`}
                     >
+                        {/* Top Pre-Built Strategies & Add Futures row */}
+                        <div className="flex items-center justify-between px-1 pb-1">
+                            <button
+                                type="button"
+                                onClick={() => setReadyMadeModalOpen(true)}
+                                className="flex items-center gap-1.5 text-xs font-bold text-amber-400 hover:text-amber-300 transition cursor-pointer"
+                                title="Open Pre-Built Strategies"
+                            >
+                                <span>Pre-Built Strategies</span>
+                                <FiChevronDown size={13} className="text-amber-400" />
+                            </button>
+
+                            <div className="relative" ref={futureDropdownRef}>
+                                <button
+                                    type="button"
+                                    onClick={() => setFutureDropdownOpen(!futureDropdownOpen)}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1a1410] border border-[#3e271a] text-[#ff9933] hover:border-amber-500/60 transition cursor-pointer shadow-xs"
+                                    title="Add Delta Futures Leg"
+                                >
+                                    <span>Add {selectedCoin} Futures</span>
+                                    <FiChevronDown size={12} className={`transition-transform duration-200 ${futureDropdownOpen ? "rotate-180" : ""}`} />
+                                </button>
+
+                                {futureDropdownOpen && (
+                                    <div className="absolute right-0 mt-1.5 w-72 bg-[#12141a] border border-[#3e271a] rounded-xl shadow-2xl p-3 z-40 space-y-2 animate-in fade-in zoom-in-95 duration-100">
+                                        <div className="flex items-center justify-between border-b border-[#222838] pb-1.5 text-xs">
+                                            <span className="font-bold text-white">{chainData.futureSymbol || `${selectedCoin}USD`} Perpetual</span>
+                                            <span className="text-amber-400 font-mono font-bold">${formatNumber(chainData.futurePrice || chainData.spotPrice, 2)}</span>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    handleAddFutureLeg("BUY", chainData.futurePrice);
+                                                    setFutureDropdownOpen(false);
+                                                }}
+                                                className="py-1.5 px-2.5 rounded bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer text-center"
+                                            >
+                                                + Long Future
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    handleAddFutureLeg("SELL", chainData.futurePrice);
+                                                    setFutureDropdownOpen(false);
+                                                }}
+                                                className="py-1.5 px-2.5 rounded bg-rose-600/90 hover:bg-rose-500 text-white font-bold text-xs transition cursor-pointer text-center"
+                                            >
+                                                + Short Future
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
                         {strategyLegs.length === 0 ? (
                             /* ======================================================== */
                             /* EMPTY STRATEGY STATE: LOGIN / SIGNUP & DELTA PRESETS     */
                             /* ======================================================== */
                             <div className="rounded-xl bg-[#11141f] border border-[#1f2535] p-4 sm:p-5 flex flex-col gap-4 shadow-xl animate-in fade-in duration-150">
-                                {/* Header Branding */}
-                                <div className="flex items-center gap-3 pb-3.5 border-b border-[#1f2535]">
-                                    <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 flex items-center justify-center text-black font-black text-lg shadow-md shadow-amber-900/40">
-                                        Δ
-                                    </div>
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <h3 className="text-sm sm:text-base font-extrabold text-white tracking-tight">
-                                                Delta Strategy Studio
-                                            </h3>
-                                            <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-black uppercase tracking-wider">
-                                                {historical ? "Replay Greeks" : "Live Greeks"}
-                                            </span>
-                                        </div>
-                                        <p className="text-[11px] text-gray-400">
-                                            {historical ? "Build multi-leg options and replay their Payoff & Stop Loss" : "Deploy multi-leg options with real-time Payoff & Stop Loss"}
-                                        </p>
-                                    </div>
-                                </div>
-
                                 {/* Auth Callout (Login / Sign Up options prominent when no strategy is active) */}
                                 {!isAuthenticated ? (
                                     <div className="rounded-xl bg-gradient-to-br from-amber-950/40 via-[#141926] to-[#0f131d] border border-amber-500/30 p-4 space-y-3">
@@ -2746,14 +2571,50 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     </div>
                                 )}
 
-                                {/* 1-Click Delta Popular Strategy Presets */}
+                                {/* 1-Click Delta Popular Strategy Presets & Perpetual Futures */}
                                 <div className="space-y-2.5">
                                     <div className="flex items-center justify-between">
                                         <span className="font-extrabold text-gray-200 flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
                                             <FiZap size={13} className="text-amber-400" />
-                                            <span>1-Click Popular Strategies</span>
+                                            <span>Delta Ready-Made Strategies</span>
                                         </span>
-                                        <span className="text-[10px] text-gray-400 font-mono">Delta Presets</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setReadyMadeModalOpen(true)}
+                                            className="text-[10px] text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <span>View All (18+)</span>
+                                            <FiArrowRight size={11} />
+                                        </button>
+                                    </div>
+
+                                    {/* Quick Trade Delta Perpetual Future banner */}
+                                    <div className="p-2.5 rounded-xl bg-gradient-to-r from-purple-950/40 via-[#151928] to-indigo-950/40 border border-purple-500/30 flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <span className="px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-300 font-black text-[9px] uppercase border border-purple-500/40">FUT</span>
+                                            <div>
+                                                 <div className="font-bold text-white text-xs">{chainData.futureSymbol || `${selectedCoin}USD`} Perpetual</div>
+                                                 <div className="text-[10px] text-gray-400 font-mono">100x Max • {formatMoney(chainData.futurePrice || chainData.spotPrice, 2)}</div>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAddFutureLeg("BUY", chainData.futurePrice)}
+                                                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] transition cursor-pointer"
+                                                title="Add Long Perpetual Future Leg"
+                                            >
+                                                + Long
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAddFutureLeg("SELL", chainData.futurePrice)}
+                                                className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-[10px] transition cursor-pointer"
+                                                title="Add Short Perpetual Future Leg"
+                                            >
+                                                + Short
+                                            </button>
+                                        </div>
                                     </div>
 
                                     {loading && (!chainData.chain || chainData.chain.length === 0) ? (
@@ -2893,758 +2754,652 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                             /* ACTIVE STRATEGY STATE: CONTRACTS + PAYOFF + SL/TP + ORDER */
                             /* ======================================================== */
                             <>
-                        {/* 1. STRATEGY CONTRACTS CARD WITH DELTA EXCHANGE COIN SIZING */}
-                        <div className="rounded-xl bg-[#11141f] border border-[#1f2535] p-3.5 flex flex-col gap-3 shadow-lg">
-                            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#1f2535]">
+                        {/* 1. STRATEGY CONTRACTS CARD MATCHING DELTA EXCHANGE */}
+                        <div className="rounded-xl bg-[#111319] border border-[#202533] p-3 flex flex-col gap-2.5 shadow-xl text-white">
+                            {/* Card Header: Title + Detected Strategy Name + Collapse Chevron */}
+                            <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2">
-                                    <input
-                                        type="checkbox"
-                                        checked={strategyLegs.length > 0 && strategyLegs.every((l) => l.selected)}
-                                        onChange={(e) => handleSelectAllLegs(e.target.checked)}
-                                        className="rounded bg-[#171c2b] border-[#2d364f] accent-amber-500 text-amber-500 focus:ring-0 cursor-pointer"
-                                    />
-                                    <span className="font-extrabold text-xs text-white">
-                                        Strategy Contracts ({activeSelectedLegs.length}/{strategyLegs.length})
+                                    <h3 className="font-bold text-sm text-gray-100">Strategy Contracts</h3>
+                                    <span className="px-2 py-0.5 rounded-md bg-[#232733] text-gray-300 text-xs font-medium">
+                                        {detectedStrategyName}
                                     </span>
                                 </div>
-
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                    {/* Delta Exchange Sizing Unit Selector (Contracts vs Coins) */}
-                                    <div className="flex rounded-lg bg-[#151926] p-0.5 border border-[#2b344a] text-[10px] font-mono">
-                                        <button
-                                            onClick={() => setSizingUnit("contracts")}
-                                            className={`px-2 py-0.5 rounded font-bold transition-all cursor-pointer ${
-                                                sizingUnit === "contracts"
-                                                    ? "bg-amber-500 text-black font-extrabold shadow"
-                                                    : "text-gray-400 hover:text-white"
-                                            }`}
-                                            title="Size positions by number of contracts (1 Ctr = 0.001 BTC)"
-                                        >
-                                            Contracts
-                                        </button>
-                                        <button
-                                            onClick={() => setSizingUnit("coins")}
-                                            className={`px-2 py-0.5 rounded font-bold transition-all cursor-pointer ${
-                                                sizingUnit === "coins"
-                                                    ? "bg-amber-500 text-black font-extrabold shadow"
-                                                    : "text-gray-400 hover:text-white"
-                                            }`}
-                                            title={`Size positions in ${selectedCoin} coins`}
-                                        >
-                                            Coins ({selectedCoin})
-                                        </button>
-                                    </div>
-
-                                    {/* Multiplier control */}
-                                    <div className="flex items-center gap-1 bg-[#151926] px-1.5 py-0.5 rounded-lg border border-[#2b344a] text-xs font-mono">
-                                        <button
-                                            onClick={() => setGlobalMultiplier((prev) => Math.max(1, prev - 1))}
-                                            className="text-gray-400 hover:text-white px-1 font-bold cursor-pointer"
-                                            title="Decrease multiplier"
-                                        >
-                                            -
-                                        </button>
-                                        <span className="font-bold text-white px-1">{globalMultiplier}x</span>
-                                        <button
-                                            onClick={() => setGlobalMultiplier((prev) => prev + 1)}
-                                            className="text-gray-400 hover:text-white px-1 font-bold cursor-pointer"
-                                            title="Increase multiplier"
-                                        >
-                                            +
-                                        </button>
-                                    </div>
-
-                                    {/* Pre-built Strategy Dropdown */}
-                                    <select
-                                        onChange={(e) => {
-                                            if (e.target.value) {
-                                                handleApplyPresetStrategy(e.target.value);
-                                                e.target.value = "";
-                                            }
-                                        }}
-                                        defaultValue=""
-                                        className="rounded-lg border border-[#2b344a] bg-[#151926] px-2 py-1 text-[10px] font-semibold text-gray-300 outline-none cursor-pointer hover:border-amber-500/50"
-                                        title="Apply Pre-built Strategy"
-                                    >
-                                        <option value="" disabled>Presets ▾</option>
-                                        <option value="bull_call_spread">Bull Call Spread</option>
-                                        <option value="bear_put_spread">Bear Put Spread</option>
-                                        <option value="bull_put_spread">Bull Put Spread (Credit)</option>
-                                        <option value="bear_call_spread">Bear Call Spread (Credit)</option>
-                                        <option value="long_straddle">Long Straddle</option>
-                                        <option value="short_straddle">Short Straddle</option>
-                                        <option value="long_strangle">Long Strangle</option>
-                                        <option value="short_strangle">Short Strangle</option>
-                                        <option value="iron_condor">Iron Condor</option>
-                                        <option value="iron_butterfly">Iron Butterfly</option>
-                                    </select>
-
-                                    <button
-                                        onClick={handleClearAllLegs}
-                                        className="p-1 rounded-md text-gray-400 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer"
-                                        title="Clear All Legs"
-                                    >
-                                        <FiTrash2 size={13} />
-                                    </button>
-                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsContractsCollapsed(!isContractsCollapsed)}
+                                    className="p-1 rounded text-gray-400 hover:text-white cursor-pointer transition"
+                                    title={isContractsCollapsed ? "Expand Contracts" : "Collapse Contracts"}
+                                >
+                                    <FiChevronUp
+                                        size={16}
+                                        className={`transition-transform duration-200 ${isContractsCollapsed ? "rotate-180" : ""}`}
+                                    />
+                                </button>
                             </div>
 
-                            {/* Contract Legs List */}
-                            <div className="space-y-2.5 max-h-[300px] overflow-y-auto custom-scrollbar pr-0.5">
-                                {strategyLegs.length > 0 ? (
-                                    strategyLegs.map((leg) => {
-                                        const cVal = leg.contractValue || currentCoinConfig.defaultLot || 0.001;
-                                        const coinQty = (leg.lots || 1) * cVal * globalMultiplier;
-                                        const notionalVal = (chainData.spotPrice || 83000) * coinQty;
-                                        const premiumVal = (leg.markPrice || leg.price || 0) * coinQty;
+                            {!isContractsCollapsed && (
+                                <>
+                                    {/* Subheader: Selected Count + Multiplier + Clear All Trash */}
+                                    <div className="flex items-center justify-between text-xs text-gray-300 pt-1 border-t border-[#1b202c]">
+                                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                checked={strategyLegs.length > 0 && strategyLegs.every((l) => l.selected)}
+                                                onChange={(e) => handleSelectAllLegs(e.target.checked)}
+                                                className="w-4 h-4 rounded bg-[#171c2b] border-[#3e271a] accent-amber-500 text-amber-500 focus:ring-0 cursor-pointer"
+                                            />
+                                            <span className="font-semibold text-gray-300">
+                                                {activeSelectedLegs.length} / {strategyLegs.length} Selected
+                                            </span>
+                                        </label>
 
-                                        return (
-                                            <div
-                                                key={leg.id}
-                                                className={`p-3 rounded-xl border transition-all flex flex-col gap-2.5 text-xs ${
-                                                    leg.selected
-                                                        ? "bg-[#141926] border-[#29324a] shadow-sm ring-1 ring-amber-500/20"
-                                                        : "bg-[#0f121b] border-[#1b202e] opacity-60"
-                                                }`}
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex items-center gap-1.5 text-xs">
+                                                <span className="text-gray-400">Multiplier</span>
+                                                <div className="flex items-center bg-[#171b26] border border-[#262c3e] rounded-md px-1 py-0.5 font-mono">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setGlobalMultiplier((prev) => Math.max(1, prev - 1))}
+                                                        className="text-gray-400 hover:text-white px-1 font-bold cursor-pointer transition"
+                                                        title="Decrease multiplier"
+                                                    >
+                                                        -
+                                                    </button>
+                                                    <span className="px-1.5 font-bold text-white text-xs">{globalMultiplier}</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setGlobalMultiplier((prev) => prev + 1)}
+                                                        className="text-gray-400 hover:text-white px-1 font-bold cursor-pointer transition"
+                                                        title="Increase multiplier"
+                                                    >
+                                                        +
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <button
+                                                type="button"
+                                                onClick={handleClearAllLegs}
+                                                className="text-gray-400 hover:text-rose-400 p-1 rounded transition cursor-pointer"
+                                                title="Remove all contracts"
                                             >
-                                                {/* ROW 1: Selection, Action (BUY/SELL), Contract Name, Expiry, SL badge & Delete */}
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={leg.selected}
-                                                            onChange={() => handleToggleLegSelection(leg.id)}
-                                                            className="rounded bg-[#171c2b] border-[#2d364f] accent-amber-500 text-amber-500 focus:ring-0 cursor-pointer"
-                                                        />
+                                                <FiTrash2 size={14} />
+                                            </button>
+                                        </div>
+                                    </div>
 
-                                                        {/* B/S Action Toggle Pill */}
-                                                        <button
-                                                            onClick={() => handleUpdateLegAction(leg.id, leg.action === "BUY" ? "SELL" : "BUY")}
-                                                            className={`px-2 py-0.5 rounded font-black text-[11px] shadow transition hover:scale-105 cursor-pointer ${
-                                                                leg.action === "BUY"
-                                                                    ? "bg-emerald-600 hover:bg-emerald-500 text-white"
-                                                                    : "bg-rose-600 hover:bg-rose-500 text-white"
-                                                            }`}
-                                                            title={`Click to switch to ${leg.action === "BUY" ? "SELL" : "BUY"}`}
-                                                        >
-                                                            {leg.action}
-                                                        </button>
+                                    {/* Contract Legs List — Single-line layout matching Delta Exchange screenshot */}
+                                    <div className="space-y-2 max-h-[340px] overflow-y-auto custom-scrollbar pr-0.5">
+                                        {strategyLegs.length > 0 ? (
+                                            strategyLegs.map((leg) => {
+                                                const isSell = leg.action === "SELL";
+                                                const isFut = leg.type === "FUT";
+                                                const availableStrikes = Array.from(
+                                                    new Set([
+                                                        leg.strike,
+                                                        ...(chainData?.chain || []).map((r) => r.strike),
+                                                    ])
+                                                ).sort((a, b) => a - b);
+                                                const availableExpiries = chainData?.expiries || [
+                                                    { label: leg.expiry || "11 Nov 26" }
+                                                ];
 
-                                                        {/* Contract Strike & Right */}
-                                                        <div className="font-mono font-bold text-white text-xs flex items-center gap-1">
-                                                            <span className={leg.type === "CALL" ? "text-emerald-400" : "text-rose-400"}>
-                                                                {selectedCoin} {leg.strike.toLocaleString()} {leg.type}
+                                                return (
+                                                    <div
+                                                        key={leg.id}
+                                                        className={`px-2.5 py-2 rounded-lg border transition-all flex items-center justify-between gap-2 text-xs font-mono ${
+                                                            leg.selected
+                                                                ? "bg-[#141722] border-[#262d3f] shadow-xs"
+                                                                : "bg-[#0f1118] border-[#1b1f2b] opacity-50"
+                                                        }`}
+                                                    >
+                                                        {/* Left cluster: Checkbox + Side [S]/[B] + Type (C/P/FUT) + Strike + Expiry + Leverage */}
+                                                        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={leg.selected}
+                                                                onChange={() => handleToggleLegSelection(leg.id)}
+                                                                className="w-4 h-4 rounded bg-[#171c2b] border-[#3e271a] accent-amber-500 text-amber-500 focus:ring-0 cursor-pointer shrink-0"
+                                                            />
+
+                                                            {/* Side Badge [S] or [B] */}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleUpdateLegAction(leg.id, isSell ? "BUY" : "SELL")}
+                                                                className={`w-6 h-6 rounded flex items-center justify-center font-bold text-xs border transition cursor-pointer shrink-0 ${
+                                                                    isSell
+                                                                        ? "border-[#c2410c] bg-[#3a1a10] text-[#f97316] hover:bg-[#4d2315]"
+                                                                        : "border-[#059669] bg-[#063523] text-[#34d399] hover:bg-[#084d33]"
+                                                                }`}
+                                                                title={`Click to switch to ${isSell ? "BUY" : "SELL"}`}
+                                                            >
+                                                                {isSell ? "S" : "B"}
+                                                            </button>
+
+                                                            {/* Option Type Dropdown: C / P / FUT */}
+                                                            <ThemeSelect
+                                                                value={isFut ? "FUT" : leg.type === "CALL" ? "C" : "P"}
+                                                                onChange={(e) => {
+                                                                    const v = e.target.value;
+                                                                    handleUpdateLegType(leg.id, v === "C" ? "CALL" : v === "P" ? "PUT" : "FUT");
+                                                                }}
+                                                                aria-label="Leg option type"
+                                                                className="rounded border border-line/60 bg-surface-raised px-1.5 py-0.5 font-bold text-fg text-xs"
+                                                            >
+                                                                <option value="C">C</option>
+                                                                <option value="P">P</option>
+                                                                <option value="FUT">FUT</option>
+                                                            </ThemeSelect>
+
+                                                            {/* Strike Dropdown */}
+                                                            {!isFut ? (
+                                                                <ThemeSelect
+                                                                    value={leg.strike}
+                                                                    onChange={(e) => handleUpdateLegStrike(leg.id, Number(e.target.value))}
+                                                                    aria-label="Leg strike"
+                                                                    className="rounded border border-line/60 bg-surface-raised px-1.5 py-0.5 font-bold text-fg text-xs"
+                                                                >
+                                                                    {availableStrikes.map((stk) => (
+                                                                        <option key={stk} value={stk}>
+                                                                            {stk}
+                                                                        </option>
+                                                                    ))}
+                                                                </ThemeSelect>
+                                                            ) : (
+                                                                <span className="font-bold text-purple-300 text-xs">
+                                                                    {formatNumber(leg.strike, 0)}
+                                                                </span>
+                                                            )}
+
+                                                            {/* Expiry Dropdown (DDMMYY format) */}
+                                                            {!isFut ? (
+                                                                <ThemeSelect
+                                                                    value={leg.expiry}
+                                                                    onChange={(e) => handleUpdateLegExpiry(leg.id, e.target.value)}
+                                                                    aria-label="Leg expiry"
+                                                                    className="rounded border border-line/60 bg-surface-raised px-1.5 py-0.5 font-bold text-fg text-xs"
+                                                                >
+                                                                    {availableExpiries.map((exp, idx) => {
+                                                                        const label = typeof exp === "string" ? exp : exp.label;
+                                                                        const code = getDeltaExpiryCode(label);
+                                                                        return (
+                                                                            <option key={idx} value={label}>
+                                                                                {code}
+                                                                            </option>
+                                                                        );
+                                                                    })}
+                                                                </ThemeSelect>
+                                                            ) : (
+                                                                <span className="text-[10px] text-purple-400 font-bold">PERP</span>
+                                                            )}
+
+                                                            {/* Leverage Badge [200x] / [100x] */}
+                                                            <span className="px-1.5 py-0.5 rounded border border-[#ff9933]/60 bg-[#24170d] text-[#ff9933] text-[10px] font-bold tracking-tight shrink-0">
+                                                                {leg.leverage || currentCoinConfig.leverage || "200x"}
                                                             </span>
                                                         </div>
 
-                                                        <span className="text-[10px] text-gray-400 font-mono px-1.5 py-0.5 rounded bg-[#10141f] border border-[#23293d]">
-                                                            {leg.expiry}
-                                                        </span>
-                                                    </div>
-
-                                                    <div className="flex items-center gap-2">
-                                                        {/* BUY leg % SL badge */}
-                                                        {leg.action === "BUY" && (
-                                                            <button
-                                                                onClick={() => handleOpenLegSlModal(leg)}
-                                                                className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                                                                    leg.slPct || leg.tpPct
-                                                                        ? "bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25"
-                                                                        : "bg-[#181d2c] border-[#2b344a] text-gray-400 hover:text-white"
-                                                                }`}
-                                                                title="Configure % Stop Loss / Target"
-                                                            >
-                                                                <FiShield size={10} className={leg.slPct ? "text-rose-400" : "text-gray-400"} />
-                                                                <span>{leg.slPct ? `-${leg.slPct}% SL` : "+ SL"}</span>
-                                                            </button>
-                                                        )}
-
-                                                        {/* Remove Leg Button */}
-                                                        <button
-                                                            onClick={() => handleRemoveLeg(leg.id)}
-                                                            className="p-1 rounded-md text-gray-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
-                                                            title="Remove leg"
-                                                        >
-                                                            <FiTrash2 size={13} />
-                                                        </button>
-                                                    </div>
-                                                </div>
-
-                                                {/* ROW 2: Sizing Stepper + Lot Presets + Financial Metrics */}
-                                                <div className="pt-2 border-t border-[#1f2638] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                                                    {/* Left: Sizing Stepper & Quick Lot Presets */}
-                                                    <div className="flex items-center gap-1.5">
-                                                        <div className="flex items-center bg-[#0d1017] px-2 py-1 rounded-lg border border-[#232a3d] text-xs font-mono">
-                                                            <button
-                                                                onClick={() => handleUpdateLegLots(leg.id, -1)}
-                                                                className="text-gray-400 hover:text-white px-1 cursor-pointer font-bold"
-                                                                title="Decrease 1 contract"
-                                                            >
-                                                                -
-                                                            </button>
-
-                                                            {sizingUnit === "contracts" ? (
-                                                                <span className="text-white font-bold px-1.5">
-                                                                    {leg.lots || 1} <span className="text-gray-500 text-[10px]">Ctr</span>
+                                                        {/* Right cluster: [M] Market Price + Live Price dropdown + Trash */}
+                                                        <div className="flex items-center gap-2.5 shrink-0">
+                                                            {/* [M] Market Price badge */}
+                                                            <div className="flex items-center gap-1.5 hidden sm:flex">
+                                                                <span className="w-5 h-5 rounded flex items-center justify-center font-bold text-[10px] border border-[#ff9933]/60 bg-[#24170d] text-[#ff9933]">
+                                                                    M
                                                                 </span>
-                                                            ) : (
-                                                                <span className="text-amber-400 font-bold px-1.5">
-                                                                    {coinQty.toFixed(3)} <span className="text-gray-500 text-[10px]">{selectedCoin}</span>
+                                                                <span className="text-xs text-gray-300 font-medium font-sans">
+                                                                    Market Price
                                                                 </span>
-                                                            )}
+                                                            </div>
 
-                                                            <button
-                                                                onClick={() => handleUpdateLegLots(leg.id, 1)}
-                                                                className="text-gray-400 hover:text-white px-1 cursor-pointer font-bold"
-                                                                title="Increase 1 contract"
+                                                            {/* Price Dropdown / Selector */}
+                                                            <ThemeSelect
+                                                                value={leg.priceSource || "MARK"}
+                                                                onChange={(e) => handleSetLegPriceSource(leg.id, e.target.value)}
+                                                                className="bg-surface-raised border border-line rounded-md px-2 py-1 text-xs font-bold text-fg"
+                                                                title="Execution Price"
+                                                                aria-label="Execution price source"
                                                             >
-                                                                +
+                                                                <option value="MARK">
+                                                                    {formatNumber(leg.markPrice || leg.price, 2)} USD
+                                                                </option>
+                                                                {leg.bidPrice > 0 && (
+                                                                    <option value="BID">
+                                                                        Bid: {formatNumber(leg.bidPrice, 2)} USD
+                                                                    </option>
+                                                                )}
+                                                                {leg.askPrice > 0 && (
+                                                                    <option value="ASK">
+                                                                        Ask: {formatNumber(leg.askPrice, 2)} USD
+                                                                    </option>
+                                                                )}
+                                                            </ThemeSelect>
+
+                                                            {/* Trash button */}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveLeg(leg.id)}
+                                                                className="text-gray-400 hover:text-rose-400 p-1 transition cursor-pointer"
+                                                                title="Remove this leg"
+                                                            >
+                                                                <FiTrash2 size={14} />
                                                             </button>
                                                         </div>
-
-                                                        {/* Quick Lot Presets */}
-                                                        <div className="flex items-center gap-1 text-[10px] font-mono">
-                                                            {[1, 5, 10, 25].map((q) => (
-                                                                <button
-                                                                    key={q}
-                                                                    onClick={() => handleSetLegLots(leg.id, q)}
-                                                                    className={`px-1.5 py-0.5 rounded cursor-pointer transition ${
-                                                                        leg.lots === q
-                                                                            ? "bg-amber-500 text-black font-extrabold shadow"
-                                                                            : "bg-[#10141f] text-gray-400 hover:text-white border border-[#242c3f]"
-                                                                    }`}
-                                                                >
-                                                                    {q}
-                                                                </button>
-                                                            ))}
-                                                        </div>
                                                     </div>
-
-                                                    {/* Right: Price Sourcing & Premium */}
-                                                    <div className="flex items-center gap-2 text-gray-400 text-[10px] flex-wrap">
-                                                        <div className="flex items-center bg-[#0d1017] p-0.5 rounded border border-[#23293d]">
-                                                            <button
-                                                                onClick={() => handleSetLegPriceSource(leg.id, "MARK")}
-                                                                className={`px-1.5 py-0.2 rounded text-[9px] font-bold cursor-pointer transition ${
-                                                                    leg.priceSource === "MARK" || !leg.priceSource
-                                                                        ? "bg-amber-500 text-black font-extrabold"
-                                                                        : "text-gray-400 hover:text-white"
-                                                                }`}
-                                                                title="Use Mark Price"
-                                                            >
-                                                                Mark
-                                                            </button>
-                                                            {leg.bidPrice > 0 && (
-                                                                <button
-                                                                    onClick={() => handleSetLegPriceSource(leg.id, "BID")}
-                                                                    className={`px-1.5 py-0.2 rounded text-[9px] font-bold cursor-pointer transition ${
-                                                                        leg.priceSource === "BID"
-                                                                            ? "bg-amber-500 text-black font-extrabold"
-                                                                            : "text-gray-400 hover:text-white"
-                                                                    }`}
-                                                                    title={`Use Bid Price (${formatMoney(leg.bidPrice, 2)})`}
-                                                                >
-                                                                    Bid
-                                                                </button>
-                                                            )}
-                                                            {leg.askPrice > 0 && (
-                                                                <button
-                                                                    onClick={() => handleSetLegPriceSource(leg.id, "ASK")}
-                                                                    className={`px-1.5 py-0.2 rounded text-[9px] font-bold cursor-pointer transition ${
-                                                                        leg.priceSource === "ASK"
-                                                                            ? "bg-amber-500 text-black font-extrabold"
-                                                                            : "text-gray-400 hover:text-white"
-                                                                    }`}
-                                                                    title={`Use Ask Price (${formatMoney(leg.askPrice, 2)})`}
-                                                                >
-                                                                    Ask
-                                                                </button>
-                                                            )}
-                                                        </div>
-
-                                                        <div>
-                                                            <span className="text-gray-500">Price: </span>
-                                                            <strong className="text-white">{formatMoney(leg.price || leg.markPrice, 2)}</strong>
-                                                        </div>
-                                                        <div>
-                                                            <span className="text-gray-500">Prem: </span>
-                                                            <strong className={leg.action === "BUY" ? "text-rose-400" : "text-emerald-400"}>
-                                                                {leg.action === "BUY" ? "-" : "+"}{formatMoney(premiumVal, 2)}
-                                                            </strong>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                                );
+                                            })
+                                        ) : (
+                                            <div className="text-center py-6 text-gray-500 text-xs">
+                                                No legs added. Hover over Option Chain mark prices and click <strong>Buy</strong> or <strong>Sell</strong> to build your strategy.
                                             </div>
-                                        );
-                                    })
-                                ) : (
-                                    <div className="text-center py-6 text-gray-500 text-xs">
-                                        No legs added. Hover over Option Chain mark prices and click <strong>Buy</strong> or <strong>Sell</strong> to build your strategy.
+                                        )}
                                     </div>
-                                )}
-                            </div>
+                                </>
+                            )}
                         </div>
 
-                        {/* 2. STRATEGY PAYOFF ENGINE & METRICS CARD */}
-                        <div className="rounded-xl bg-[#11141f] border border-[#1f2535] p-3.5 flex flex-col gap-3 shadow-lg">
-                            {/* Payoff Header Tabs */}
-                            <div className="flex items-center justify-between pb-2 border-b border-[#1f2535]">
-                                <div className="flex items-center gap-2">
-                                    <span className="font-bold text-xs text-white">Strategy PayOff</span>
-                                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 font-mono font-bold">
-                                        Delta Sim
-                                    </span>
-                                </div>
-                                <div className="flex items-center bg-[#0d1017] p-0.5 rounded-lg border border-[#23293d] text-[11px]">
-                                    <button
-                                        onClick={() => setPayoffTab("chart")}
-                                        className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                                            payoffTab === "chart"
-                                                ? "bg-amber-500 text-black font-extrabold shadow"
-                                                : "text-gray-400 hover:text-gray-200"
-                                        }`}
-                                    >
-                                        PNL Chart
-                                    </button>
-                                    <button
-                                        onClick={() => setPayoffTab("greeks")}
-                                        className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                                            payoffTab === "greeks"
-                                                ? "bg-amber-500 text-black font-extrabold shadow"
-                                                : "text-gray-400 hover:text-gray-200"
-                                        }`}
-                                    >
-                                        Greeks
-                                    </button>
-                                    <button
-                                        onClick={() => setPayoffTab("pnl_table")}
-                                        className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                                            payoffTab === "pnl_table"
-                                                ? "bg-amber-500 text-black font-extrabold shadow"
-                                                : "text-gray-400 hover:text-gray-200"
-                                        }`}
-                                    >
-                                        PNL Table
-                                    </button>
-                                </div>
+                        {/* 2. STRATEGY PAYOFF ENGINE & METRICS CARD MATCHING DELTA EXCHANGE */}
+                        <div className="rounded-xl bg-[#111319] border border-[#202533] p-3 flex flex-col gap-3 shadow-xl text-white">
+                            {/* Card Header: Strategy PayOff (Selected count) + Collapse chevron */}
+                            <div className="flex items-center justify-between">
+                                <h3 className="font-bold text-sm text-gray-100">
+                                    Strategy PayOff ({activeSelectedLegs.length} / {strategyLegs.length} Selected)
+                                </h3>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsPayoffCollapsed(!isPayoffCollapsed)}
+                                    className="p-1 rounded text-gray-400 hover:text-white cursor-pointer transition"
+                                    title={isPayoffCollapsed ? "Expand PayOff" : "Collapse PayOff"}
+                                >
+                                    <FiChevronUp
+                                        size={16}
+                                        className={`transition-transform duration-200 ${isPayoffCollapsed ? "rotate-180" : ""}`}
+                                    />
+                                </button>
                             </div>
 
-                            {/* Key Stats Bar: POP, Max Profit, Max Loss, Reward/Risk, Breakeven */}
-                            <div className="grid grid-cols-5 gap-1.5 bg-[#0c0f17] p-2.5 rounded-lg border border-[#1d2334] text-center font-mono text-[11px]">
-                                <div>
-                                    <span className="text-[10px] text-gray-400 block font-sans">POP</span>
-                                    <strong className="text-emerald-400 font-bold">
-                                        {payoffMetrics.pop != null ? `${payoffMetrics.pop}%` : "—"}
-                                    </strong>
-                                </div>
-                                <div>
-                                    <span className="text-[10px] text-gray-400 block font-sans">Max Profit</span>
-                                    <strong className="text-emerald-400 font-bold">
-                                        {payoffMetrics.isMaxProfitUnlimited ? (
-                                            <span className="inline-flex items-center gap-0.5 text-emerald-300">
-                                                <span>Unlimited</span>
-                                                <span className="text-xs font-black">∞</span>
-                                            </span>
-                                        ) : (
-                                            formatMoney(payoffMetrics.maxProfit, 2)
-                                        )}
-                                    </strong>
-                                </div>
-                                <div>
-                                    <span className="text-[10px] text-gray-400 block font-sans">Max Loss</span>
-                                    <strong className="text-rose-400 font-bold">
-                                        {payoffMetrics.isMaxLossUnlimited ? (
-                                            <span className="inline-flex items-center gap-0.5 text-rose-300">
-                                                <span>Unlimited</span>
-                                                <span className="text-xs font-black">∞</span>
-                                            </span>
-                                        ) : (
-                                            formatMoney(payoffMetrics.maxLoss, 2)
-                                        )}
-                                    </strong>
-                                </div>
-                                <div>
-                                    <span className="text-[10px] text-gray-400 block font-sans">Reward / Risk</span>
-                                    <strong className="text-white font-bold">{payoffMetrics.rewardRisk}</strong>
-                                </div>
-                                <div>
-                                    <span className="text-[10px] text-gray-400 block font-sans">Breakeven</span>
-                                    <strong className="text-amber-300 font-bold text-[10px]">
-                                        {payoffMetrics.breakevens.length > 0 ? payoffMetrics.breakevens.map((b) => `$${b.toLocaleString()}`).join(", ") : "N/A"}
-                                    </strong>
-                                </div>
-                            </div>
-
-                            {/* TAB 1: Interactive Recharts Payoff Curve */}
-                            {payoffTab === "chart" && (
-                                <div className="flex flex-col bg-[#0a0d14] rounded-lg border border-[#181e2b] overflow-hidden">
-                                    <div className="h-[260px] sm:h-[300px] w-full p-2 relative">
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <ComposedChart data={payoffMetrics.chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                                                <CartesianGrid stroke="#1c2233" strokeDasharray="3 3" />
-                                                <XAxis dataKey="price" stroke="#4b5563" tick={{ fontSize: 9, fill: "#9ca3af" }} />
-                                                <YAxis stroke="#4b5563" tick={{ fontSize: 9, fill: "#9ca3af" }} />
-                                                <Tooltip
-                                                    contentStyle={{ backgroundColor: "#121622", borderColor: "#2b344a", fontSize: "11px", color: "#fff" }}
-                                                    formatter={(val) => [formatMoney(val, 1), "Payoff"]}
-                                                    labelFormatter={(lbl) => `${selectedCoin} Price: $${lbl}`}
-                                                />
-                                                <ReferenceLine y={0} stroke="#4b5563" strokeWidth={1} />
-                                                <ReferenceLine
-                                                    x={chainData.spotPrice}
-                                                    stroke="#10b981"
-                                                    strokeWidth={2}
-                                                    strokeDasharray="4 4"
-                                                    label={{
-                                                        value: `ATM Spot $${formatNumber(chainData.spotPrice, 0)}`,
-                                                        fill: "#10b981",
-                                                        fontSize: 10,
-                                                        fontWeight: "bold",
-                                                        position: "top",
-                                                    }}
-                                                />
-                                                {/* Stop Loss Marker on Chart */}
-                                                {enableStopLoss && slType === "spot_price" && slValue && (
-                                                    <ReferenceLine
-                                                        x={Number(slValue)}
-                                                        stroke="#f43f5e"
-                                                        strokeDasharray="4 4"
-                                                        strokeWidth={1.5}
-                                                        label={{ value: `SL Trigger $${slValue}`, fill: "#f43f5e", fontSize: 9, position: "top" }}
-                                                    />
-                                                )}
-                                                {enableStopLoss && slType === "mtm_loss" && slValue && (
-                                                    <ReferenceLine
-                                                        y={-Math.abs(Number(slValue))}
-                                                        stroke="#f43f5e"
-                                                        strokeDasharray="4 4"
-                                                        strokeWidth={1.5}
-                                                        label={{ value: `Max SL -$${slValue}`, fill: "#f43f5e", fontSize: 9, position: "left" }}
-                                                    />
-                                                )}
-                                                {/* Take Profit Marker on Chart */}
-                                                {enableTakeProfit && tpType === "spot_price" && tpValue && (
-                                                    <ReferenceLine
-                                                        x={Number(tpValue)}
-                                                        stroke="#10b981"
-                                                        strokeDasharray="4 4"
-                                                        strokeWidth={1.5}
-                                                        label={{ value: `TP Target $${tpValue}`, fill: "#10b981", fontSize: 9, position: "top" }}
-                                                    />
-                                                )}
-                                                {enableTakeProfit && tpType === "mtm_profit" && tpValue && (
-                                                    <ReferenceLine
-                                                        y={Math.abs(Number(tpValue))}
-                                                        stroke="#10b981"
-                                                        strokeDasharray="4 4"
-                                                        strokeWidth={1.5}
-                                                        label={{ value: `Target TP +$${tpValue}`, fill: "#10b981", fontSize: 9, position: "left" }}
-                                                    />
-                                                )}
-                                                <Area type="monotone" dataKey="profitArea" fill="#10b981" fillOpacity={0.2} stroke="none" />
-                                                <Area type="monotone" dataKey="lossArea" fill="#ef4444" fillOpacity={0.2} stroke="none" />
-                                                <Line type="monotone" dataKey="expiryPnl" stroke="#10b981" strokeWidth={2} dot={false} name="On Expiry" />
-                                                <Line type="monotone" dataKey="targetPnl" stroke="#f59e0b" strokeWidth={1.5} strokeDasharray="4 4" dot={false} name="On Target" />
-                                            </ComposedChart>
-                                        </ResponsiveContainer>
-                                    </div>
-
-                                    {/* StockMojo-style bottom metrics strip */}
-                                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[#1f2535] bg-[#0c0f17] px-3.5 py-2 text-xs font-mono">
-                                        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-                                            <span className="flex items-center gap-1.5 text-emerald-400">
-                                                <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 shadow-xs shadow-emerald-500/50" />
-                                                ● Expiry P&L
-                                            </span>
-                                            <span className="flex items-center gap-1.5 text-amber-400">
-                                                <span className="inline-block h-0.5 w-3 border-b-2 border-dashed border-amber-400" />
-                                                - - Target P&L
-                                            </span>
-                                            <span className="flex items-center gap-1 text-gray-400">
-                                                Spot: <strong className="text-white font-bold">${formatNumber(chainData.spotPrice, 2)}</strong>
-                                            </span>
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-3.5 text-xs font-bold">
-                                            <span>
-                                                <span className="text-gray-400 font-sans font-normal">P&L at spot (Expiry): </span>
-                                                <span className={payoffMetrics.spotExpiryPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                                                    {payoffMetrics.spotExpiryPnl >= 0 ? "+" : ""}{formatMoney(payoffMetrics.spotExpiryPnl, currency === "INR" ? 0 : 2)}
-                                                </span>
-                                            </span>
-                                            <span>
-                                                <span className="text-gray-400 font-sans font-normal">P&L at spot (Target): </span>
-                                                <span className={payoffMetrics.spotTargetPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                                                    {payoffMetrics.spotTargetPnl >= 0 ? "+" : ""}{formatMoney(payoffMetrics.spotTargetPnl, currency === "INR" ? 0 : 2)}
-                                                </span>
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* TAB 2: Greeks Dashboard */}
-                            {payoffTab === "greeks" && (
-                                <div className="p-3 bg-[#0a0d14] rounded-lg border border-[#181e2b] flex flex-col gap-3 font-mono">
-                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                        <div className="p-2.5 rounded-lg bg-[#11141f] border border-[#1f2535] text-center">
-                                            <span className="text-[10px] text-gray-400 font-sans block">Net Delta (Δ)</span>
-                                            <strong className={`text-xs font-bold ${strategyGreeks.delta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                                                {strategyGreeks.delta >= 0 ? "+" : ""}{strategyGreeks.delta.toFixed(4)}
-                                            </strong>
-                                            <span className="text-[9px] text-gray-500 block font-sans">Directional</span>
-                                        </div>
-                                        <div className="p-2.5 rounded-lg bg-[#11141f] border border-[#1f2535] text-center">
-                                            <span className="text-[10px] text-gray-400 font-sans block">Net Theta (Θ)</span>
-                                            <strong className={`text-xs font-bold ${strategyGreeks.theta >= 0 ? "text-emerald-400" : "text-amber-400"}`}>
-                                                {strategyGreeks.theta >= 0 ? "+" : ""}${formatNumber(strategyGreeks.theta, 2)}/d
-                                            </strong>
-                                            <span className="text-[9px] text-gray-500 block font-sans">Time Decay</span>
-                                        </div>
-                                        <div className="p-2.5 rounded-lg bg-[#11141f] border border-[#1f2535] text-center">
-                                            <span className="text-[10px] text-gray-400 font-sans block">Net Gamma (Γ)</span>
-                                            <strong className="text-xs font-bold text-blue-400">
-                                                {strategyGreeks.gamma >= 0 ? "+" : ""}{strategyGreeks.gamma.toFixed(6)}
-                                            </strong>
-                                            <span className="text-[9px] text-gray-500 block font-sans">Delta Accel</span>
-                                        </div>
-                                        <div className="p-2.5 rounded-lg bg-[#11141f] border border-[#1f2535] text-center">
-                                            <span className="text-[10px] text-gray-400 font-sans block">Net Vega (ν)</span>
-                                            <strong className={`text-xs font-bold ${strategyGreeks.vega >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                                                {strategyGreeks.vega >= 0 ? "+" : ""}${formatNumber(strategyGreeks.vega, 2)}
-                                            </strong>
-                                            <span className="text-[9px] text-gray-500 block font-sans">1% IV Move</span>
-                                        </div>
-                                    </div>
-
-                                    {/* Leg-by-leg Greeks Table */}
-                                    <div className="overflow-x-auto custom-scrollbar max-h-[140px]">
-                                        <table className="w-full text-center text-[10px]">
-                                            <thead>
-                                                <tr className="text-gray-500 border-b border-[#1c2233]">
-                                                    <th className="py-1 text-left">Leg</th>
-                                                    <th className="py-1">Side</th>
-                                                    <th className="py-1">Delta</th>
-                                                    <th className="py-1">Theta</th>
-                                                    <th className="py-1">Gamma</th>
-                                                    <th className="py-1">Vega</th>
-                                                    <th className="py-1">IV</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-[#171c2a]">
-                                                {activeSelectedLegs.map((leg) => (
-                                                    <tr key={leg.id} className="hover:bg-[#131724]">
-                                                        <td className="py-1.5 text-left text-white font-bold">
-                                                            {leg.strike.toLocaleString()} {leg.type}
-                                                        </td>
-                                                        <td className="py-1.5">
-                                                            <span className={leg.action === "BUY" ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
-                                                                {leg.action}
-                                                            </span>
-                                                        </td>
-                                                        <td className="py-1.5 text-gray-300">{Number(leg.delta || 0.5).toFixed(2)}</td>
-                                                        <td className="py-1.5 text-gray-300">{Number(leg.theta || -1.5).toFixed(1)}</td>
-                                                        <td className="py-1.5 text-gray-300">{Number(leg.gamma || 0.0002).toFixed(4)}</td>
-                                                        <td className="py-1.5 text-gray-300">{Number(leg.vega || 3.0).toFixed(1)}</td>
-                                                        <td className="py-1.5 text-amber-400">{Number(leg.iv || 22).toFixed(1)}%</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* TAB 3: PnL Table */}
-                            {payoffTab === "pnl_table" && (
-                                <div className="h-[185px] overflow-y-auto bg-[#0a0d14] rounded-lg p-2 font-mono text-[10px] text-gray-300 custom-scrollbar">
-                                    <table className="w-full text-center">
-                                        <thead>
-                                            <tr className="text-gray-500 border-b border-[#1c2233]">
-                                                <th className="py-1">{selectedCoin} Price</th>
-                                                <th className="py-1">Expiry PnL</th>
-                                                <th className="py-1">Target PnL</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {payoffMetrics.chartData.slice(0, 30).map((pt, i) => (
-                                                <tr key={i} className="hover:bg-[#141926]">
-                                                    <td className="py-0.5">${pt.price}</td>
-                                                    <td className={pt.expiryPnl >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
-                                                        {formatMoney(pt.expiryPnl, currency === "INR" ? 0 : 2)}
-                                                    </td>
-                                                    <td className={pt.targetPnl >= 0 ? "text-amber-400" : "text-rose-400"}>
-                                                        {formatMoney(pt.targetPnl, currency === "INR" ? 0 : 2)}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-
-                            {/* Target Price Simulation Slider */}
-                            <div className="bg-[#0b0e14] p-2.5 rounded-lg border border-[#1b2130] flex flex-col gap-1.5 text-xs">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-gray-400 text-[11px]">
-                                        {selectedCoin} Target Price: <strong className="text-white font-mono">${formatNumber(targetPrice)}</strong>
-                                    </span>
-                                    <button
-                                        onClick={() => setTargetPrice(chainData.spotPrice || 83025.0)}
-                                        className="text-[10px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
-                                    >
-                                        Reset
-                                    </button>
-                                </div>
-
-                                <input
-                                    type="range"
-                                    min={(chainData.spotPrice || 83025.0) * 0.8}
-                                    max={(chainData.spotPrice || 83025.0) * 1.2}
-                                    step={10}
-                                    value={targetPrice}
-                                    onChange={(e) => setTargetPrice(Number(e.target.value))}
-                                    className="w-full accent-amber-500 cursor-pointer"
-                                />
-
-                                <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#1b2130]">
-                                    <div>
-                                        <div className="flex items-center justify-between text-[10px] text-gray-400">
-                                            <span>Date: <strong className="text-white font-mono">{targetDaysAhead}d ahead</strong></span>
-                                            <button onClick={() => setTargetDaysAhead(0)} className="text-amber-400 hover:text-amber-300 font-bold cursor-pointer">Today</button>
-                                        </div>
-                                        <input
-                                            type="range"
-                                            min="0"
-                                            max="30"
-                                            step="1"
-                                            value={targetDaysAhead}
-                                            onChange={(e) => setTargetDaysAhead(Number(e.target.value))}
-                                            className="w-full accent-amber-500 cursor-pointer h-1.5"
-                                            title="Simulate time decay days ahead"
-                                        />
-                                    </div>
-                                    <div>
-                                        <div className="flex items-center justify-between text-[10px] text-gray-400">
-                                            <span>IV Shift: <strong className={`font-mono font-bold ${targetIvShift > 0 ? "text-emerald-400" : targetIvShift < 0 ? "text-rose-400" : "text-white"}`}>{targetIvShift >= 0 ? `+${targetIvShift}%` : `${targetIvShift}%`}</strong></span>
-                                            <button onClick={() => setTargetIvShift(0)} className="text-amber-400 hover:text-amber-300 font-bold cursor-pointer">0%</button>
-                                        </div>
-                                        <input
-                                            type="range"
-                                            min="-30"
-                                            max="30"
-                                            step="1"
-                                            value={targetIvShift}
-                                            onChange={(e) => setTargetIvShift(Number(e.target.value))}
-                                            className="w-full accent-amber-500 cursor-pointer h-1.5"
-                                            title="Volatility Shock Simulator (Vega Stress Test)"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center justify-between text-[10px] pt-1">
-                                    <span className="text-gray-400">Projected PnL at Target:</span>
-                                    <strong className={targetPricePnl >= 0 ? "text-emerald-400 font-mono" : "text-rose-400 font-mono"}>
-                                        {targetPricePnl >= 0 ? "+" : ""}{formatMoney(targetPricePnl, 2)}
-                                    </strong>
-                                </div>
-                            </div>
-
-                            {/* Order Margin, Funds Required, Margin Benefit & Available Margin */}
-                            <div className="pt-2 border-t border-[#1f2535] flex flex-col gap-2.5">
-                                <div className="flex flex-wrap items-center justify-between text-xs text-gray-400 font-mono gap-y-1">
-                                    <div className="flex flex-wrap items-center gap-2.5">
-                                        <span>
-                                            Order Margin: <strong className="text-white">{formatMoney(payoffMetrics.orderMargin, 2)}</strong>
-                                        </span>
-                                        <span>
-                                            Funds Req: <strong className="text-amber-300">{formatMoney(payoffMetrics.fundsRequired, 2)}</strong>
-                                        </span>
-                                        {payoffMetrics.marginBenefit > 0 && (
-                                            <span className="text-[10px] font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-1.5 py-0.5 rounded">
-                                                Hedge Save: {formatMoney(payoffMetrics.marginBenefit, 2)}
-                                            </span>
-                                        )}
-                                    </div>
-                                    <span>
-                                        Available: <strong className="text-emerald-400">{formatMoney(demoBalance, 0)}</strong>
-                                    </span>
-                                </div>
-
-                                {/* Compact Stop Loss & Target Status Bar with Small Trigger Button */}
-                                <div className="flex items-center justify-between text-xs bg-[#0c0f17] p-2.5 rounded-xl border border-[#20273a] shadow-xs">
-                                    <div className="flex items-center gap-2">
-                                        <div className={`p-1.5 rounded-lg ${enableStopLoss ? "bg-rose-500/20 text-rose-400" : "bg-gray-800 text-gray-500"}`}>
-                                            <FiShield size={13} />
-                                        </div>
+                            {!isPayoffCollapsed && (
+                                <>
+                                    {/* 4 Metrics Strip matching screenshot: Max Profit, Max Loss, Reward / Risk, Breakeven */}
+                                    <div className="grid grid-cols-4 gap-2 pt-1 border-t border-[#1b202c] text-xs">
                                         <div>
-                                            <div className="flex items-center gap-1.5 font-bold text-[11px] text-white">
-                                                <span>Stop Loss:</span>
-                                                <span className={enableStopLoss ? "text-rose-400 font-mono" : "text-gray-500 font-normal"}>
-                                                    {enableStopLoss
-                                                        ? slType === "mtm_loss"
-                                                            ? `-${formatMoney(slValue, 0)} MTM`
-                                                            : slType === "pct_loss"
-                                                            ? `-${slValue}% Loss`
-                                                            : `Spot ${formatMoney(slValue, 0)}`
-                                                        : "Disabled"}
+                                            <span className="text-[11px] text-gray-400 block font-sans">Max Profit</span>
+                                            <strong className="text-xs font-bold text-emerald-400 font-mono">
+                                                {payoffMetrics.isMaxProfitUnlimited ? (
+                                                    "Unlimited"
+                                                ) : (
+                                                    `${formatNumber(payoffMetrics.maxProfit, 2)} USD`
+                                                )}
+                                            </strong>
+                                        </div>
+
+                                        <div>
+                                            <span className="text-[11px] text-gray-400 block font-sans">Max Loss</span>
+                                            <strong className="text-xs font-bold text-rose-400 font-mono">
+                                                {payoffMetrics.isMaxLossUnlimited ? (
+                                                    "Unlimited"
+                                                ) : (
+                                                    `${formatNumber(payoffMetrics.maxLoss, 2)} USD`
+                                                )}
+                                            </strong>
+                                        </div>
+
+                                        <div>
+                                            <span className="text-[11px] text-gray-400 block font-sans">Reward / Risk</span>
+                                            <strong className="text-xs font-bold text-gray-200 font-mono">
+                                                {payoffMetrics.rewardRisk === "N/A" || payoffMetrics.rewardRisk === "Unlimited"
+                                                    ? "NA"
+                                                    : payoffMetrics.rewardRisk}
+                                            </strong>
+                                        </div>
+
+                                        <div>
+                                            <span className="text-[11px] text-gray-400 block font-sans">Breakeven</span>
+                                            <strong className="text-xs font-bold text-gray-200 font-mono truncate block" title={payoffMetrics.breakevens?.join(", ")}>
+                                                {payoffMetrics.breakevens && payoffMetrics.breakevens.length > 0
+                                                    ? payoffMetrics.breakevens.map((b) => Number(b).toFixed(2)).join(", ")
+                                                    : "NA"}
+                                            </strong>
+                                        </div>
+                                    </div>
+
+                                    {/* View Tabs: PNL Chart | PNL Table | Greeks Table */}
+                                    <div className="flex items-center rounded-lg bg-[#0c0e14] border border-[#212635] p-1 text-xs font-semibold">
+                                        <button
+                                            type="button"
+                                            onClick={() => setPayoffTab("chart")}
+                                            className={`flex-1 py-1.5 rounded-md transition-all cursor-pointer text-center ${
+                                                payoffTab === "chart"
+                                                    ? "border border-amber-500/80 bg-[#211a14] text-amber-400 font-bold shadow-xs"
+                                                    : "text-gray-400 hover:text-white"
+                                            }`}
+                                        >
+                                            PNL Chart
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPayoffTab("pnl_table")}
+                                            className={`flex-1 py-1.5 rounded-md transition-all cursor-pointer text-center ${
+                                                payoffTab === "pnl_table"
+                                                    ? "border border-amber-500/80 bg-[#211a14] text-amber-400 font-bold shadow-xs"
+                                                    : "text-gray-400 hover:text-white"
+                                            }`}
+                                        >
+                                            PNL Table
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPayoffTab("greeks")}
+                                            className={`flex-1 py-1.5 rounded-md transition-all cursor-pointer text-center ${
+                                                payoffTab === "greeks"
+                                                    ? "border border-amber-500/80 bg-[#211a14] text-amber-400 font-bold shadow-xs"
+                                                    : "text-gray-400 hover:text-white"
+                                            }`}
+                                        >
+                                            Greeks Table
+                                        </button>
+                                    </div>
+
+                                    {/* TAB 1: PNL Chart with Dual Y-Axis and Open Interest Bars */}
+                                    {payoffTab === "chart" && (
+                                        <div className="flex flex-col bg-[#0a0d13] rounded-lg border border-[#1b202c] overflow-hidden">
+                                            {/* Legend Bar: — On Expiry Date | Current Spot Price 74008.30 | — On Target Date */}
+                                            <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-gray-300 py-2 border-b border-[#1b202c] font-mono">
+                                                <span className="flex items-center gap-1.5 text-teal-400 font-semibold">
+                                                    <span className="w-3.5 h-0.5 bg-teal-400 rounded-full inline-block" />
+                                                    <span>On Expiry Date</span>
+                                                </span>
+                                                <span className="text-gray-600 hidden sm:inline">|</span>
+                                                <span className="text-gray-300 font-semibold">
+                                                    Current Spot Price <strong className="text-white font-mono">{formatNumber(chainData.spotPrice || 74008.30, 2)}</strong>
+                                                </span>
+                                                <span className="text-gray-600 hidden sm:inline">|</span>
+                                                <span className="flex items-center gap-1.5 text-orange-400 font-semibold">
+                                                    <span className="w-3.5 h-0.5 bg-orange-400 rounded-full inline-block" />
+                                                    <span>On Target Date</span>
                                                 </span>
                                             </div>
-                                            {enableTakeProfit && (
-                                                <div className="text-[10px] text-emerald-400 font-mono">
-                                                    Target: {tpType === "mtm_profit" ? `+${formatMoney(tpValue, 0)} MTM` : tpType === "pct_profit" ? `+${tpValue}%` : `Spot ${formatMoney(tpValue, 0)}`}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
 
-                                    {/* Small Dialog Opener Button */}
+                                            <div className="h-[260px] sm:h-[290px] w-full p-2 relative">
+                                                <ResponsiveContainer width="100%" height="100%">
+                                                    <ComposedChart data={payoffMetrics.chartData} margin={{ top: 10, right: 35, left: 10, bottom: 0 }}>
+                                                        <CartesianGrid stroke="#171b26" strokeDasharray="3 3" />
+                                                        <XAxis dataKey="price" stroke="#4b5563" tick={{ fontSize: 9, fill: "#9ca3af" }} />
+                                                        
+                                                        {/* Left Y-Axis: Profit / Loss (USD) */}
+                                                        <YAxis
+                                                            yAxisId="pnl"
+                                                            stroke="#4b5563"
+                                                            tick={{ fontSize: 9, fill: "#9ca3af" }}
+                                                            tickFormatter={(val) => Number(val).toFixed(2)}
+                                                        />
+
+                                                        {/* Right Y-Axis: Open Interest */}
+                                                        <YAxis
+                                                            yAxisId="oi"
+                                                            orientation="right"
+                                                            stroke="#4b5563"
+                                                            tick={{ fontSize: 9, fill: "#9ca3af" }}
+                                                            tickFormatter={(val) => {
+                                                                if (val >= 1e6) return `${(val / 1e6).toFixed(1)}M`;
+                                                                if (val >= 1e3) return `${(val / 1e3).toFixed(0)}K`;
+                                                                return val;
+                                                            }}
+                                                        />
+
+                                                        <Tooltip
+                                                            contentStyle={{ backgroundColor: "#121622", borderColor: "#2b344a", fontSize: "11px", color: "#fff" }}
+                                                            formatter={(val, name) => [
+                                                                name === "callOi" || name === "putOi"
+                                                                    ? formatCompact(val)
+                                                                    : formatMoney(val, 2),
+                                                                name === "callOi" ? "Call OI" : name === "putOi" ? "Put OI" : name
+                                                            ]}
+                                                            labelFormatter={(lbl) => `${selectedCoin} Price: $${lbl}`}
+                                                        />
+
+                                                        <ReferenceLine yAxisId="pnl" y={0} stroke="#374151" strokeWidth={1} />
+                                                        <ReferenceLine
+                                                            yAxisId="pnl"
+                                                            x={chainData.spotPrice}
+                                                            stroke="#14b8a6"
+                                                            strokeWidth={2}
+                                                        />
+
+                                                        {/* Open Interest Bars on secondary Y-axis */}
+                                                        <Bar yAxisId="oi" dataKey="callOi" fill="#059669" opacity={0.6} barSize={6} name="Call OI" />
+                                                        <Bar yAxisId="oi" dataKey="putOi" fill="#dc2626" opacity={0.6} barSize={6} name="Put OI" />
+
+                                                        {/* Payoff Area & Lines */}
+                                                        <Area yAxisId="pnl" type="monotone" dataKey="profitArea" fill="#047857" fillOpacity={0.25} stroke="none" />
+                                                        <Area yAxisId="pnl" type="monotone" dataKey="lossArea" fill="#b91c1c" fillOpacity={0.25} stroke="none" />
+                                                        <Line yAxisId="pnl" type="monotone" dataKey="expiryPnl" stroke="#14b8a6" strokeWidth={2.5} dot={false} name="On Expiry Date" />
+                                                        <Line yAxisId="pnl" type="monotone" dataKey="targetPnl" stroke="#f97316" strokeWidth={2} dot={false} name="On Target Date" />
+                                                    </ComposedChart>
+                                                </ResponsiveContainer>
+                                            </div>
+
+                                            {/* Target Date Simulator & Vega Stress Test Controls */}
+                                            <div className="p-2.5 bg-[#0e111a] border-t border-[#1b202c] space-y-2 text-xs">
+                                                <div className="flex items-center justify-between text-[11px] text-gray-400 font-mono">
+                                                    <span>Target Price: <strong className="text-white">${formatNumber(targetPrice)}</strong></span>
+                                                    <span>PnL at Target: <strong className={targetPricePnl >= 0 ? "text-emerald-400" : "text-rose-400"}>{targetPricePnl >= 0 ? "+" : ""}{formatMoney(targetPricePnl, 2)}</strong></span>
+                                                </div>
+                                                <input
+                                                    type="range"
+                                                    min={(chainData.spotPrice || 74000) * 0.8}
+                                                    max={(chainData.spotPrice || 74000) * 1.2}
+                                                    step={10}
+                                                    value={targetPrice}
+                                                    onChange={(e) => setTargetPrice(Number(e.target.value))}
+                                                    className="w-full accent-amber-500 cursor-pointer h-1.5"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* TAB 2: PNL Table */}
+                                    {payoffTab === "pnl_table" && (
+                                        <div className="h-[260px] overflow-y-auto bg-[#0a0d13] rounded-lg p-2 font-mono text-[11px] text-gray-300 custom-scrollbar border border-[#1b202c]">
+                                            <table className="w-full text-center">
+                                                <thead>
+                                                    <tr className="text-gray-400 border-b border-[#1c2233]">
+                                                        <th className="py-1">{selectedCoin} Price</th>
+                                                        <th className="py-1">Expiry PnL</th>
+                                                        <th className="py-1">Target PnL</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {payoffMetrics.chartData.slice(0, 40).map((pt, i) => (
+                                                        <tr key={i} className="hover:bg-[#141926]">
+                                                            <td className="py-1 text-white">${pt.price}</td>
+                                                            <td className={pt.expiryPnl >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                                                                {formatMoney(pt.expiryPnl, 2)}
+                                                            </td>
+                                                            <td className={pt.targetPnl >= 0 ? "text-amber-400" : "text-rose-400"}>
+                                                                {formatMoney(pt.targetPnl, 2)}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+
+                                    {/* TAB 3: Greeks Table */}
+                                    {payoffTab === "greeks" && (
+                                        <div className="p-3 bg-[#0a0d13] rounded-lg border border-[#1b202c] flex flex-col gap-3 font-mono text-xs">
+                                            <div className="grid grid-cols-4 gap-2 text-center">
+                                                <div className="p-2 rounded bg-[#11141f] border border-[#1f2535]">
+                                                    <span className="text-[10px] text-gray-400 block font-sans">Net Delta</span>
+                                                    <strong className={`text-xs font-bold ${strategyGreeks.delta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                                                        {strategyGreeks.delta >= 0 ? "+" : ""}{strategyGreeks.delta.toFixed(4)}
+                                                    </strong>
+                                                </div>
+                                                <div className="p-2 rounded bg-[#11141f] border border-[#1f2535]">
+                                                    <span className="text-[10px] text-gray-400 block font-sans">Net Theta</span>
+                                                    <strong className={`text-xs font-bold ${strategyGreeks.theta >= 0 ? "text-emerald-400" : "text-amber-400"}`}>
+                                                        {strategyGreeks.theta >= 0 ? "+" : ""}${formatNumber(strategyGreeks.theta, 2)}/d
+                                                    </strong>
+                                                </div>
+                                                <div className="p-2 rounded bg-[#11141f] border border-[#1f2535]">
+                                                    <span className="text-[10px] text-gray-400 block font-sans">Net Gamma</span>
+                                                    <strong className="text-xs font-bold text-blue-400">
+                                                        {strategyGreeks.gamma.toFixed(6)}
+                                                    </strong>
+                                                </div>
+                                                <div className="p-2 rounded bg-[#11141f] border border-[#1f2535]">
+                                                    <span className="text-[10px] text-gray-400 block font-sans">Net Vega</span>
+                                                    <strong className={`text-xs font-bold ${strategyGreeks.vega >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                                                        {strategyGreeks.vega >= 0 ? "+" : ""}${formatNumber(strategyGreeks.vega, 2)}
+                                                    </strong>
+                                                </div>
+                                            </div>
+
+                                            <div className="overflow-x-auto custom-scrollbar max-h-[140px]">
+                                                <table className="w-full text-center text-[10px]">
+                                                    <thead>
+                                                        <tr className="text-gray-400 border-b border-[#1c2233]">
+                                                            <th className="py-1 text-left">Leg</th>
+                                                            <th className="py-1">Side</th>
+                                                            <th className="py-1">Delta</th>
+                                                            <th className="py-1">Theta</th>
+                                                            <th className="py-1">Gamma</th>
+                                                            <th className="py-1">Vega</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-[#171c2a]">
+                                                        {activeSelectedLegs.map((leg) => (
+                                                            <tr key={leg.id} className="hover:bg-[#131724]">
+                                                                <td className="py-1 text-left text-white font-bold">
+                                                                    {leg.strike} {leg.type}
+                                                                </td>
+                                                                <td className={`py-1 font-bold ${leg.action === "BUY" ? "text-emerald-400" : "text-rose-400"}`}>
+                                                                    {leg.action}
+                                                                </td>
+                                                                <td className="py-1 text-gray-300">{Number(leg.delta || 0).toFixed(2)}</td>
+                                                                <td className="py-1 text-gray-300">{Number(leg.theta || 0).toFixed(1)}</td>
+                                                                <td className="py-1 text-gray-300">{Number(leg.gamma || 0).toFixed(4)}</td>
+                                                                <td className="py-1 text-gray-300">{Number(leg.vega || 0).toFixed(1)}</td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Small Dialog Opener for SL/TP */}
+                                    <div className="flex items-center justify-between text-xs bg-[#0c0f17] p-2 rounded-lg border border-[#1b202c]">
+                                        <div className="flex items-center gap-1.5 text-gray-400 text-[11px]">
+                                            <FiShield size={12} className={enableStopLoss ? "text-rose-400" : "text-gray-500"} />
+                                            <span>Risk Controls:</span>
+                                            <span className={enableStopLoss ? "text-rose-400 font-mono font-bold" : "text-gray-500"}>
+                                                {enableStopLoss ? `${slType === "mtm_loss" ? `-$${slValue} MTM` : `-${slValue}%`} SL` : "Disabled"}
+                                            </span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsSlModalOpen(true)}
+                                            className="px-2 py-0.5 rounded bg-[#141926] hover:bg-[#1f2638] text-amber-300 border border-amber-500/30 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <FiSliders size={10} className="text-amber-400" />
+                                            <span>Config SL/TP</span>
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+
+                        {/* 3. EXECUTION FOOTER MATCHING DELTA EXCHANGE SCREENSHOT */}
+                        <div className="rounded-xl overflow-hidden bg-[#12141a] border border-[#212635] shadow-2xl flex flex-col">
+                            {/* Red Warning Banner when demoBalance < orderMargin */}
+                            {demoBalance < (payoffMetrics.orderMargin || 1) && (
+                                <div className="bg-[#381010] border-b border-rose-900/60 px-3.5 py-2.5 flex items-center justify-between text-xs">
+                                    <div className="flex items-center gap-2 text-[#ef5350] font-medium">
+                                        <FiAlertCircle size={15} className="shrink-0 text-[#ef5350]" />
+                                        <span>Insufficient balance to place this order</span>
+                                    </div>
                                     <button
-                                        onClick={() => setIsSlModalOpen(true)}
-                                        className="px-2.5 py-1 rounded-lg bg-[#141926] hover:bg-[#1f2638] text-amber-300 hover:text-white border border-amber-500/30 text-xs font-bold transition-all flex items-center gap-1 shadow-xs cursor-pointer"
+                                        type="button"
+                                        onClick={() => {
+                                            setDemoBalance((prev) => prev + 10000);
+                                        }}
+                                        className="text-[#ff9933] hover:underline font-bold cursor-pointer text-xs shrink-0"
                                     >
-                                        <FiSliders size={11} className="text-amber-400" />
-                                        <span>Config SL/TP</span>
+                                        + Add Funds
                                     </button>
                                 </div>
+                            )}
 
-                                {orderSuccessMsg && (
-                                    <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center justify-between gap-2 shadow-xs animate-in fade-in">
-                                        <div className="flex items-center gap-2">
-                                            <FiCheckCircle size={14} className="text-emerald-400 shrink-0" />
-                                            <span>{orderSuccessMsg}</span>
-                                        </div>
-                                        <Link
-                                            to="/paper-trade"
-                                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shrink-0 flex items-center gap-1 shadow transition hover:scale-105"
-                                        >
-                                            <span>View in Paper Trade</span>
-                                            <FiExternalLink size={11} />
-                                        </Link>
-                                    </div>
-                                )}
-
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        onClick={handlePlaceOrder}
-                                        disabled={activeSelectedLegs.length === 0}
-                                        className="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 text-black font-black text-sm shadow-lg shadow-amber-950/40 transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer hover:scale-[1.01]"
-                                    >
-                                        <span>Execute Strategy with Stop Loss</span>
-                                        <span className="text-xs px-2 py-0.5 rounded bg-black/20 font-mono">
-                                            ({activeSelectedLegs.length} Legs)
+                            {/* Order Margin Row & Large Place Order CTA Button */}
+                            <div className="p-3.5 flex flex-wrap items-center justify-between gap-3 bg-[#11141c]">
+                                {/* Left Column: Order Margin with refresh & Available Margin */}
+                                <div className="flex flex-col gap-1.5 font-mono">
+                                    <div className="flex items-center gap-2 text-xs">
+                                        <span className="text-gray-400 flex items-center gap-1 font-sans">
+                                            Order Margin
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setRefreshing(true);
+                                                    setTimeout(() => setRefreshing(false), 300);
+                                                }}
+                                                className="text-amber-400 hover:text-amber-300 cursor-pointer ml-0.5"
+                                                title="Recalculate margin"
+                                            >
+                                                <FiRefreshCw size={11} className={refreshing ? "animate-spin" : ""} />
+                                            </button>
                                         </span>
-                                    </button>
+                                        <span className="text-gray-400 ml-1">
+                                            <span
+                                                className="underline decoration-dotted text-gray-400 cursor-pointer hover:text-white mr-1.5 font-sans"
+                                                title="Cross-margining portfolio margin benefit"
+                                            >
+                                                Reduce ?
+                                            </span>
+                                            <strong className="text-white font-bold">
+                                                ${formatNumber(payoffMetrics.orderMargin ?? 0, 2)}
+                                            </strong>
+                                        </span>
+                                    </div>
 
+                                    <div className="flex items-center gap-2 text-xs">
+                                        <span className="text-gray-400 font-sans">Available Margin</span>
+                                        <strong className="text-white font-bold ml-auto">
+                                            ${formatNumber(demoBalance || 0, 0)}
+                                        </strong>
+                                    </div>
+                                </div>
+
+                                {/* Right CTA Button: Place Order (activeLegs) */}
+                                <button
+                                    type="button"
+                                    onClick={handlePlaceOrder}
+                                    disabled={activeSelectedLegs.length === 0}
+                                    className="flex-1 sm:flex-none min-w-[180px] py-3 px-5 rounded-lg bg-[#5a2e12] hover:bg-[#6e3715] text-[#ffc599] border border-[#85431b] font-bold text-sm shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                                    title="Place Virtual Paper Trade Order"
+                                >
+                                    <span>Place Order</span>
+                                    <span>({activeSelectedLegs.length})</span>
+                                </button>
+                            </div>
+
+                            {/* Order Success notification banner */}
+                            {orderSuccessMsg && (
+                                <div className="p-2.5 bg-emerald-950/60 border-t border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <FiCheckCircle size={14} className="text-emerald-400 shrink-0" />
+                                        <span>{orderSuccessMsg}</span>
+                                    </div>
                                     <Link
                                         to="/paper-trade"
-                                        className="px-3 py-3 rounded-xl bg-[#181d2c] hover:bg-[#22293d] border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-xs shrink-0"
-                                        title="Open Central Paper Trade Workstation"
+                                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shrink-0 flex items-center gap-1 shadow transition"
                                     >
-                                        <FiExternalLink size={14} />
-                                        <span className="hidden sm:inline">Paper Trade</span>
+                                        <span>View Position</span>
+                                        <FiExternalLink size={11} />
                                     </Link>
                                 </div>
-                            </div>
+                            )}
                         </div>
                             </>
                         )}
@@ -3820,9 +3575,15 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         <div className="flex items-center gap-1.5 font-mono font-bold text-white text-xs">
                                                             <span>{pos.coinSymbol || "BTC"}</span>
                                                             <span className={`px-1.5 py-0.2 rounded text-[10px] font-black ${
-                                                                pos.type === "CALL" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"
+                                                                pos.type === "FUT"
+                                                                    ? "bg-purple-500/20 text-purple-300"
+                                                                    : pos.type === "CALL"
+                                                                    ? "bg-emerald-500/20 text-emerald-400"
+                                                                    : "bg-rose-500/20 text-rose-400"
                                                             }`}>
-                                                                {pos.strike?.toLocaleString()} {pos.type === "CALL" ? "CE" : "PE"}
+                                                                {pos.type === "FUT"
+                                                                    ? "PERP"
+                                                                    : `${pos.strike?.toLocaleString()} ${pos.type === "CALL" ? "CE" : "PE"}`}
                                                             </span>
                                                         </div>
                                                         <div className="text-[10px] text-gray-400 font-mono">
@@ -4705,6 +4466,29 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                 </div>
                             </>
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* ------------------------------------------------------------- */}
+            {/* 7. DELTA READY-MADE STRATEGIES POPUP MODAL                     */}
+            {/* ------------------------------------------------------------- */}
+            {readyMadeModalOpen && (
+                <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+                    <div className="w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+                        <CryptoPresetStrategies
+                            onApply={handleApplyReadyMadeLegs}
+                            onClose={() => setReadyMadeModalOpen(false)}
+                            spotPrice={chainData.spotPrice}
+                            futurePrice={chainData.futurePrice}
+                            atmStrike={atmStrike}
+                            chainData={chainData}
+                            formatMoney={formatMoney}
+                            currency={currency}
+                            selectedCoin={selectedCoin}
+                            currentCoinConfig={currentCoinConfig}
+                            selectedExpiry={selectedExpiry}
+                        />
                     </div>
                 </div>
             )}

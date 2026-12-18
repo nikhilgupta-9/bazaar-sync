@@ -33,6 +33,22 @@ export async function fetchSimulatorCandles(symbol, { date } = {}) {
     return handle(res);
 }
 
+export async function fetchSimulatorFutures(symbol, { date, time } = {}) {
+    const url = new URL(`${API_URL}/api/simulator/futures/${symbol.toLowerCase()}`);
+    if (date) url.searchParams.set("date", date);
+    if (time) url.searchParams.set("time", time);
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    return handle(res);
+}
+
+export async function fetchNseHolidays(years) {
+    const url = new URL(`${API_URL}/api/simulator/holidays`);
+    url.searchParams.set("years", years.join(","));
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    const data = await handle(res);
+    return data.holidays || {};
+}
+
 export async function runSimulatorReplay(symbol, { date, expiry, legs, entryTime }) {
     const res = await fetch(`${API_URL}/api/simulator/replay/${symbol.toLowerCase()}`, {
         method: "POST",

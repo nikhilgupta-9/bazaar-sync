@@ -7,6 +7,8 @@ import React, { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { fetchSymbolList } from "../services/optionChainApi";
 import TradingViewChart from "../components/TradingViewChart";
+import { SymbolLogo } from "../utils/symbolIcons";
+import ThemeSelect from "../components/ThemeSelect";
 import { FiHelpCircle, FiMaximize2, FiMinimize2, FiExternalLink, FiX, FiLayers, FiTrendingUp } from "react-icons/fi";
 
 const CORE_INDIAN_CHIPS = [
@@ -62,6 +64,9 @@ export default function HistoricalChart() {
                 undo/redo, fullscreen) is the native TradingView toolbar rendered inside the chart. */}
             <div className="flex h-11 shrink-0 items-center justify-between border-b border-line bg-surface px-3 text-xs">
                 <div className="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar">
+                    {/* Active Symbol Logo */}
+                    <SymbolLogo symbol={symbol} size="sm" className="shrink-0" />
+
                     {/* Market Switcher */}
                     <div className="flex shrink-0 rounded-lg border border-line bg-surface-raised p-0.5">
                         <button
@@ -130,10 +135,11 @@ export default function HistoricalChart() {
                                     </button>
                                 );
                             })}
-                            <select
+                            <ThemeSelect
                                 value={symbol}
                                 onChange={(e) => setSymbol(e.target.value)}
-                                className="shrink-0 cursor-pointer rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-bold text-fg shadow-xs outline-none focus:border-emerald-500"
+                                aria-label="Select chart symbol"
+                                className="shrink-0 rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-bold text-fg shadow-xs"
                             >
                                 <optgroup label="Other Indices">
                                     {symbolList.indices
@@ -154,7 +160,7 @@ export default function HistoricalChart() {
                                     <option value="SENSEX">SENSEX</option>
                                     <option value="MIDCPNIFTY">MIDCAP (MIDCPNIFTY)</option>
                                 </optgroup>
-                            </select>
+                            </ThemeSelect>
                         </div>
                     )}
                 </div>
@@ -226,9 +232,10 @@ export default function HistoricalChart() {
                 <TradingViewChart
                     symbol={symbol}
                     interval="D"
-                    studies={["STD;EMA", "STD;RSI", "STD;MACD", "STD;Bollinger_Bands", "STD;Volume"]}
+                    studies={["STD;EMA", "STD;RSI", "STD;MACD", "STD;Bollinger_Bands", "STD;Average_True_Range", "STD;Volume"]}
                     height={chartHeight}
                     className="h-full w-full"
+                    contextKey="historical-chart"
                 />
             </div>
 

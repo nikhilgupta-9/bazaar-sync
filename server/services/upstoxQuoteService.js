@@ -35,11 +35,29 @@ const SECTOR_INDEX_KEYS = {
     "NIFTY MEDIA": "NSE_INDEX|Nifty Media",
     "NIFTY PSU BANK": "NSE_INDEX|Nifty PSU Bank",
     "NIFTY PVT BANK": "NSE_INDEX|Nifty Pvt Bank",
-    "NIFTY HEALTHCARE": "NSE_INDEX|Nifty Healthcare",
+    // These 3 keys were corrected on 2026-12-13 after a real probe against
+    // the live Upstox API (via rrgService.js's RRG snapshot) returned
+    // "Invalid Instrument key"/"Instrument key is of invalid format" for the
+    // previous guesses ("Nifty Healthcare", "Nifty Oil and Gas", and a
+    // missing Consr Durbl key entirely) — Upstox's real index-name casing
+    // for these three is ALL CAPS, unlike the Title Case most other entries
+    // above use. Confirmed live: NSE_INDEX|NIFTY HEALTHCARE,
+    // NSE_INDEX|NIFTY CONSR DURBL, and NSE_INDEX|NIFTY OIL AND GAS each
+    // returned real candles; the Title Case variants and "Oil & Gas" with
+    // an ampersand did not. Same "test it, don't trust it" lesson as
+    // CLAUDE.md Gotcha #13.
+    "NIFTY HEALTHCARE": "NSE_INDEX|NIFTY HEALTHCARE",
     "NIFTY CONSUMPTION": "NSE_INDEX|Nifty Consumption",
-    "NIFTY INFRA": "NSE_INDEX|Nifty Infrastructure",
+    "NIFTY INFRA": "NSE_INDEX|Nifty Infra",
     "NIFTY COMMODITIES": "NSE_INDEX|Nifty Commodities",
-    "NIFTY OIL & GAS": "NSE_INDEX|Nifty Oil and Gas",
+    "NIFTY OIL & GAS": "NSE_INDEX|NIFTY OIL AND GAS",
+    "NIFTY CONSR DURBL": "NSE_INDEX|NIFTY CONSR DURBL",
+    "SENSEX": "BSE_INDEX|SENSEX",
+    "NIFTY MIDCAP 100": "NSE_INDEX|NIFTY MIDCAP 100",
+    "NIFTY CHEMICALS": "NSE_INDEX|Nifty Chemicals",
+    "NIFTY DEFENCE": "NSE_INDEX|Nifty Ind Defence",
+    "NIFTY CAPITAL MRKT": "NSE_INDEX|Nifty Capital Mkt",
+    "NIFTY SERVICES": "NSE_INDEX|Nifty Serv Sector",
 };
 
 /**
@@ -130,12 +148,23 @@ async function fetchRawUpstoxQuotes(instrumentKeys) {
 
             // Map data into result & cache
             // Upstox response keys are like "NSE_EQ:RELIANCE" or "NSE_INDEX:Nifty 50"
+            // — i.e. keyed by exchange:tradingsymbol, NOT by the instrument_key we
+            // requested (equities are requested as "NSE_EQ|INE..." ISIN-style keys).
+            // Indices happen to look up fine because their keys use a human-readable
+            // name that coincides with the response key, but every equity silently
+            // missed this lookup and fell back to stale DB data. The quote object's
+            // own `instrument_token` field always equals the requested instrument_key,
+            // so key the result by that too.
             Object.entries(data).forEach(([respKey, quote]) => {
                 const normKey = respKey.replace(":", "|");
                 result[normKey] = quote;
                 result[respKey] = quote;
                 quoteCache.set(normKey, { data: quote, timestamp: now });
                 quoteCache.set(respKey, { data: quote, timestamp: now });
+                if (quote.instrument_token) {
+                    result[quote.instrument_token] = quote;
+                    quoteCache.set(quote.instrument_token, { data: quote, timestamp: now });
+                }
             });
         } catch (err) {
             console.error("[UpstoxQuote] Batch fetch error:", err.message);
@@ -198,27 +227,56 @@ async function getQuotesForSymbols(symbols) {
         }
     }
 
-    // DB Fallback for any missing symbols
+    // DB Fallback for any missing symbols — aggregate full day OHLC + actual max_time in IST (+05:30)
     if (missingInLive.length > 0) {
         try {
             const placeholders = missingInLive.map(() => "?").join(",");
             const sql = `
-                SELECT o1.symbol, o1.trade_date, o1.open, o1.high, o1.low, o1.close, o1.volume
-                FROM ohlcv_data o1
-                JOIN (
-                    SELECT symbol, MAX(trade_date) as max_date
-                    FROM ohlcv_data
-                    WHERE symbol IN (${placeholders})
-                    GROUP BY symbol
-                ) o2 ON o1.symbol = o2.symbol AND o1.trade_date = o2.max_date
+                SELECT
+                    d.symbol,
+                    d.trade_date,
+                    d.day_high,
+                    d.day_low,
+                    d.day_vol,
+                    d.first_time,
+                    d.last_time,
+                    o_open.open AS day_open,
+                    o_close.close AS day_close
+                FROM (
+                    SELECT
+                        o1.symbol,
+                        o1.trade_date,
+                        MAX(o1.high) AS day_high,
+                        MIN(o1.low) AS day_low,
+                        SUM(o1.volume) AS day_vol,
+                        MIN(o1.trade_time) AS first_time,
+                        MAX(o1.trade_time) AS last_time
+                    FROM ohlcv_data o1
+                    JOIN (
+                        SELECT symbol, MAX(trade_date) AS max_date
+                        FROM ohlcv_data
+                        WHERE symbol IN (${placeholders})
+                        GROUP BY symbol
+                    ) o2 ON o1.symbol = o2.symbol AND o1.trade_date = o2.max_date
+                    GROUP BY o1.symbol, o1.trade_date
+                ) d
+                LEFT JOIN ohlcv_data o_open
+                    ON o_open.symbol = d.symbol AND o_open.trade_date = d.trade_date AND o_open.trade_time = d.first_time
+                LEFT JOIN ohlcv_data o_close
+                    ON o_close.symbol = d.symbol AND o_close.trade_date = d.trade_date AND o_close.trade_time = d.last_time
             `;
             const rows = await db.query(sql, missingInLive);
 
             rows.forEach((r) => {
-                const open = Number(r.open);
-                const close = Number(r.close);
+                const open = Number(r.day_open ?? r.day_close);
+                const close = Number(r.day_close);
+                const high = Number(r.day_high);
+                const low = Number(r.day_low);
                 const change = close - open;
                 const pChange = open > 0 ? (change / open) * 100 : 0;
+                const lastTime = String(r.last_time || "15:30:00").slice(0, 8);
+                // ohlcv_data trade_date/trade_time are IST wall-clock strings; encode explicit +05:30 offset
+                const istIso = new Date(`${r.trade_date}T${lastTime}+05:30`).toISOString();
 
                 output[r.symbol] = {
                     symbol: r.symbol,
@@ -227,12 +285,12 @@ async function getQuotesForSymbols(symbols) {
                     change: Number(change.toFixed(2)),
                     pChange: Number(pChange.toFixed(2)),
                     open,
-                    high: Number(r.high),
-                    low: Number(r.low),
+                    high,
+                    low,
                     close,
-                    volume: Number(r.volume || 0),
-                    avgPrice: Number(((open + close + Number(r.high) + Number(r.low)) / 4).toFixed(2)),
-                    lastTradeTime: `${r.trade_date}T15:30:00.000Z`,
+                    volume: Number(r.day_vol || 0),
+                    avgPrice: Number(((open + close + high + low) / 4).toFixed(2)),
+                    lastTradeTime: istIso,
                     source: "database",
                 };
             });
@@ -268,6 +326,7 @@ async function getSectorQuotes() {
                 high: q.ohlc?.high ?? null,
                 low: q.ohlc?.low ?? null,
                 close: q.ohlc?.close ?? null,
+                lastTradeTime: q.last_trade_time ? new Date(Number(q.last_trade_time)).toISOString() : null,
                 source: "upstox_live",
             });
         }

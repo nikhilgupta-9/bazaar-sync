@@ -370,13 +370,16 @@ CREATE TABLE IF NOT EXISTS `option_chain_snapshots` (
   KEY `idx_symbol_time` (`symbol`,`snapshot_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Pre-existing DBs: ALTER TABLE paper_positions MODIFY COLUMN opt_right ENUM('CE','PE','FUT') NOT NULL;
+--                   ALTER TABLE paper_orders MODIFY COLUMN opt_right ENUM('CE','PE','FUT') NOT NULL;
+-- (paperPositionService.js's initPaperTables() also runs this automatically on boot — see Futures trading, 2026-12-13.)
 CREATE TABLE IF NOT EXISTS `paper_positions` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` bigint(20) unsigned NOT NULL,
   `symbol` varchar(20) NOT NULL,
   `expiry` date NOT NULL,
   `strike` decimal(10,2) NOT NULL,
-  `opt_right` enum('CE','PE') NOT NULL,
+  `opt_right` enum('CE','PE','FUT') NOT NULL,
   `side` enum('long','short') NOT NULL DEFAULT 'long',
   `lots` int(11) NOT NULL,
   `lot_size` int(11) NOT NULL,
@@ -514,6 +517,14 @@ CREATE TABLE IF NOT EXISTS `users` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `role` enum('user','admin') NOT NULL DEFAULT 'user',
+  `day_trader_access` tinyint(1) NOT NULL DEFAULT 0,
+  -- Account disable/suspend, admin-controlled (2026-11-10). A disabled user
+  -- can neither log in again nor keep using an existing session — both
+  -- authController.js's login and middleware/auth.js's requireAuth re-check
+  -- this live on every request, same "don't trust the JWT, re-check the DB"
+  -- convention requirePro.js already uses for tier.
+  -- Existing DBs: `ALTER TABLE users ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1;`
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `current_session_id` varchar(64) DEFAULT NULL,
   `avatar_url` varchar(255) DEFAULT NULL,
   `last_login_at` datetime DEFAULT NULL,
@@ -537,5 +548,20 @@ CREATE TABLE IF NOT EXISTS `users` (
   UNIQUE KEY `email` (`email`),
   UNIQUE KEY `google_id` (`google_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- NSE/BSE exchange holiday calendar — one row per non-trading weekday
+-- (national/festival holidays only, never Saturday/Sunday — those are
+-- derived purely from the day-of-week, not stored here). Powers the
+-- Simulator calendar's holiday tooltip (which festival closed the market)
+-- and its distinct holiday color, separate from the plain-red weekend
+-- styling. Existing DBs: `CREATE TABLE IF NOT EXISTS` is safe to re-run.
+CREATE TABLE IF NOT EXISTS `nse_holidays` (
+  `holiday_date` date NOT NULL,
+  `name` varchar(150) NOT NULL,
+  `year` smallint(5) unsigned NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`holiday_date`),
+  KEY `idx_year` (`year`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

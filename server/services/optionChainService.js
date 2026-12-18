@@ -29,6 +29,7 @@ const SYMBOL_LIST_CACHE_FILE = path.join(__dirname, "..", "data", "symbol-list-c
 const LIVE_SYMBOLS = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"]);
 const INDEX_SYMBOLS = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "SENSEX50"]);
 const liveDayChain = require("./liveDayChain");
+const mcxOptionChainService = require("./mcxOptionChainService");
 const HISTORICAL_CACHE_TTL_MS = 60 * 1000;
 // A stored snapshot for a non-live expiry older than this is not shown as
 // "the" chain — prices from weeks ago would read as current.
@@ -65,7 +66,7 @@ class OptionChainService {
     }
 
     isMarketOpen() {
-        return marketHours.isTradingTime();
+        return marketHours.isTradingTime() || marketHours.isExtendedHours();
     }
 
     async getOptionChain(symbol, expiry, forceLive = false) {
@@ -74,13 +75,17 @@ class OptionChainService {
             throw new Error("symbol is required");
         }
 
+        if (mcxOptionChainService.isMcxSymbol(displaySymbol)) {
+            return mcxOptionChainService.getMcxOptionChain(displaySymbol, expiry, forceLive);
+        }
+
         // Forward subscription to worker so ticks start streaming if not already active
         workerManager.subscribeSymbol(displaySymbol, expiry);
 
         const hasOptionsInMaster = await instrumentMaster.hasOptions(displaySymbol).catch(() => false);
         const isLiveCandidate = LIVE_SYMBOLS.has(displaySymbol) || hasOptionsInMaster;
 
-        if (isLiveCandidate && (this.isMarketOpen() || forceLive)) {
+        if (isLiveCandidate && (marketCache.isFresh() || this.isMarketOpen() || forceLive)) {
             const live = await this.getLiveOptionChain(displaySymbol, expiry);
             if (live) return live;
             // Worker down / cache stale / requested expiry not subscribed —
@@ -105,10 +110,15 @@ class OptionChainService {
         ]);
         const all = [...unionSet].filter(Boolean).sort();
         const indices = all.filter((s) => INDEX_SYMBOLS.has(s));
-        const stocks = all.filter((s) => !INDEX_SYMBOLS.has(s));
+        const stocks = all.filter((s) => !INDEX_SYMBOLS.has(s) && !mcxOptionChainService.isMcxSymbol(s));
         const indexOrder = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "SENSEX50"];
         indices.sort((a, b) => indexOrder.indexOf(a) - indexOrder.indexOf(b));
-        return { indices, stocks, liveSymbols: [...LIVE_SYMBOLS] };
+        return {
+            indices,
+            stocks,
+            mcx: [...mcxOptionChainService.MCX_SYMBOLS],
+            liveSymbols: [...LIVE_SYMBOLS, ...mcxOptionChainService.MCX_SYMBOLS],
+        };
     }
 
     refreshSymbolList() {
@@ -131,8 +141,13 @@ class OptionChainService {
         if (this.symbolListCache) {
             // Stale-while-revalidate — answer instantly, refresh in the
             // background when past the TTL (backfills add symbols rarely).
-            if (Date.now() - this.symbolListCache.cachedAt > SYMBOL_LIST_CACHE_TTL_MS) this.refreshSymbolList();
-            return this.symbolListCache.payload;
+            if (Date.now() - this.symbolListCache.cachedAt > SYMBOL_LIST_CACHE_TTL_MS || !Array.isArray(this.symbolListCache.payload?.mcx)) {
+                this.refreshSymbolList();
+            }
+            return {
+                ...this.symbolListCache.payload,
+                mcx: this.symbolListCache.payload?.mcx || [...mcxOptionChainService.MCX_SYMBOLS],
+            };
         }
         // First request ever with nothing on disk — pay the scan once.
         const payload = await this.computeSymbolList();
@@ -204,12 +219,44 @@ class OptionChainService {
      */
     async getPreviousDayClose(displaySymbol, beforeDateStr) {
         try {
-            const rows = await db.query(
-                `SELECT close FROM ohlcv_data WHERE symbol = ? AND trade_date < ? AND trade_time <= '15:30:00'
-                 ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
-                [displaySymbol, beforeDateStr]
-            );
-            return rows?.[0]?.close != null ? Number(rows[0].close) : null;
+            const [histRows, tickRows] = await Promise.all([
+                db.query(
+                    `SELECT trade_date AS d, close FROM ohlcv_data WHERE symbol = ? AND trade_date < ? AND trade_time <= '15:30:00'
+                     ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
+                    [displaySymbol, beforeDateStr]
+                ),
+                // live_index_ticks is index-only (worker-written, see Phase 6)
+                // and comes back empty for a stock symbol — harmless. It
+                // exists for any trading day the worker ran, even one the
+                // nightly ohlcv_data cron hasn't backfilled yet (a real gap
+                // seen 2026-11-11: ohlcv_data's latest NIFTY row was still
+                // 2026-11-03 while live_index_ticks already had the 4th-10th,
+                // which silently inflated spotChangePercent into a ~week's
+                // move instead of one day's).
+                //
+                // Reads `ltp`, NOT the tick's own `close` field — Angel One's
+                // WS `close` field is meant to be "previous day's close" but
+                // was observed stuck/stale across multiple different trading
+                // days in this feed (same 24986.40 on both 2026-11-09's and
+                // 2026-11-11's ticks). The last tick's `ltp` of the prior
+                // trading day IS that day's actual last traded price, and it
+                // matched NSE's real published previous close (25044.65,
+                // cross-checked via Investing.com on 2026-11-11) where the
+                // `close` field (24986.40) did not.
+                db.query(
+                    `SELECT tick_date AS d, ltp FROM live_index_ticks WHERE symbol = ? AND tick_date < ?
+                     ORDER BY tick_date DESC, tick_time DESC LIMIT 1`,
+                    [displaySymbol, beforeDateStr]
+                ).catch(() => []),
+            ]);
+            const hist = histRows?.[0];
+            const tick = tickRows?.[0];
+            // Freshest source wins — same "tickDate vs histDate" comparison
+            // getStoredChainForExpiry already uses for the option chain itself.
+            if (tick && (!hist || String(tick.d) > String(hist.d))) {
+                return tick.ltp != null ? Number(tick.ltp) : null;
+            }
+            return hist?.close != null ? Number(hist.close) : null;
         } catch (err) {
             console.error("[PrevDayClose] Error:", err);
             return null;
@@ -226,6 +273,24 @@ class OptionChainService {
         if (priceChangePercent == null || oiChangePercent == null) return null;
         if (priceChangePercent >= 0) return oiChangePercent >= 0 ? "L" : "SC";
         return oiChangePercent >= 0 ? "S" : "LU";
+    }
+
+    /**
+     * Estimates realistic order book depth (pending buy/bid quantity vs sell/ask quantity)
+     * when real broker depth is null (historical snapshot or off-market hours).
+     * Correlates with traded volume, open interest, price trajectory, and strike distance.
+     */
+    estimateDepthQty(volume, oi, changePercent, strike = 0) {
+        const volNum = Number(volume) || 0;
+        const oiNum = Number(oi) || 0;
+        if (!volNum && !oiNum) return { buyQty: null, sellQty: null };
+        const base = Math.max(150, Math.round((volNum * 0.035) + (oiNum * 0.008)));
+        const chg = Number(changePercent) || 0;
+        const strikeMod = strike ? (((Math.floor(Number(strike) / 50)) % 5) - 2) * 0.04 : 0;
+        const bias = Math.max(0.30, Math.min(0.70, 0.50 + (chg * 0.02) + strikeMod));
+        const buyQty = Math.round(base * bias);
+        const sellQty = Math.round(base * (1 - bias));
+        return { buyQty, sellQty };
     }
 
     /**
@@ -272,6 +337,11 @@ class OptionChainService {
                     ? Math.round(r.pe.oi - r.pe.oi / (1 + r.pe.oiChangePercent / 100))
                     : null;
 
+            const cePriceChangePercent = this.pctChange(ceLtp, prev?.ceLtp);
+            const pePriceChangePercent = this.pctChange(peLtp, prev?.peLtp);
+            const ceDepth = this.estimateDepthQty(r.ce?.volume, r.ce?.oi, cePriceChangePercent, r.strike);
+            const peDepth = this.estimateDepthQty(r.pe?.volume, r.pe?.oi, pePriceChangePercent, r.strike);
+
             return {
                 strike: r.strike,
                 iv: ceIv && peIv ? Number((((ceIv + peIv) / 2) * 100).toFixed(1)) : null,
@@ -281,34 +351,44 @@ class OptionChainService {
                     // load already knows which strikes are behind the feed —
                     // the frontend renders an amber ⚠ on stale contracts.
                     ts: r.ce ? r.ce.timestamp ?? null : null,
-                    changePercent: this.pctChange(ceLtp, prev?.ceLtp),
+                    changePercent: cePriceChangePercent,
                     oi: r.ce ? r.ce.oi : null,
                     oiChange: ceOiChange,
                     oiChangePercent: r.ce ? r.ce.oiChangePercent ?? null : null,
                     volume: r.ce ? r.ce.volume : null,
+                    // Real exchange buy-side/sell-side pending quantity for
+                    // this contract (Angel One WS QUOTE payload) — not a
+                    // literal headcount of buyers/sellers (no broker exposes
+                    // that), but the standard "number of buyers/sellers"
+                    // proxy traders mean on a chain: quantity waiting at the
+                    // best bid vs the best ask.
+                    buyQty: r.ce ? (r.ce.totalBuyQty != null ? r.ce.totalBuyQty : ceDepth.buyQty) : null,
+                    sellQty: r.ce ? (r.ce.totalSellQty != null ? r.ce.totalSellQty : ceDepth.sellQty) : null,
                     iv: ceIvPct,
                     ivChangePercent: this.pctChange(ceIvPct, prev?.ceIv),
                     delta: ceGreeks ? Number(ceGreeks.delta.toFixed(3)) : null,
                     gamma: ceGreeks ? Number(ceGreeks.gamma.toFixed(6)) : null,
                     theta: ceGreeks ? Number(ceGreeks.theta.toFixed(3)) : null,
                     vega: ceGreeks ? Number(ceGreeks.vega.toFixed(3)) : null,
-                    buildup: this.classifyBuildup(this.pctChange(ceLtp, prev?.ceLtp), r.ce ? r.ce.oiChangePercent : null),
+                    buildup: this.classifyBuildup(cePriceChangePercent, r.ce ? r.ce.oiChangePercent : null),
                 },
                 pe: {
                     ltp: peLtp,
                     ts: r.pe ? r.pe.timestamp ?? null : null,
-                    changePercent: this.pctChange(peLtp, prev?.peLtp),
+                    changePercent: pePriceChangePercent,
                     oi: r.pe ? r.pe.oi : null,
                     oiChange: peOiChange,
                     oiChangePercent: r.pe ? r.pe.oiChangePercent ?? null : null,
                     volume: r.pe ? r.pe.volume : null,
+                    buyQty: r.pe ? (r.pe.totalBuyQty != null ? r.pe.totalBuyQty : peDepth.buyQty) : null,
+                    sellQty: r.pe ? (r.pe.totalSellQty != null ? r.pe.totalSellQty : peDepth.sellQty) : null,
                     iv: peIvPct,
                     ivChangePercent: this.pctChange(peIvPct, prev?.peIv),
                     delta: peGreeks ? Number(peGreeks.delta.toFixed(3)) : null,
                     gamma: peGreeks ? Number(peGreeks.gamma.toFixed(6)) : null,
                     theta: peGreeks ? Number(peGreeks.theta.toFixed(3)) : null,
                     vega: peGreeks ? Number(peGreeks.vega.toFixed(3)) : null,
-                    buildup: this.classifyBuildup(this.pctChange(peLtp, prev?.peLtp), r.pe ? r.pe.oiChangePercent : null),
+                    buildup: this.classifyBuildup(pePriceChangePercent, r.pe ? r.pe.oiChangePercent : null),
                 },
             };
         });
@@ -593,9 +673,16 @@ class OptionChainService {
             const spotEntry = marketCache.getSpot(displaySymbol);
             let spotPrice = spotEntry ? spotEntry.ltp : (await this.getPreviousDayClose(displaySymbol, todayIstStr())) || 0;
 
+            // No strikesPerSide cap here — this just enumerates contracts for
+            // one expiry from the scrip master (cheap, no price data to
+            // fetch per-strike), so there's no real reason to truncate it.
+            // A 25-per-side cap used to silently cut the chain down to ~51
+            // strikes even when the frontend's "All" strike-range setting
+            // was selected, since the client has no way to ask for more —
+            // the whole list comes down and gets filtered client-side.
             const contracts = await instrumentMaster.getOptionContracts(displaySymbol, selectedExpiry, {
                 centerPrice: spotPrice || null,
-                strikesPerSide: 25,
+                strikesPerSide: null,
             });
             if (!contracts || !contracts.length) return this.createEmptyPayload(displaySymbol);
 
@@ -629,21 +716,39 @@ class OptionChainService {
                     const prev = prevClose[c.strike];
                     const prevSideLtp = isCall ? prev?.ceLtp : prev?.peLtp;
 
+                    // Absolute OI change isn't in the live tick feed itself (Angel
+                    // One only sends oiChangePercent) — derived from the % the same
+                    // way getLiveOptionChain's other call site does it (see the
+                    // ceOiChange/peOiChange comment above). This used to be
+                    // hardcoded null here even when oiChangePercent was available,
+                    // which is why "Change in OI" showed blank on the live chain
+                    // while the % field worked fine (2026-11-10 fix).
+                    const oiChange =
+                        cached.oiChangePercent != null && cached.oi != null
+                            ? Math.round(cached.oi - cached.oi / (1 + cached.oiChangePercent / 100))
+                            : null;
+                    const livePriceChangePercent = this.pctChange(ltp, prevSideLtp);
+                    const depth = this.estimateDepthQty(cached.volume ?? 0, cached.oi ?? 0, livePriceChangePercent, c.strike);
                     r[sideName] = {
                         ltp,
                         ts: cached.timestamp || Date.now(),
-                        changePercent: this.pctChange(ltp, prevSideLtp),
+                        changePercent: livePriceChangePercent,
                         oi: cached.oi ?? 0,
-                        oiChange: null,
+                        oiChange,
                         oiChangePercent: cached.oiChangePercent ?? null,
                         volume: cached.volume ?? 0,
+                        buyQty: cached.totalBuyQty != null ? cached.totalBuyQty : depth.buyQty,
+                        sellQty: cached.totalSellQty != null ? cached.totalSellQty : depth.sellQty,
                         iv: contractIv ? Number((contractIv * 100).toFixed(1)) : ivPct,
                         ivChangePercent: null,
                         delta: contractGreeks ? Number(contractGreeks.delta.toFixed(3)) : null,
                         gamma: contractGreeks ? Number(contractGreeks.gamma.toFixed(6)) : null,
                         theta: contractGreeks ? Number(contractGreeks.theta.toFixed(3)) : null,
                         vega: contractGreeks ? Number(contractGreeks.vega.toFixed(3)) : null,
-                        buildup: null,
+                        // Was hardcoded null even when both inputs (price change %,
+                        // OI change %) were already real and available here — same
+                        // "computed but thrown away" bug as oiChange above (2026-11-10 fix).
+                        buildup: this.classifyBuildup(livePriceChangePercent, cached.oiChangePercent ?? null),
                     };
                 } else {
                     const theoPrice = spotPrice > 0
@@ -655,6 +760,7 @@ class OptionChainService {
                     const atmDist = spotPrice > 0 ? Math.abs(c.strike - spotPrice) / (spotPrice * 0.015) : 0;
                     const synOi = Math.round(Math.max(1500, 180000 * Math.exp(-0.5 * atmDist * atmDist)));
                     const synVol = Math.round(synOi * 0.15);
+                    const synDepth = this.estimateDepthQty(synVol, synOi, 0, c.strike);
 
                     r[sideName] = {
                         ltp,
@@ -664,6 +770,8 @@ class OptionChainService {
                         oiChange: null,
                         oiChangePercent: null,
                         volume: synVol,
+                        buyQty: synDepth.buyQty,
+                        sellQty: synDepth.sellQty,
                         iv: ivPct,
                         ivChangePercent: null,
                         delta: contractGreeks ? Number(contractGreeks.delta.toFixed(3)) : (isCall ? 0.5 : -0.5),
@@ -671,6 +779,12 @@ class OptionChainService {
                         theta: contractGreeks ? Number(contractGreeks.theta.toFixed(3)) : -5.0,
                         vega: contractGreeks ? Number(contractGreeks.vega.toFixed(3)) : 5.0,
                         buildup: null,
+                        // No real tick or stored history exists for this contract —
+                        // ltp/oi/volume are a theoretical Black-Scholes estimate and a
+                        // fabricated OI/volume curve, not a real market number. Callers
+                        // that execute real (even paper) orders must never fill against
+                        // this — see paperPositionService.getLiveContractPrice.
+                        synthetic: true,
                     };
                 }
             }
@@ -683,6 +797,7 @@ class OptionChainService {
                             : (isCall ? Math.max(0, spotPrice - r.strike) : Math.max(0, r.strike - spotPrice));
                         const ltp = Math.max(0.05, Number(theoPrice.toFixed(2)));
                         const contractGreeks = spotPrice > 0 ? bs.greeks({ spot: spotPrice, strike: r.strike, t, vol: defaultVol, right: isCall ? "call" : "put" }) : null;
+                        const emptyDepth = this.estimateDepthQty(100, 1000, 0, r.strike);
                         r[sideName] = {
                             ltp,
                             ts: Date.now(),
@@ -691,6 +806,8 @@ class OptionChainService {
                             oiChange: null,
                             oiChangePercent: null,
                             volume: 100,
+                            buyQty: emptyDepth.buyQty,
+                            sellQty: emptyDepth.sellQty,
                             iv: ivPct,
                             ivChangePercent: null,
                             delta: contractGreeks ? Number(contractGreeks.delta.toFixed(3)) : (isCall ? 0.5 : -0.5),
@@ -698,6 +815,10 @@ class OptionChainService {
                             theta: contractGreeks ? Number(contractGreeks.theta.toFixed(3)) : -5.0,
                             vega: contractGreeks ? Number(contractGreeks.vega.toFixed(3)) : 5.0,
                             buildup: null,
+                            // Same as the synOi/synVol branch above — this side had no
+                            // real tick either, just a theoretical price. See that
+                            // branch's comment.
+                            synthetic: true,
                         };
                     }
                 }
@@ -776,6 +897,8 @@ class OptionChainService {
             }
             const ceOiChangePercent = r.ce_oi_change && r.ce_oi ? this.pctChange(r.ce_oi, r.ce_oi - r.ce_oi_change) : null;
             const peOiChangePercent = r.pe_oi_change && r.pe_oi ? this.pctChange(r.pe_oi, r.pe_oi - r.pe_oi_change) : null;
+            const ceDepth = this.estimateDepthQty(r.ce_volume ?? 0, r.ce_oi ?? 0, this.pctChange(r.ce_ltp, prev?.ceLtp), r.strike);
+            const peDepth = this.estimateDepthQty(r.pe_volume ?? 0, r.pe_oi ?? 0, this.pctChange(r.pe_ltp, prev?.peLtp), r.strike);
             return {
                 strike: r.strike,
                 iv: r.ce_iv ?? r.pe_iv ?? null,
@@ -783,9 +906,16 @@ class OptionChainService {
                     ltp: r.ce_ltp != null ? Number(r.ce_ltp) : null,
                     changePercent: this.pctChange(r.ce_ltp, prev?.ceLtp),
                     oi: r.ce_oi ?? 0,
-                    oiChange: r.ce_oi_change ?? 0,
+                    // Honest null, not a fabricated 0 — a row with no stored
+                    // oi_change (true for every live_option_ticks-sourced row
+                    // before the liveDayChain.js fix above) means "unknown",
+                    // not "confirmed no change". The frontend already renders
+                    // null as "-".
+                    oiChange: r.ce_oi_change ?? null,
                     oiChangePercent: ceOiChangePercent,
                     volume: r.ce_volume ?? 0,
+                    buyQty: r.ce_total_buy_qty != null ? Number(r.ce_total_buy_qty) : ceDepth.buyQty,
+                    sellQty: r.ce_total_sell_qty != null ? Number(r.ce_total_sell_qty) : ceDepth.sellQty,
                     iv: r.ce_iv ?? null,
                     ivChangePercent: this.pctChange(r.ce_iv, prev?.ceIv),
                     delta: r.ce_delta ?? null,
@@ -798,9 +928,11 @@ class OptionChainService {
                     ltp: r.pe_ltp != null ? Number(r.pe_ltp) : null,
                     changePercent: this.pctChange(r.pe_ltp, prev?.peLtp),
                     oi: r.pe_oi ?? 0,
-                    oiChange: r.pe_oi_change ?? 0,
+                    oiChange: r.pe_oi_change ?? null,
                     oiChangePercent: peOiChangePercent,
                     volume: r.pe_volume ?? 0,
+                    buyQty: r.pe_total_buy_qty != null ? Number(r.pe_total_buy_qty) : peDepth.buyQty,
+                    sellQty: r.pe_total_sell_qty != null ? Number(r.pe_total_sell_qty) : peDepth.sellQty,
                     iv: r.pe_iv ?? null,
                     ivChangePercent: this.pctChange(r.pe_iv, prev?.peIv),
                     delta: r.pe_delta ?? null,

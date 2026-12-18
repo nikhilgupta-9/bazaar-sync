@@ -369,9 +369,11 @@ async function fetchContractCandles(contract, winFrom, winTo) {
 }
 
 /** Every expiry (expired + live) whose lifetime overlaps [from, to], with its CE/PE contracts. */
-async function listExpiries(symbol, equityKey, from, to) {
+async function listExpiries(symbol, equityKey, from, to, maxExpiry = null) {
     const out = new Map(); // expiry -> [{ key, strike, type, expired }]
-    const expired = (await upstox.getExpiries(equityKey)).filter((e) => e >= from && addDays(e, -LOOKBACK_DAYS) <= to);
+    const expired = (await upstox.getExpiries(equityKey)).filter(
+        (e) => e >= from && addDays(e, -LOOKBACK_DAYS) <= to && (!maxExpiry || e <= maxExpiry)
+    );
     for (const e of expired) {
         const contracts = await upstox.getExpiredOptionContracts(equityKey, e);
         out.set(e, contracts.map((c) => ({ key: c.instrument_key, strike: Number(c.strike_price), type: c.instrument_type, expired: true })));
@@ -380,6 +382,7 @@ async function listExpiries(symbol, equityKey, from, to) {
     for (const c of live) {
         if (out.has(c.expiry) && out.get(c.expiry)[0]?.expired) continue; // expired API already covers it
         if (c.expiry < from || addDays(c.expiry, -LOOKBACK_DAYS) > to) continue;
+        if (maxExpiry && c.expiry > maxExpiry) continue;
         const list = out.get(c.expiry) || [];
         list.push({ key: c.key, strike: c.strike, type: c.type, expired: false });
         out.set(c.expiry, list);
@@ -387,7 +390,7 @@ async function listExpiries(symbol, equityKey, from, to) {
     return [...out.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-async function processSymbol(symbol, from, to, nStrikes, { spotOnly = false, forceExpiry = false } = {}) {
+async function processSymbol(symbol, from, to, nStrikes, { spotOnly = false, forceExpiry = false, maxExpiry = null } = {}) {
     const equityKey = isIndex(symbol) ? INDEX_KEYS[symbol] : await upstoxInstruments.resolveInstrumentKey(symbol);
     if (!equityKey) throw new Error(`no Upstox instrument_key for ${symbol}`);
 
@@ -398,7 +401,7 @@ async function processSymbol(symbol, from, to, nStrikes, { spotOnly = false, for
     if (spotOnly) return { spotRows: spotCandles.length, optionRows: 0, failed: [] };
     const spot = buildSpotIndex(spotCandles);
 
-    const expiries = await listExpiries(symbol, equityKey, from, to);
+    const expiries = await listExpiries(symbol, equityKey, from, to, maxExpiry);
     console.log(`[${symbol}] ${expiries.length} expiries: ${expiries.map(([e, c]) => `${e}${c[0]?.expired ? "" : "(live)"}`).join(", ")}`);
 
     let optionRows = 0;
@@ -491,14 +494,15 @@ async function main() {
     const FROM = flags.from || DEFAULT_FROM;
     const TO = flags.to || defaultToDate();
     const nStrikes = Number(flags.strikes || 30);
-    const autoPrune = !flags["keep-local"];
+    const skipUpload = !!flags["no-upload"] || !!flags["skip-upload"] || !!flags["skip-drive"];
+    const autoPrune = skipUpload ? false : !flags["keep-local"];
     const symbols = await getUniverse(flags);
     const progress = loadProgress();
 
     console.log(`\n================================================================`);
-    console.log(`UPSTOX STOCK OPTION CHAIN → DRIVE   ${FROM} → ${TO}   ATM ±${nStrikes}`);
+    console.log(`UPSTOX STOCK OPTION CHAIN → ${skipUpload ? "LOCAL MYSQL ONLY (DRIVE UPLOAD STOPPED)" : "DRIVE"}   ${FROM} → ${TO}   ATM ±${nStrikes}`);
     console.log(`Symbols: ${symbols.length} (${symbols.slice(0, 6).join(", ")}${symbols.length > 6 ? ", ..." : ""})`);
-    console.log(`Local prune after upload: ${autoPrune}   Dry run: ${!!flags["dry-run"]}`);
+    console.log(`Upload to Drive: ${!skipUpload}   Local prune: ${autoPrune}   Dry run: ${!!flags["dry-run"]}`);
     console.log(`================================================================\n`);
 
     const summary = { done: 0, skipped: 0, partial: 0, errors: 0 };
@@ -509,12 +513,12 @@ async function main() {
         const prev = progress[symbol];
         let from = FROM;
         if (spotOnly) {
-            if (prev && prev.ohlcvTo >= TO && !flags.force) {
+            if (!skipUpload && prev && prev.ohlcvTo >= TO && !flags.force) {
                 console.log(`[${i + 1}/${symbols.length}] ${symbol}: spot OHLCV already on Drive through ${prev.ohlcvTo} — skipped`);
                 summary.skipped++;
                 continue;
             }
-        } else if (prev && prev.status === "done" && prev.from <= FROM && !flags.force) {
+        } else if (!skipUpload && prev && prev.status === "done" && prev.from <= FROM && !flags.force) {
             if (prev.to >= TO) {
                 console.log(`[${i + 1}/${symbols.length}] ${symbol}: already on Drive through ${prev.to} — skipped`);
                 summary.skipped++;
@@ -528,54 +532,70 @@ async function main() {
         const started = Date.now();
         archivalLocks.lock(symbol); // keeps services/autoUploadDaemon.js off this symbol until we've uploaded it
         try {
-            const res = await processSymbol(symbol, from, TO, nStrikes, { spotOnly, forceExpiry: Boolean(flags["force-expiry"]) });
+            const res = await processSymbol(symbol, from, TO, nStrikes, {
+                spotOnly,
+                forceExpiry: Boolean(flags["force-expiry"]),
+                maxExpiry: flags["max-expiry"] || null,
+            });
             if (!spotOnly) {
                 const dups = await duplicateCheck(symbol, from, TO);
                 if (dups) throw new Error(`${dups} duplicate (expiry,strike,date,time) groups found — not uploading`);
             }
 
-            const years = [];
-            for (let y = Number(from.slice(0, 4)); y <= Number(TO.slice(0, 4)); y++) years.push(y);
-            const pruneOhlcv = autoPrune && !isIndex(symbol); // charts read index spot from local ohlcv_data
-            for (const year of years) {
-                const oh = await archivalPipeline.processBatch({ dataType: "ohlcv", symbol, year, autoPrune: pruneOhlcv });
-                if (spotOnly) {
-                    console.log(`[${symbol}] Drive ${year}: ohlcv ${oh.status} (${oh.records ?? 0} rows)`);
-                    continue;
+            if (!skipUpload) {
+                const years = [];
+                for (let y = Number(from.slice(0, 4)); y <= Number(TO.slice(0, 4)); y++) years.push(y);
+                const pruneOhlcv = autoPrune && !isIndex(symbol); // charts read index spot from local ohlcv_data
+                for (const year of years) {
+                    const oh = await archivalPipeline.processBatch({ dataType: "ohlcv", symbol, year, autoPrune: pruneOhlcv });
+                    if (spotOnly) {
+                        console.log(`[${symbol}] Drive ${year}: ohlcv ${oh.status} (${oh.records ?? 0} rows)`);
+                        continue;
+                    }
+                    const oc = await archivalPipeline.processBatch({ dataType: "option_chain", symbol, year, autoPrune });
+                    console.log(`[${symbol}] Drive ${year}: option_chain ${oc.status} (${oc.records ?? 0} rows, ${oc.duplicatesMerged ?? 0} replaced) | ohlcv ${oh.status} (${oh.records ?? 0} rows)`);
                 }
-                const oc = await archivalPipeline.processBatch({ dataType: "option_chain", symbol, year, autoPrune });
-                console.log(`[${symbol}] Drive ${year}: option_chain ${oc.status} (${oc.records ?? 0} rows, ${oc.duplicatesMerged ?? 0} replaced) | ohlcv ${oh.status} (${oh.records ?? 0} rows)`);
+            } else {
+                console.log(`[${symbol}] Drive upload skipped (--no-upload) — data kept in local MySQL.`);
             }
 
             if (spotOnly) {
-                const entry = { ...(prev || {}), ohlcvTo: TO, ohlcvRows: res.spotRows, ohlcvUpdatedAt: new Date().toISOString() };
-                progress[symbol] = entry;
-                saveProgressFor(symbol, entry);
+                if (!skipUpload) {
+                    const entry = { ...(prev || {}), ohlcvTo: TO, ohlcvRows: res.spotRows, ohlcvUpdatedAt: new Date().toISOString() };
+                    progress[symbol] = entry;
+                    saveProgressFor(symbol, entry);
+                }
                 summary.done++;
                 console.log(`[${symbol}] ✅ spot OHLCV: ${res.spotRows} rows`);
                 continue;
             }
 
             const status = res.failed.length ? "partial" : "done";
-            progress[symbol] = {
-                status,
-                from: prev && prev.status === "done" && !flags.force ? prev.from : FROM,
-                to: TO,
-                spotRows: res.spotRows,
-                optionRows: res.optionRows,
-                failed: res.failed,
-                minutes: Math.round((Date.now() - started) / 60000),
-                updatedAt: new Date().toISOString(),
-            };
-            if (status === "partial") {
-                // keep the previous completed range so the next run re-fetches this whole slice
-                if (prev && prev.status === "done") progress[symbol] = { ...prev, lastPartialAttempt: progress[symbol] };
+            if (!skipUpload) {
+                progress[symbol] = {
+                    status,
+                    from: prev && prev.status === "done" && !flags.force ? prev.from : FROM,
+                    to: TO,
+                    spotRows: res.spotRows,
+                    optionRows: res.optionRows,
+                    failed: res.failed,
+                    minutes: Math.round((Date.now() - started) / 60000),
+                    updatedAt: new Date().toISOString(),
+                };
+                if (status === "partial") {
+                    // keep the previous completed range so the next run re-fetches this whole slice
+                    if (prev && prev.status === "done") progress[symbol] = { ...prev, lastPartialAttempt: progress[symbol] };
+                    summary.partial++;
+                    console.warn(`[${symbol}] PARTIAL — ${res.failed.length} contracts failed after retry; will be re-fetched next run`);
+                } else {
+                    summary.done++;
+                }
+                saveProgressFor(symbol, progress[symbol]);
+            } else if (status === "partial") {
                 summary.partial++;
-                console.warn(`[${symbol}] PARTIAL — ${res.failed.length} contracts failed after retry; will be re-fetched next run`);
             } else {
                 summary.done++;
             }
-            saveProgressFor(symbol, progress[symbol]);
             console.log(`[${symbol}] ✅ ${status}: ${res.optionRows} option rows, ${res.spotRows} spot rows in ${progress[symbol].minutes ?? "?"} min`);
         } catch (err) {
             if (NETWORK_ERR.test(err.message || "") && (networkRetries[symbol] = (networkRetries[symbol] || 0) + 1) <= 3) {

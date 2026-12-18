@@ -33,6 +33,7 @@ export async function fetchHomeContent() {
 export function resolveImageUrl(path) {
     if (!path) return null;
     if (/^https?:\/\//i.test(path)) return path;
+    if (path.startsWith("/images/")) return path;
     return `${API_URL}${path.startsWith("/") ? "" : "/"}${path}`;
 }
 

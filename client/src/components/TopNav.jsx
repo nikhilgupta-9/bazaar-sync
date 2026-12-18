@@ -15,8 +15,13 @@ import {
     FiPieChart,
     FiMap,
     FiTrendingUp,
+    FiTrendingDown,
+    FiGrid,
     FiZap,
     FiActivity,
+    FiAward,
+    FiBarChart2,
+    FiTarget,
 } from "react-icons/fi";
 import Logo from "./Logo";
 import MarketTickerBar from "./MarketTickerBar";
@@ -62,7 +67,7 @@ const SIMULATOR_LINKS = [
     {
         to: "/simulator/crypto",
         label: "Crypto Options Backtest",
-        desc: "Delta Exchange 1-Min Historical Options Replay",
+        desc: "1-Min Historical Crypto Options Replay",
         badge: "CRYPTO REPLAY",
         badgeColor: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20",
         icon: FiCpu,
@@ -118,12 +123,61 @@ const EQUITY_DATA_LINKS = [
         badgeColor: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20",
         icon: FiActivity,
     },
+    {
+        to: "/equity-data/money-flow",
+        label: "Bulk Money Flow",
+        desc: "Institutional buying/selling rupee flow & volume spikes",
+        badge: "MONEY FLOW",
+        badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+        icon: FiTrendingUp,
+    },
+    {
+        to: "/equity-data/candlestick-scanner",
+        label: "Candlestick Scanner",
+        desc: "12 candlestick patterns across Nifty 500 stocks",
+        badge: "500 STOCKS",
+        badgeColor: "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20",
+        icon: FiBarChart2,
+    },
+    {
+        to: "/equity-data/prev-day-high",
+        label: "Prev Day High (PDH)",
+        desc: "Symbols trading near or above yesterday's high — Indian & Crypto",
+        badge: "PDH",
+        badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+        icon: FiTrendingUp,
+    },
+    {
+        to: "/equity-data/prev-day-low",
+        label: "Prev Day Low (PDL)",
+        desc: "Symbols trading near or below yesterday's low — Indian & Crypto",
+        badge: "PDL",
+        badgeColor: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20",
+        icon: FiTrendingDown,
+    },
+    {
+        to: "/equity-data/profit-hunter",
+        label: "Profit Hunter (Sector)",
+        desc: "All 25 Sector Performance indices on PDH / PDL, Week & Month levels",
+        badge: "25 Sectors",
+        badgeColor: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20",
+        icon: FiTarget,
+    },
+    {
+        to: "/equity-data/future-heatmap",
+        label: "Futures Heatmap",
+        desc: "F&O stock futures buildup & unwinding map (EOD OI)",
+        badge: "FUT",
+        badgeColor: "bg-violet-500/10 text-violet-700 dark:text-violet-400 border-violet-500/20",
+        icon: FiGrid,
+    },
 ];
 
 const links = [
     { dropdown: "strategy-builder", label: "Strategy Builder" },
     { dropdown: "simulator", label: "Option Backtesting" },
     { to: "/option-chain", label: "Option Chain" },
+    { to: "/buyers-sellers", label: "Buyers vs Sellers" },
     { to: "/paper-trade", label: "Paper Trade" },
     { to: "/historical-chart", label: "Historical Chart" },
 ];
@@ -172,7 +226,7 @@ function NavDropdown({ label, basePath, items, widthClass = "w-80" }) {
             <button
                 type="button"
                 onClick={handleToggle}
-                className={`group flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                className={`group flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-all cursor-pointer ${
                     isActive
                         ? "text-emerald-600 font-bold bg-emerald-50/80 dark:bg-emerald-950/40 dark:text-emerald-400"
                         : "text-gray-600 hover:text-gray-900 hover:bg-gray-100/70 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800/60"
@@ -270,23 +324,77 @@ export default function TopNav() {
     const navigate = useNavigate();
     const topNavLocation = useLocation();
     const [mobileOpen, setMobileOpen] = useState(false);
+    const headerRef = useRef(null);
 
     // stockmojo.in's Strategy Builder header has no ticker bar — keep it
     // everywhere else, hide it just on this route to match that page.
     const hideTicker = topNavLocation.pathname.startsWith("/strategy-builder");
 
+    // Close on navigation (covers browser back/forward and any link whose
+    // onClick handler didn't explicitly close it) — same pattern NavDropdown
+    // already uses for its desktop dropdowns, just applied to the mobile panel.
+    useEffect(() => {
+        setMobileOpen(false);
+    }, [topNavLocation.pathname]);
+
+    // Close on outside click/tap and on Escape — previously the only way to
+    // close was tapping a link or the hamburger button itself; tapping
+    // anywhere else on the page (or the page behind it) left it open.
+    useEffect(() => {
+        if (!mobileOpen) return;
+        const handlePointerDown = (e) => {
+            if (headerRef.current && !headerRef.current.contains(e.target)) {
+                setMobileOpen(false);
+            }
+        };
+        const handleKeyDown = (e) => {
+            if (e.key === "Escape") setMobileOpen(false);
+        };
+        document.addEventListener("pointerdown", handlePointerDown);
+        document.addEventListener("keydown", handleKeyDown);
+        return () => {
+            document.removeEventListener("pointerdown", handlePointerDown);
+            document.removeEventListener("keydown", handleKeyDown);
+        };
+    }, [mobileOpen]);
+
+    // Lock page scroll behind the open panel — it has its own overflow-y-auto,
+    // so without this the page scrolls underneath it too.
+    useEffect(() => {
+        if (!mobileOpen) return;
+        const prev = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        return () => {
+            document.body.style.overflow = prev;
+        };
+    }, [mobileOpen]);
+
     return (
-        <header className="sticky top-0 z-50 border-b border-gray-200 bg-white/95 dark:border-gray-800 dark:bg-gray-900/95 backdrop-blur-md">
+        <header ref={headerRef} className="sticky top-0 z-50 border-b border-gray-200 bg-white/95 dark:border-gray-800 dark:bg-gray-900/95 backdrop-blur-md">
             {!hideTicker && <MarketTickerBar />}
-            <div className="flex items-center justify-between px-4 py-3 sm:px-6">
+            <div className="flex items-center justify-between px-4 py-3 sm:px-6 lg:py-1.5">
                 <NavLink to="/" onClick={() => setMobileOpen(false)}>
-                    <Logo />
+                    {/* Slightly smaller badge from lg: up, where the row's own
+                        padding also shrinks (see above) — the 36px badge was
+                        forcing a tall minimum row height on desktop even after
+                        trimming padding, since padding alone can't shrink a row
+                        below its tallest child. */}
+                    <span className="lg:hidden">
+                        <Logo />
+                    </span>
+                    <span className="hidden lg:block">
+                        <Logo size="sm" />
+                    </span>
                 </NavLink>
 
                 {/* Full nav — hidden below xl: up to 1279px a logged-in user's
                     chip + Log out pushed it ~50px past the viewport (see mobile
                     <nav> panel below for the collapsed equivalent). */}
-                <nav className="hidden items-center gap-4 xl:gap-6 whitespace-nowrap text-sm font-medium text-gray-600 dark:text-gray-300 xl:flex">
+                {/* text-xs matches the dropdown triggers' own size (NavDropdown's
+                    button, below) — this used to be text-sm, so a plain link like
+                    "Simulator" rendered visibly bigger than "Strategy Builder" ▾
+                    sitting right next to it in the same row. */}
+                <nav className="hidden items-center gap-4 xl:gap-5 whitespace-nowrap text-sm font-semibold text-gray-600 dark:text-gray-300 xl:flex">
                     {links.map((link) =>
                         link.dropdown === "strategy-builder" ? (
                             <StrategyBuilderMenu key="strategy-builder" />
@@ -315,9 +423,21 @@ export default function TopNav() {
                         <div className="w-20" />
                     ) : user ? (
                         <div className="flex items-center gap-2 text-sm sm:gap-2.5">
+                            {/* Only a FREE user gets an actual upgrade action here —
+                                a Pro user just sees the passive PRO badge inside the
+                                profile chip below, no button. */}
+                            {!isPro && (
+                                <NavLink
+                                    to="/pricing"
+                                    className="hidden sm:flex items-center gap-1 rounded-[5px] bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition"
+                                >
+                                    <FiAward size={12} />
+                                    <span>Upgrade to Pro</span>
+                                </NavLink>
+                            )}
                             <NavLink
                                 to="/profile"
-                                className="flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-bold text-gray-700 hover:border-emerald-500/50 hover:bg-white dark:border-gray-800 dark:bg-gray-800/80 dark:text-gray-200 dark:hover:bg-gray-800 transition"
+                                className="flex items-center gap-2 rounded-[5px] border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-bold text-gray-700 hover:border-emerald-500/50 hover:bg-white dark:border-gray-800 dark:bg-gray-800/80 dark:text-gray-200 dark:hover:bg-gray-800 transition"
                             >
                                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-black text-white overflow-hidden shrink-0">
                                     {user.avatar_url ? (

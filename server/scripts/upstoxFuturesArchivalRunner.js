@@ -71,7 +71,7 @@ async function checkCloudStatus(symbol, year) {
     return { exists: false, records: 0, fileId: null, link: null };
 }
 
-async function processSymbolFutures(symbol, fromDate, toDate, dryRun = false) {
+async function processSymbolFutures(symbol, fromDate, toDate, dryRun = false, noUpload = false) {
     console.log(`\n------------------------------------------------------------`);
     console.log(`[Upstox Futures Runner] Inspecting [FUTURES] ${symbol} (${fromDate} -> ${toDate})...`);
     console.log(`------------------------------------------------------------`);
@@ -87,13 +87,15 @@ async function processSymbolFutures(symbol, fromDate, toDate, dryRun = false) {
         const yearStartDate = year === fromYear ? fromDate : `${year}-01-01`;
         const yearEndDate = year === toYear ? toDate : `${year}-12-31`;
 
-        // 1. Check Google Drive Status First
-        const cloudStatus = await checkCloudStatus(symbol, year);
-        if (cloudStatus.exists) {
-            console.log(`[Upstox Futures Runner] ✅ [FUTURES] ${symbol} (${year}) already archived on Google Drive!`);
-            console.log(`                        Records: ${Number(cloudStatus.records).toLocaleString()} | File ID: ${cloudStatus.fileId}`);
-            totalArchivedAcrossYears += cloudStatus.records;
-            continue;
+        // 1. Check Google Drive Status First (skipped when running --no-upload local fetch)
+        if (!noUpload) {
+            const cloudStatus = await checkCloudStatus(symbol, year);
+            if (cloudStatus.exists) {
+                console.log(`[Upstox Futures Runner] ✅ [FUTURES] ${symbol} (${year}) already archived on Google Drive!`);
+                console.log(`                        Records: ${Number(cloudStatus.records).toLocaleString()} | File ID: ${cloudStatus.fileId}`);
+                totalArchivedAcrossYears += cloudStatus.records;
+                continue;
+            }
         }
 
         if (dryRun) {
@@ -130,6 +132,12 @@ async function processSymbolFutures(symbol, fromDate, toDate, dryRun = false) {
                 }
             }
 
+            if (noUpload) {
+                console.log(`[Upstox Futures Runner] ✅ Stored ${storedRows.toLocaleString()} rows locally for ${symbol} (${year}) — Drive upload skipped (--no-upload).`);
+                totalArchivedAcrossYears += storedRows;
+                continue;
+            }
+
             // Process archival, smart cloud merge & auto-pruning to Google Drive
             const batchRes = await archivalPipeline.processBatch({
                 dataType: 'futures',
@@ -155,6 +163,7 @@ async function runUpstoxFuturesPipeline() {
     const indicesOnly = args.includes('--indices-only');
     const stocksOnly = args.includes('--stocks-only');
     const dryRun = args.includes('--dry-run');
+    const noUpload = args.includes('--no-upload') || args.includes('--skip-upload') || args.includes('--skip-drive');
 
     let fromDate = '2024-08-01';
     let toDate = new Date().toISOString().split('T')[0];
@@ -213,7 +222,7 @@ async function runUpstoxFuturesPipeline() {
     console.log(`🎯 [UPSTOX CONTINUOUS FUTURES CLOUD ARCHIVAL ENGINE]`);
     console.log(`Date Range:       ${fromDate} -> ${toDate}`);
     console.log(`Target Symbols:   ${symbols.length} symbols (${symbols.slice(0, 5).join(', ')}${symbols.length > 5 ? '...' : ''})`);
-    console.log(`Local Disk Mode:  Zero Footprint (Auto-Prune to GDrive)`);
+    console.log(`Local Disk Mode:  ${noUpload ? 'Keep Local Only (Drive Upload Stopped)' : 'Zero Footprint (Auto-Prune to GDrive)'}`);
     console.log(`Dry Run Mode:     ${dryRun}`);
     console.log(`================================================================\n`);
 
@@ -221,14 +230,14 @@ async function runUpstoxFuturesPipeline() {
     for (let i = 0; i < symbols.length; i++) {
         const sym = symbols[i];
         console.log(`\n[Symbol ${i + 1}/${symbols.length}] Processing: ${sym}...`);
-        await processSymbolFutures(sym, fromDate, toDate, dryRun);
+        await processSymbolFutures(sym, fromDate, toDate, dryRun, noUpload);
         completed++;
     }
 
     console.log(`\n================================================================`);
-    console.log(`🏁 [UPSTOX FUTURES ARCHIVAL COMPLETE]`);
+    console.log(`🏁 [UPSTOX FUTURES ${noUpload ? 'LOCAL BACKFILL' : 'ARCHIVAL'} COMPLETE]`);
     console.log(`Total Symbols Processed: ${completed}`);
-    console.log(`Local Disk Space:        100% Free (Pruned)`);
+    console.log(`Local Disk Space:        ${noUpload ? 'Kept in local MySQL' : '100% Free (Pruned)'}`);
     console.log(`Google Drive Hierarchy:  futures / <YEAR> / <SYMBOL>`);
     console.log(`================================================================\n`);
 

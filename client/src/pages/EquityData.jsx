@@ -5,6 +5,11 @@ import MarketMap from "./equity/MarketMap";
 import FiftyTwoWeekHighLow from "./equity/FiftyTwoWeekHighLow";
 import IndustryMomentum from "./equity/IndustryMomentum";
 import MostActive from "./equity/MostActive";
+import CandlestickScanner from "./equity/CandlestickScanner";
+import PrevDayHighLow from "./equity/PrevDayHighLow";
+import ProfitHunter from "./equity/ProfitHunter";
+import FutureHeatmap from "./equity/FutureHeatmap";
+import MoneyFlow from "./equity/MoneyFlow";
 
 export default function EquityData() {
     const { tool } = useParams();
@@ -23,7 +28,13 @@ export default function EquityData() {
             {tool === "52-week-high-low" && <FiftyTwoWeekHighLow />}
             {tool === "industry-momentum" && <IndustryMomentum />}
             {tool === "most-active" && <MostActive />}
-            {!["market-map", "52-week-high-low", "industry-momentum", "most-active"].includes(tool) && (
+            {(tool === "candlestick-scanner" || tool === "doji-scanner") && <CandlestickScanner />}
+            {tool === "prev-day-high" && <PrevDayHighLow mode="high" />}
+            {tool === "prev-day-low" && <PrevDayHighLow mode="low" />}
+            {tool === "profit-hunter" && <ProfitHunter />}
+            {tool === "future-heatmap" && <FutureHeatmap />}
+            {tool === "money-flow" && <MoneyFlow />}
+            {!["market-map", "52-week-high-low", "industry-momentum", "most-active", "candlestick-scanner", "doji-scanner", "prev-day-high", "prev-day-low", "profit-hunter", "future-heatmap", "money-flow"].includes(tool) && (
                 <Navigate to="/equity-data/market-map" replace />
             )}
         </div>

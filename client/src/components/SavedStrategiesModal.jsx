@@ -29,12 +29,18 @@ export default function SavedStrategiesModal({ onClose, onLoad }) {
     }
 
     return (
-        <>
-            <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs" onClick={onClose} />
-            <div className="fixed left-1/2 top-1/2 z-50 w-[420px] max-h-[70vh] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] shadow-2xl transition-colors">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-xs p-0 sm:p-4" onClick={onClose}>
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="saved-strategies-title"
+                onClick={(e) => e.stopPropagation()}
+                className="w-full sm:w-[420px] max-w-full max-h-[82dvh] sm:max-h-[70vh] overflow-hidden rounded-t-2xl sm:rounded-xl border-t sm:border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] pb-[env(safe-area-inset-bottom)] sm:pb-0 shadow-2xl transition-colors"
+            >
+                <div className="w-10 h-1 rounded-full bg-gray-300 dark:bg-white/20 mx-auto mt-2.5 sm:hidden" />
                 <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/10 px-4 py-3">
-                    <span className="text-sm font-bold text-gray-800 dark:text-gray-100">Saved Strategies</span>
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">✕</button>
+                    <span id="saved-strategies-title" className="text-sm font-bold text-gray-800 dark:text-gray-100">Saved Strategies</span>
+                    <button type="button" onClick={onClose} aria-label="Close saved strategies" className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer">✕</button>
                 </div>
 
                 <div className="max-h-[55vh] overflow-y-auto p-2">
@@ -83,6 +89,6 @@ export default function SavedStrategiesModal({ onClose, onLoad }) {
                     )}
                 </div>
             </div>
-        </>
+        </div>
     );
 }

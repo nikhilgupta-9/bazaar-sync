@@ -10,6 +10,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 // - Bottom Tabs: Positions, Stop Orders, Trade History with Guest & Free Tier PRO Gate
 
 import { Link, useNavigate } from "react-router-dom";
+import ThemeSelect from "../components/ThemeSelect";
 import {
     FiPlay,
     FiPause,
@@ -1146,16 +1147,17 @@ export default function CryptoSimulator() {
                                 <span>{isPlaying ? "Pause" : "Play"}</span>
                             </button>
 
-                            <select
+                            <ThemeSelect
                                 value={playSpeed}
                                 onChange={(e) => setPlaySpeed(Number(e.target.value))}
-                                className="bg-gray-800 border border-gray-700 rounded text-[11px] font-bold text-gray-200 px-1 py-0.5 outline-none cursor-pointer"
+                                aria-label="Replay speed"
+                                className="bg-surface-raised border border-line rounded text-micro font-bold text-fg px-1.5 py-0.5"
                             >
                                 <option value="1">1x</option>
                                 <option value="2">2x</option>
                                 <option value="5">5x</option>
                                 <option value="10">10x</option>
-                            </select>
+                            </ThemeSelect>
                         </div>
                     </div>
                 </div>

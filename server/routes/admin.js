@@ -5,7 +5,7 @@ const {
     listPlansAdmin, createPlanAdmin, updatePlanAdmin, setPlanActiveAdmin, deletePlanAdmin,
     listCoupons, createCoupon, setCouponActive, deleteCoupon,
     listLotSizeHistoryAdmin, addLotSizeHistoryEntry, bulkImportLotSizeHistory, removeLotSizeHistoryEntry,
-    addUserBalance, updateUserPlan,
+    addUserBalance, updateUserPlan, toggleDayTraderAccess, toggleUserActive,
 } = require("../controllers/adminController");
 const {
     getEnvStatus, updateEnvValue,
@@ -39,6 +39,10 @@ router.get("/users", listUsers);
 router.get("/users/:id", getUserDetail);
 router.post("/users/:id/balance", addUserBalance);
 router.post("/users/:id/plan", updateUserPlan);
+router.patch("/users/:id/day-trader-access", toggleDayTraderAccess);
+router.post("/users/:id/day-trader-access", toggleDayTraderAccess);
+router.patch("/users/:id/active", toggleUserActive);
+router.post("/users/:id/active", toggleUserActive);
 router.get("/payments", listPayments);
 router.get("/positions", listAllPositions);
 router.get("/strategies", listAllStrategies);

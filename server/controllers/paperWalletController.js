@@ -11,7 +11,7 @@ async function getWallet(req, res) {
 
         const status = await paperWalletService.getWalletStatus(req.user.sub, user);
         const instituteAccess = await isInstituteIp(req.ip);
-        const ledger = await paperWalletService.getRecentLedger(req.user.sub);
+        const ledger = await paperWalletService.getRecentLedger(req.user.sub, 50);
         const walletObj = {
             balance: Number(status.balance),
             trialActive: status.trialActive,

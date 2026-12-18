@@ -1,18 +1,29 @@
-import React from "react";
-// components/landing/SectionVisual.jsx — renders an admin-uploaded image
-// (Home Page editor, admin/src/pages/HomePage.jsx) when one is set for a
-// section, otherwise falls back to the existing hand-drawn DashboardMockup
-// placeholder — same "gap, not a guess" convention this codebase already
-// uses (e.g. Simulator.jsx's missing per-minute data), just applied to a
-// missing image instead of missing data.
+// components/landing/SectionVisual.jsx — renders an admin-uploaded or default
+// showcase image with reserved aspect ratio (prevents CLS) and proper loading
+// priority, falling back to DashboardMockup only when no image is available.
 import DashboardMockup from "./DashboardMockup";
 import { resolveImageUrl } from "../../services/contentApi";
 
-export default function SectionVisual({ image, variant = 0, className = "" }) {
+export default function SectionVisual({
+    image,
+    variant = 0,
+    alt = "Bazaar Sync options backtesting and strategy analytics terminal",
+    priority = false,
+    className = "",
+}) {
     if (image) {
         return (
-            <div className={`landing-card overflow-hidden ${className}`}>
-                <img src={resolveImageUrl(image)} alt="" className="block h-auto w-full object-cover" />
+            <div className={`overflow-hidden rounded-xl ${className}`}>
+                <img
+                    src={resolveImageUrl(image)}
+                    alt={alt}
+                    width={1280}
+                    height={720}
+                    fetchPriority={priority ? "high" : undefined}
+                    loading={priority ? undefined : "lazy"}
+                    decoding={priority ? "sync" : "async"}
+                    className="block aspect-video w-full object-cover"
+                />
             </div>
         );
     }

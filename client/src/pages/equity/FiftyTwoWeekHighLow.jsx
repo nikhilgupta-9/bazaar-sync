@@ -3,6 +3,7 @@ import React, { useEffect, useState, useMemo, useRef, useCallback } from "react"
 import { Link } from "react-router-dom";
 import { fetch52WeekHighLow } from "../../services/equityApi";
 import { formatPrice, formatNumber } from "../../utils/format";
+import ThemeSelect from "../../components/ThemeSelect";
 import {
     FiRefreshCw,
     FiSearch,
@@ -629,11 +630,11 @@ export default function FiftyTwoWeekHighLow() {
                         {/* Sector Dropdown */}
                         <div className="flex items-center gap-1">
                             <span className="text-xs font-medium text-gray-400 dark:text-gray-500">Sector:</span>
-                            <select
+                            <ThemeSelect
                                 value={sectorFilter}
                                 onChange={(e) => setSectorFilter(e.target.value)}
                                 aria-label="Filter by Sector"
-                                className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg focus:border-emerald-500 focus:outline-none"
+                                className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg"
                             >
                                 <option value="all">All Sectors ({data?.all?.length || 0})</option>
                                 {sectorsList.map(([sectorName, count]) => (
@@ -641,7 +642,7 @@ export default function FiftyTwoWeekHighLow() {
                                         {sectorName} ({count})
                                     </option>
                                 ))}
-                            </select>
+                            </ThemeSelect>
                         </div>
                     </div>
 

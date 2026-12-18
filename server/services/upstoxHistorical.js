@@ -110,8 +110,8 @@ function authHeaders() {
     };
 }
 
-async function secureGet(path, label) {
-    const res = await fetch(`${BASE_URL}${path}`, { headers: authHeaders() });
+async function secureGet(path, label, baseUrl = BASE_URL) {
+    const res = await fetch(`${baseUrl}${path}`, { headers: authHeaders() });
     const body = await res.json().catch(() => null);
     if (!res.ok || !body || body.status !== "success") {
         const msg = (body && (body.errors?.[0]?.message || body.message)) || `HTTP ${res.status}`;
@@ -190,6 +190,13 @@ async function getCandles(instrumentKey, { interval = "day", fromDate, toDate })
     return mapCandles(body.data?.candles || []);
 }
 
+const BASE_URL_V3 = process.env.UPSTOX_API_V3_BASE_URL || "https://api.upstox.com/v3";
+async function getCandlesV3(instrumentKey, { unit = "minutes", interval = 15, fromDate, toDate }) {
+    const path = `/historical-candle/${encodeURIComponent(instrumentKey)}/${unit}/${interval}/${toDate}/${fromDate}`;
+    const body = await withRetry(() => secureGet(path, "getCandlesV3", BASE_URL_V3), `getCandlesV3 ${instrumentKey} ${fromDate}..${toDate}`);
+    return mapCandles(body.data?.candles || []);
+}
+
 // Upstox instrument keys for all 7 "the 7 indices" underlyings (CLAUDE.md
 // line 260). NIFTY/BANKNIFTY/FINNIFTY were already confirmed; the other 4
 // were VERIFIED live against getExpiries() (2026-09-11) — each returned a
@@ -211,6 +218,7 @@ module.exports = {
     getExpiredOptionContracts,
     getExpiredCandles,
     getCandles,
+    getCandlesV3,
     splitCandleTimestamp,
     UNDERLYING_KEYS,
 };

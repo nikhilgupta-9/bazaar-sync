@@ -29,14 +29,32 @@ function sanitize(user) {
     return safe;
 }
 
+function normalizeInternationalPhone(raw) {
+    const trimmed = typeof raw === "string" ? raw.trim() : "";
+    if (!trimmed) return { valid: false, error: "phone number is required" };
+    if (!/^[+]?[\d\s().-]+$/.test(trimmed) || trimmed.indexOf("+", 1) !== -1) {
+        return { valid: false, error: "please enter a valid international phone number" };
+    }
+    const digits = trimmed.replace(/\D/g, "");
+    if (digits.length < 7 || digits.length > 15) {
+        return { valid: false, error: "phone number must contain between 7 and 15 digits" };
+    }
+    const normalized = `${trimmed.startsWith("+") ? "+" : ""}${digits}`;
+    return { valid: true, value: normalized };
+}
+
 async function register(req, res) {
     try {
-        const { name, email, password } = req.body;
-        if (!name || !email || !password) {
-            return res.status(400).json({ error: "name, email and password are required" });
+        const { name, email, password, phone } = req.body;
+        if (!name || !email || !password || !phone) {
+            return res.status(400).json({ error: "name, email, phone and password are required" });
         }
         if (password.length < 8) {
             return res.status(400).json({ error: "password must be at least 8 characters" });
+        }
+        const phoneCheck = normalizeInternationalPhone(phone);
+        if (!phoneCheck.valid) {
+            return res.status(400).json({ error: phoneCheck.error });
         }
 
         const [existing] = await pool.query("SELECT id FROM users WHERE email = ?", [email.trim().toLowerCase()]);
@@ -47,8 +65,8 @@ async function register(req, res) {
         const sessionId = crypto.randomUUID();
         const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
         const [result] = await pool.query(
-            "INSERT INTO users (name, email, password_hash, tier, current_session_id, last_login_at, last_login_ip) VALUES (?, ?, ?, 'free', ?, NOW(), ?)",
-            [name.trim(), email.trim().toLowerCase(), passwordHash, sessionId, req.ip]
+            "INSERT INTO users (name, email, phone, password_hash, tier, current_session_id, last_login_at, last_login_ip) VALUES (?, ?, ?, ?, 'free', ?, NOW(), ?)",
+            [name.trim(), email.trim().toLowerCase(), phoneCheck.value, passwordHash, sessionId, req.ip]
         );
 
         const [[user]] = await pool.query("SELECT * FROM users WHERE id = ?", [result.insertId]);
@@ -75,6 +93,13 @@ async function login(req, res) {
         const valid = await bcrypt.compare(password, user.password_hash);
         if (!valid) {
             return res.status(401).json({ error: "invalid email or password" });
+        }
+
+        if (!user.is_active) {
+            return res.status(403).json({
+                error: "ACCOUNT_DISABLED",
+                message: "This account has been disabled. Contact support if you believe this is a mistake.",
+            });
         }
 
         // If user is admin, enforce admin IP whitelist check if active
@@ -176,6 +201,13 @@ async function googleAuth(req, res) {
 
         const sessionId = crypto.randomUUID();
         let targetUser = null;
+
+        if (existingUser && !existingUser.is_active) {
+            return res.status(403).json({
+                error: "ACCOUNT_DISABLED",
+                message: "This account has been disabled. Contact support if you believe this is a mistake.",
+            });
+        }
 
         if (existingUser) {
             // Update Google ID, avatar, and single-session tracking

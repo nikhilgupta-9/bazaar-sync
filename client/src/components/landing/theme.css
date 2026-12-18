@@ -1,50 +1,108 @@
 /* Landing page theme tokens — scoped to `.landing-page` (Home.jsx's root).
-   Standardized to our Emerald Green brand theme (#059669) across both Light and Dark modes.
-   Provides crisp contrast, elegant glassmorphism, 3D card depths, and smooth responsive transitions. */
+   Synchronized across all 3 Bazaar Sync themes defined in index.css & ThemeContext.jsx:
+   1. Light mode (default) — crisp slate-white surfaces with Emerald (#059669)
+   2. Dark mode (.dark)     — deep navy-slate (#0b1420) with Emerald (#10b981)
+   3. Ocean mode (.dark[data-theme="ocean"]) — deep oceanic teal (#061a1f) with Teal (#2dd4bf) */
 
 .landing-page {
-    --landing-bg: #f8fafc;
+    --landing-bg: #f8f9fb;
     --landing-bg-alt: #ffffff;
-    --landing-text: #0f172a;
-    --landing-text-muted: #64748b;
+    --landing-bg-subtle: #f1f5f9;
+    --landing-text: #111827;
+    --landing-text-muted: #4b5563;
+    --landing-text-subtle: #6b7280;
     --landing-accent: #059669;
     --landing-accent-hover: #047857;
+    --landing-accent-2: #0d9488;
     --landing-accent-text: #ffffff;
+    --landing-accent-soft: rgba(5, 150, 105, 0.09);
+    --landing-accent-border: rgba(5, 150, 105, 0.24);
     --landing-card-bg: #ffffff;
+    --landing-card-raised: #f9fafb;
     --landing-card-bg-hover: #f8fafc;
-    --landing-card-border: #e2e8f0;
-    --landing-card-border-hover: #cbd5e1;
-    --landing-track: rgba(0, 0, 0, 0.05);
+    --landing-card-border: #e5e7eb;
+    --landing-card-border-hover: rgba(5, 150, 105, 0.35);
+    --landing-track: rgba(17, 24, 39, 0.05);
+    --landing-glow: rgba(5, 150, 105, 0.14);
+    --landing-glow-2: rgba(13, 148, 136, 0.1);
+    --landing-grid-line: rgba(17, 24, 39, 0.04);
     --landing-card-radius: 20px;
-    --landing-cta-shadow: rgba(5, 150, 105, 0.25);
-    --font-headline: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --landing-cta-shadow: rgba(5, 150, 105, 0.24);
+    --landing-down: #e11d48;
+    --font-headline: var(--sans, "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    --font-body: var(--sans, "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 
-    background: var(--landing-bg);
+    background-color: var(--landing-bg);
     color: var(--landing-text);
     font-family: var(--font-body);
+    overflow-x: clip;
+    transition: background-color 200ms ease, color 200ms ease;
 }
 
 .dark .landing-page {
-    --landing-bg: #070d18;
-    --landing-bg-alt: #0b1424;
-    --landing-text: #f8fafc;
-    --landing-text-muted: #94a3b8;
+    --landing-bg: #0b1420;
+    --landing-bg-alt: #080f1a;
+    --landing-bg-subtle: #121c2b;
+    --landing-text: #f3f4f6;
+    --landing-text-muted: #9ca3af;
+    --landing-text-subtle: #6b7280;
     --landing-accent: #10b981;
     --landing-accent-hover: #34d399;
+    --landing-accent-2: #2dd4bf;
     --landing-accent-text: #022c22;
-    --landing-card-bg: rgba(15, 23, 42, 0.65);
-    --landing-card-bg-hover: rgba(30, 41, 59, 0.8);
-    --landing-card-border: rgba(255, 255, 255, 0.08);
-    --landing-card-border-hover: rgba(16, 185, 129, 0.3);
-    --landing-track: rgba(255, 255, 255, 0.05);
-    --landing-cta-shadow: rgba(16, 185, 129, 0.35);
+    --landing-accent-soft: rgba(16, 185, 129, 0.12);
+    --landing-accent-border: rgba(52, 211, 153, 0.28);
+    --landing-card-bg: rgba(18, 28, 43, 0.78);
+    --landing-card-raised: #121c2b;
+    --landing-card-bg-hover: rgba(24, 38, 58, 0.92);
+    --landing-card-border: rgba(255, 255, 255, 0.1);
+    --landing-card-border-hover: rgba(52, 211, 153, 0.38);
+    --landing-track: rgba(255, 255, 255, 0.06);
+    --landing-glow: rgba(16, 185, 129, 0.16);
+    --landing-glow-2: rgba(45, 212, 191, 0.1);
+    --landing-grid-line: rgba(255, 255, 255, 0.035);
+    --landing-cta-shadow: rgba(16, 185, 129, 0.32);
+    --landing-down: #fb7185;
+}
+
+.dark[data-theme="ocean"] .landing-page {
+    --landing-bg: #061a1f;
+    --landing-bg-alt: #041418;
+    --landing-bg-subtle: #0d2a32;
+    --landing-text: #e6fbfa;
+    --landing-text-muted: #7dd3c7;
+    --landing-text-subtle: #4f8f88;
+    --landing-accent: #2dd4bf;
+    --landing-accent-hover: #5eead4;
+    --landing-accent-2: #10b981;
+    --landing-accent-text: #042f2e;
+    --landing-accent-soft: rgba(45, 212, 191, 0.13);
+    --landing-accent-border: rgba(94, 234, 212, 0.3);
+    --landing-card-bg: rgba(7, 31, 38, 0.85);
+    --landing-card-raised: #0d2a32;
+    --landing-card-bg-hover: rgba(17, 54, 64, 0.94);
+    --landing-card-border: rgba(94, 234, 212, 0.15);
+    --landing-card-border-hover: rgba(45, 212, 191, 0.45);
+    --landing-track: rgba(94, 234, 212, 0.08);
+    --landing-glow: rgba(45, 212, 191, 0.18);
+    --landing-glow-2: rgba(16, 185, 129, 0.12);
+    --landing-grid-line: rgba(94, 234, 212, 0.045);
+    --landing-cta-shadow: rgba(45, 212, 191, 0.32);
+    --landing-down: #fb7185;
+}
+
+.landing-page .hero-grid-bg {
+    background-image:
+        linear-gradient(to right, var(--landing-grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--landing-grid-line) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse 80% 65% at 50% 25%, #000 35%, transparent 100%);
 }
 
 .landing-page .eyebrow {
     font-size: 0.75rem;
     font-weight: 800;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.11em;
     text-transform: uppercase;
     color: var(--landing-accent);
 }
@@ -53,7 +111,21 @@
     font-family: var(--font-headline);
     font-weight: 900;
     letter-spacing: -0.025em;
-    line-height: 1.15;
+    line-height: 1.12;
+    color: var(--landing-text);
+}
+
+.landing-page .hero-display {
+    font-size: clamp(2rem, 1.35rem + 3.2vw, 3.75rem);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+}
+
+.landing-page .headline-accent {
+    background-image: linear-gradient(110deg, var(--landing-accent), var(--landing-accent-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
 }
 
 .landing-page .headline-muted {
@@ -65,56 +137,450 @@
     background: var(--landing-card-bg);
     border: 1px solid var(--landing-card-border);
     border-radius: var(--landing-card-radius);
-    transition: all 220ms cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.03);
+    transition: transform 220ms cubic-bezier(0.4, 0, 0.2, 1),
+        border-color 220ms ease,
+        background-color 220ms ease,
+        box-shadow 220ms ease;
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.04);
     backdrop-filter: blur(12px);
 }
 
-.landing-page .landing-card:hover {
+.landing-page .landing-card-interactive:hover {
     background: var(--landing-card-bg-hover);
     border-color: var(--landing-card-border-hover);
     transform: translateY(-3px);
-    box-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 14px 30px -6px rgba(0, 0, 0, 0.12);
+}
+
+.landing-page .landing-surface-muted {
+    background: var(--landing-bg-alt);
+    border-top: 1px solid var(--landing-card-border);
+    border-bottom: 1px solid var(--landing-card-border);
+}
+
+.landing-page .landing-pill-badge {
+    background: var(--landing-accent-soft);
+    border: 1px solid var(--landing-accent-border);
+    color: var(--landing-accent);
 }
 
 .landing-page .landing-cta {
     background: var(--landing-accent);
     color: var(--landing-accent-text);
     font-family: var(--font-body);
-    transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 4px 14px var(--landing-cta-shadow);
+    transition: background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+    box-shadow: 0 6px 18px var(--landing-cta-shadow);
 }
 
 .landing-page .landing-cta:hover {
     background: var(--landing-accent-hover);
-    transform: translateY(-1px) scale(1.02);
-    box-shadow: 0 8px 25px var(--landing-cta-shadow);
+    transform: translateY(-1px);
+    box-shadow: 0 10px 26px var(--landing-cta-shadow);
 }
 
-/* 3D Glass Mockup & Ambient Glows */
+.landing-page .landing-secondary-btn {
+    background: var(--landing-card-bg);
+    border: 1px solid var(--landing-card-border);
+    color: var(--landing-text);
+    transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+
+.landing-page .landing-secondary-btn:hover {
+    background: var(--landing-card-bg-hover);
+    border-color: var(--landing-card-border-hover);
+    transform: translateY(-1px);
+}
+
+/* Interactive workspace tabs */
+.landing-page .walkthrough-tab {
+    color: var(--landing-text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.landing-page .walkthrough-tab:hover {
+    color: var(--landing-text);
+    background: var(--landing-track);
+}
+
+.landing-page .walkthrough-tab.active-tab {
+    background: var(--landing-accent);
+    color: var(--landing-accent-text);
+    border-color: var(--landing-accent);
+    box-shadow: 0 4px 14px var(--landing-cta-shadow);
+}
+
+/* 3D Showcase Horizon & Interactive Tilt Cards */
 .landing-page .mockup-3d-wrapper {
-    perspective: 1200px;
-    transform-style: preserve-3d;
+    perspective: 1400px;
 }
 
 .landing-page .mockup-3d-card {
-    transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.5s ease;
-    transform: rotateX(4deg) scale(0.98);
+    background: var(--landing-card-bg);
+    border: 1px solid var(--landing-card-border);
+    box-shadow: 0 28px 68px -18px rgba(0, 0, 0, 0.28), 0 0 0 1px var(--landing-card-border);
+    transform-origin: 50% 90%;
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 360ms ease, border-color 300ms ease;
+    will-change: transform;
 }
 
-.landing-page .mockup-3d-card:hover {
-    transform: rotateX(0deg) scale(1);
-    box-shadow: 0 25px 50px -12px rgba(5, 150, 105, 0.25);
+@media (prefers-reduced-motion: no-preference) {
+    .landing-page .mockup-3d-card {
+        transform: perspective(1400px) rotateX(var(--hero-tilt, 22deg)) scale(var(--hero-scale, 0.96));
+    }
+
+    .landing-page .mockup-3d-card:hover {
+        border-color: var(--landing-card-border-hover);
+        box-shadow: 0 34px 80px -16px var(--landing-cta-shadow), 0 0 0 1px var(--landing-accent-border);
+    }
+
+    /* Staggered hero entrance animations */
+    @keyframes landing-rise {
+        from {
+            opacity: 0;
+            translate: 0 22px;
+        }
+        to {
+            opacity: 1;
+            translate: 0 0;
+        }
+    }
+
+    @keyframes landing-word-up {
+        from {
+            opacity: 0;
+            translate: 0 28px;
+        }
+        to {
+            opacity: 1;
+            translate: 0 0;
+        }
+    }
+
+    @keyframes landing-dawn {
+        from {
+            opacity: 0;
+            filter: blur(4px);
+        }
+        to {
+            opacity: 1;
+            filter: blur(0px);
+        }
+    }
+
+    @keyframes landing-float-y {
+        0%, 100% { translate: 0 0; }
+        50% { translate: 0 -7px; }
+    }
+
+    @keyframes landing-tab-swap {
+        from {
+            opacity: 0;
+            scale: 0.985;
+            translate: 0 8px;
+        }
+        to {
+            opacity: 1;
+            scale: 1;
+            translate: 0 0;
+        }
+    }
+
+    @keyframes landing-orb-pulse {
+        0%, 100% { scale: 1; opacity: 0.85; }
+        50% { scale: 1.07; opacity: 1; }
+    }
+
+    .landing-page .hero-rise {
+        animation: landing-rise 700ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+        animation-delay: var(--delay, 0ms);
+    }
+
+    .landing-page .hero-word {
+        display: inline-block;
+        animation: landing-word-up 720ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+        animation-delay: var(--word-delay, 0ms);
+    }
+
+    .landing-page .hero-dawn {
+        animation: landing-dawn 1100ms cubic-bezier(0.2, 0.7, 0.2, 1) 240ms both;
+    }
+
+    .landing-page .hero-ambient-orb {
+        animation: landing-orb-pulse 7s ease-in-out infinite;
+    }
+
+    .landing-page .tab-panel-swap {
+        animation: landing-tab-swap 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+
+    /* Scroll reveal cards (progressive CSS ViewTimeline + IO `.is-visible` fallback) */
+    .landing-page .reveal-3d {
+        opacity: 0;
+        translate: 0 24px;
+        scale: 0.97;
+        transition:
+            opacity 560ms cubic-bezier(0.2, 0.75, 0.2, 1),
+            translate 560ms cubic-bezier(0.2, 0.75, 0.2, 1),
+            scale 560ms cubic-bezier(0.2, 0.75, 0.2, 1);
+        transition-delay: var(--stagger, 0ms);
+    }
+
+    .landing-page .reveal-3d.is-visible {
+        opacity: 1;
+        translate: 0 0;
+        scale: 1;
+    }
+
+    /* Progressive native scroll-driven depth scale for section showcase frames */
+    @supports ((animation-timeline: view()) and (animation-range: entry)) {
+        @keyframes landing-scroll-depth {
+            entry 0% {
+                opacity: 0.55;
+                scale: 0.93;
+            }
+            entry 85%, exit 15% {
+                opacity: 1;
+                scale: 1;
+            }
+        }
+
+        .landing-page .scroll-depth-frame {
+            animation: landing-scroll-depth linear both;
+            animation-timeline: view(block);
+        }
+    }
 }
 
-.landing-page .floating-badge {
-    opacity: 0;
-    transform: translateY(12px) scale(0.95);
-    transition: opacity 400ms ease, transform 400ms ease;
-    backdrop-filter: blur(8px);
+/* Interactive 3D Pointer-Tilt Card with specular glint */
+.landing-page .tilt-3d-card {
+    position: relative;
+    transform-style: preserve-3d;
+    translate: 0px;
+    rotate: 0deg;
+    scale: 1;
+    transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        border-color 220ms ease,
+        background-color 220ms ease,
+        box-shadow 260ms ease;
 }
 
-.landing-page .floating-badge.in-view {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .landing-page .tilt-3d-card {
+        transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    }
+
+    .landing-page .tilt-3d-card:hover {
+        border-color: var(--landing-card-border-hover);
+        box-shadow: 0 22px 44px -14px rgba(0, 0, 0, 0.18), 0 0 0 1px var(--landing-accent-border);
+    }
+
+    .landing-page .tilt-3d-card::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 240ms ease;
+        background: radial-gradient(
+            360px circle at var(--glare-x, 50%) var(--glare-y, 50%),
+            var(--landing-accent-soft),
+            transparent 70%
+        );
+        z-index: 1;
+    }
+
+    .landing-page .tilt-3d-card:hover::before {
+        opacity: 1;
+    }
+}
+
+/* Ambient edge fade around Hero 3D frame (matches VolumeLens depth polish while preserving theme) */
+.landing-page .hero-horizon-mask {
+    position: relative;
+}
+.landing-page .hero-horizon-mask::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 22%;
+    pointer-events: none;
+    background: linear-gradient(to top, var(--landing-bg) 0%, transparent 100%);
+    opacity: 0.72;
+}
+
+/* Floating badge reveal + gentle levitation */
+.landing-page .float-badge {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    translate: 0px;
+    scale: 1;
+    backdrop-filter: blur(12px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .landing-page .float-badge {
+        opacity: 0;
+        translate: 0 14px;
+        scale: 0.95;
+        transition: opacity 480ms ease, translate 480ms ease, scale 480ms ease;
+        transition-delay: var(--badge-delay, 250ms);
+    }
+
+    .landing-page .float-badge.in-view {
+        opacity: 1;
+        translate: 0 0;
+        scale: 1;
+        animation: landing-float-y 4.6s ease-in-out infinite;
+        animation-delay: calc(var(--badge-delay, 250ms) + 500ms);
+    }
+}
+
+/* Mobile Sticky Bottom Quick-Launch Dock */
+.landing-page .mobile-cta-dock {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 45;
+    transform: translateY(150%);
+    transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.landing-page .mobile-cta-dock.is-open {
+    transform: translateY(0);
+}
+
+@media (min-width: 768px) {
+    .landing-page .mobile-cta-dock {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .landing-page .landing-card-interactive:hover,
+    .landing-page .landing-cta:hover,
+    .landing-page .landing-secondary-btn:hover,
+    .landing-page .mockup-3d-card,
+    .landing-page .tilt-3d-card,
+    .landing-page .float-badge,
+    .landing-page .board-showcase,
+    .landing-page .board-pin,
+    .landing-page .dual-card-enter,
+    .landing-page .dual-check-item {
+        transform: none;
+        animation: none;
+        transition: none;
+        opacity: 1;
+        translate: 0;
+        rotate: 0deg;
+        scale: 1;
+    }
+}
+
+/* VolumeLens #board ("Every F&O stock. One screen.") Showcase & Staggered Floating Pins */
+.landing-page .board-showcase {
+    position: relative;
+    transform: scale(var(--board-sc, 1));
+    opacity: var(--board-op, 1);
+    will-change: transform, opacity;
+    transition: transform 90ms linear, opacity 120ms linear;
+}
+.landing-page .board-glass {
+    background: var(--landing-card-bg);
+    border: 1px solid var(--landing-accent-border);
+    box-shadow: 0 34px 90px -24px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--landing-card-border);
+    backdrop-filter: blur(16px);
+}
+.landing-page .board-pin {
+    position: absolute;
+    z-index: 25;
+    max-width: 225px;
+    padding: 10px 13px;
+    border-radius: 12px;
+    background: var(--landing-card-bg);
+    border: 1px solid var(--landing-accent-border);
+    box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.35);
+    backdrop-filter: blur(10px);
+    opacity: 1;
+    translate: 0 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    @keyframes board-flow-dash {
+        to {
+            stroke-dashoffset: -48;
+        }
+    }
+    .landing-page .board-flow-path {
+        stroke-dasharray: 6 6;
+        animation: board-flow-dash 2.2s linear infinite;
+    }
+    .landing-page .board-pin {
+        opacity: 0;
+        translate: 0 14px;
+        transition: opacity 550ms cubic-bezier(0.2, 0.8, 0.2, 1), translate 550ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        transition-delay: var(--pin-delay, 0ms);
+    }
+    .landing-page .board-showcase.is-near .board-pin {
+        opacity: 1;
+        translate: 0 0;
+        animation: landing-float-y 5s ease-in-out infinite;
+        animation-delay: calc(var(--pin-delay, 0ms) + 600ms);
+    }
+}
+
+@media (max-width: 900px) {
+    .landing-page .board-pin {
+        display: none;
+    }
+}
+
+/* DualMarketsSection Rich Opposite-Side 3D Glide, Rim Shimmer & Staggered List */
+@media (prefers-reduced-motion: no-preference) {
+    @keyframes dual-rim-sweep {
+        0% { translate: -100% 0; }
+        100% { translate: 220% 0; }
+    }
+    @keyframes dual-spark-draw {
+        0% { stroke-dashoffset: 240; }
+        50% { stroke-dashoffset: 0; }
+        100% { stroke-dashoffset: -240; }
+    }
+
+    .landing-page .dual-card-enter {
+        opacity: 0;
+        translate: var(--slide-x, 0px) 28px;
+        rotate: var(--slide-rot, 0deg);
+        scale: 0.95;
+        transition:
+            opacity 700ms cubic-bezier(0.2, 0.8, 0.2, 1),
+            translate 700ms cubic-bezier(0.2, 0.8, 0.2, 1),
+            rotate 700ms cubic-bezier(0.2, 0.8, 0.2, 1),
+            scale 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        transition-delay: var(--stagger, 0ms);
+    }
+    .landing-page .dual-card-enter.is-visible {
+        opacity: 1;
+        translate: 0px 0px;
+        rotate: 0deg;
+        scale: 1;
+    }
+    .landing-page .dual-shimmer-bar {
+        animation: dual-rim-sweep 4.2s ease-in-out infinite;
+    }
+    .landing-page .dual-spark-line {
+        stroke-dasharray: 120 120;
+        animation: dual-spark-draw 6s linear infinite;
+    }
+    .landing-page .dual-check-item {
+        opacity: 0;
+        translate: -10px 0;
+        transition: opacity 420ms ease, translate 420ms ease;
+        transition-delay: var(--item-delay, 0ms);
+    }
+    .landing-page .dual-card-enter.is-visible .dual-check-item {
+        opacity: 1;
+        translate: 0 0;
+    }
 }

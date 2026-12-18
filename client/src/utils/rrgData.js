@@ -26,7 +26,6 @@ export const SECTOR_COLORS = {
     "OIL & GAS-INDEX": "#DC2626",
     "PVT BANK-INDEX": "#6366F1",
     "BANKNIFTY-INDEX": "#0EA5E9",
-    "SERVICES-INDEX": "#64748B",
     "METAL-INDEX": "#78716C",
     "SENSEX-INDEX": "#94A3B8",
     "FINNIFTY-INDEX": "#14B8A6",
@@ -35,17 +34,18 @@ export const SECTOR_COLORS = {
     "PHARMA-INDEX": "#10B981",
     "HEALTHCARE-INDEX": "#22C55E",
     "CONSR DURBL-INDEX": "#EAB308",
-    "DEFENCE-INDEX": "#7C3AED",
     "AUTO-INDEX": "#F97316",
     "MIDCAP-INDEX": "#F59E0B",
-    "CONSUMPTION-INDEX": "#6B7280",
-    "CHEMICALS-INDEX": "#9CA3AF",
     "REALTY-INDEX": "#A855F7",
-    "CAPITAL MRKT-INDEX": "#64748B",
     "FMCG-INDEX": "#84CC16",
     "ENERGY-INDEX": "#EF4444",
-    "COMMODITIES-INDEX": "#78716C",
-    "INFRA-INDEX": "#9CA3AF",
+    "INFRA-INDEX": "#06B6D4",
+    "COMMODITIES-INDEX": "#D97706",
+    "CONSUMPTION-INDEX": "#65A30D",
+    "CHEMICALS-INDEX": "#8B5CF6",
+    "DEFENCE-INDEX": "#7C3AED",
+    "CAPITAL MRKT-INDEX": "#0D9488",
+    "SERVICES-INDEX": "#0284C7",
 };
 
 export const STOCK_PALETTE = [
@@ -63,6 +63,14 @@ export const PRIMARY_INDICES = [
     "MIDCAP-INDEX",
 ];
 
+// The 19 real NSE Sectoral Indices (pre-June-2026-expansion baseline — NSE
+// Indices added 11 more sectoral indices on 2026-06-15, taking the total to
+// 34; the extra 11 are not added here since their exact names/instrument
+// keys haven't been confirmed against NSE's own site yet — see the note
+// above getSectorQuotes() in server/services/upstoxQuoteService.js).
+// NIFTY BANK and NIFTY FINANCIAL SERVICES are 2 of the 19 but are already
+// represented by BANKNIFTY-INDEX/FINNIFTY-INDEX below (broad benchmark
+// indices in this app), so they are not duplicated in this list.
 export const ALL_SECTORS = [
     "NIFTY-INDEX",
     "BANKNIFTY-INDEX",
@@ -759,7 +767,6 @@ export function buildRrgSnapshot({
     timeframe = "weekly",
     index = null,
     benchmark = null,
-    liveSectors = [],
 }) {
     const isDrilldown = Boolean(index);
     const mode = isDrilldown ? "stocks" : "sectors";

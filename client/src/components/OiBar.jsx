@@ -17,7 +17,7 @@ export default function OiBar({ value, max, side, format = formatOi }) {
     return (
         <div className="relative h-4 w-full overflow-hidden">
             <div className={`absolute inset-y-0 ${barShape} ${barColor} transition-all duration-300`} style={{ width: `${pct}%` }} />
-            <div className={`relative px-2 ${isCall ? "text-right" : "text-left"} text-label leading-4 font-mono tabular-nums text-fg font-medium`}>
+            <div className={`relative px-1 sm:px-2 whitespace-nowrap ${isCall ? "text-right" : "text-left"} text-micro sm:text-label leading-4 font-mono tabular-nums text-fg font-medium`}>
                 {format(value)}
             </div>
         </div>

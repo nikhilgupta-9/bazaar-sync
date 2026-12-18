@@ -14,7 +14,7 @@ const socketBroadcast = require("../services/socketBroadcast");
 async function listUsers(req, res) {
     try {
         const [rows] = await pool.query(
-            `SELECT u.id, u.name, u.email, u.tier, u.pro_expires_at, u.role, u.created_at,
+            `SELECT u.id, u.name, u.email, u.tier, u.pro_expires_at, u.role, u.day_trader_access, u.is_active, u.created_at,
                     pw.balance AS paper_balance
              FROM users u
              LEFT JOIN paper_wallets pw ON pw.user_id = u.id
@@ -31,7 +31,7 @@ async function getUserDetail(req, res) {
     try {
         const userId = req.params.id;
         const [[user]] = await pool.query(
-            "SELECT id, name, email, tier, pro_expires_at, role, created_at FROM users WHERE id = ?",
+            "SELECT id, name, email, tier, pro_expires_at, role, day_trader_access, is_active, created_at FROM users WHERE id = ?",
             [userId]
         );
         if (!user) return res.status(404).json({ error: "user not found" });
@@ -612,11 +612,66 @@ async function deleteCoupon(req, res) {
     }
 }
 
+async function toggleDayTraderAccess(req, res) {
+    try {
+        const userId = req.params.id;
+        const { enabled } = req.body || {};
+        
+        const [[existing]] = await pool.query("SELECT id, name, email, role, day_trader_access FROM users WHERE id = ?", [userId]);
+        if (!existing) return res.status(404).json({ error: "user not found" });
+
+        const newStatus = typeof enabled === "boolean" ? (enabled ? 1 : 0) : (existing.day_trader_access ? 0 : 1);
+        await pool.query("UPDATE users SET day_trader_access = ? WHERE id = ?", [newStatus, userId]);
+
+        res.json({
+            success: true,
+            userId: Number(userId),
+            day_trader_access: newStatus === 1,
+            message: `Day Trader access ${newStatus === 1 ? "granted" : "revoked"} for ${existing.name || existing.email}`,
+        });
+    } catch (err) {
+        console.error("[admin:toggleDayTraderAccess]", err);
+        res.status(500).json({ error: "failed to update day trader access" });
+    }
+}
+
+// Disable/re-enable a user account (2026-11-10 — Users page previously had
+// no way to do this at all). A disabled user is rejected on their next login
+// AND on every subsequent request from an already-open session — see
+// authController.js's login/googleAuth and middleware/auth.js's requireAuth,
+// which all re-check `is_active` live rather than trusting the JWT.
+async function toggleUserActive(req, res) {
+    try {
+        const userId = req.params.id;
+        const { enabled } = req.body || {};
+
+        if (Number(userId) === Number(req.user.sub)) {
+            return res.status(400).json({ error: "cannot disable your own admin account" });
+        }
+
+        const [[existing]] = await pool.query("SELECT id, name, email, role, is_active FROM users WHERE id = ?", [userId]);
+        if (!existing) return res.status(404).json({ error: "user not found" });
+
+        const newStatus = typeof enabled === "boolean" ? (enabled ? 1 : 0) : (existing.is_active ? 0 : 1);
+        await pool.query("UPDATE users SET is_active = ?, current_session_id = NULL WHERE id = ?", [newStatus, userId]);
+
+        res.json({
+            success: true,
+            userId: Number(userId),
+            is_active: newStatus === 1,
+            message: `${existing.name || existing.email} has been ${newStatus === 1 ? "re-enabled" : "disabled"}`,
+        });
+    } catch (err) {
+        console.error("[admin:toggleUserActive]", err);
+        res.status(500).json({ error: "failed to update account status" });
+    }
+}
+
 module.exports = {
     listUsers, getUserDetail, getOverview, listPayments, listAllPositions, listAllStrategies,
     listInstituteIps, addInstituteIp, removeInstituteIp,
     listPlansAdmin, createPlanAdmin, updatePlanAdmin, setPlanActiveAdmin, deletePlanAdmin,
     listCoupons, createCoupon, setCouponActive, deleteCoupon,
     listLotSizeHistoryAdmin, addLotSizeHistoryEntry, bulkImportLotSizeHistory, removeLotSizeHistoryEntry,
-    addUserBalance, updateUserPlan,
+    addUserBalance, updateUserPlan, toggleDayTraderAccess, toggleUserActive,
 };

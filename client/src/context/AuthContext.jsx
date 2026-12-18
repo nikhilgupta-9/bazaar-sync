@@ -69,8 +69,8 @@ export function AuthProvider({ children }) {
         return data;
     }, [applyAuth]);
 
-    const register = useCallback(async (name, email, password) => {
-        const data = await authApi.register(name, email, password);
+    const register = useCallback(async (name, email, password, phone) => {
+        const data = await authApi.register(name, email, password, phone);
         applyAuth(data);
         return data;
     }, [applyAuth]);
@@ -98,20 +98,61 @@ export function AuthProvider({ children }) {
                 setToken(null);
                 setStoredToken(null);
                 setUser(null);
+            } else if (err.message && err.message.includes("ACCOUNT_DISABLED")) {
+                // Mirrors the SESSION_REVOKED case — an admin disabling this
+                // account mid-session should log it out here too, not just
+                // silently fail the next request (2026-11-10).
+                setSessionRevokedError("This account has been disabled. You have been logged out.");
+                setToken(null);
+                setStoredToken(null);
+                setUser(null);
             }
         }
     }, [token]);
 
-    // instituteAccess grants Pro-equivalent access
-    const isPro = (user?.tier === "pro" && (!user.pro_expires_at || new Date(user.pro_expires_at) > new Date())) || instituteAccess;
+    // Periodic re-sync (2026-11-10) — `refreshUser` used to only fire on
+    // specific triggers (e.g. right after a purchase), so a permission an
+    // admin changes elsewhere (Pro tier, Day Trader access, account
+    // disable) wouldn't show up in an already-open tab until the next
+    // manual refresh/re-login. The server already re-checks all of this
+    // live on every API call either way (requireAuth/requirePro/
+    // requireDayTraderAccess all read straight from the DB, never trust the
+    // JWT) — this just keeps what's rendered (e.g. the Day Trader Desk
+    // button) in sync with that reality, instead of the UI quietly lying
+    // until something else forces a reload.
+    useEffect(() => {
+        if (!token) return undefined;
+        const id = setInterval(refreshUser, 60000);
+        // Also re-sync whenever the tab regains focus — catches the common
+        // case (admin changes a permission in another tab/window, user
+        // switches back) well before the 60s poll would.
+        const onFocus = () => refreshUser();
+        window.addEventListener("focus", onFocus);
+        return () => {
+            clearInterval(id);
+            window.removeEventListener("focus", onFocus);
+        };
+    }, [token, refreshUser]);
+
+    // instituteAccess or admin role grants Pro-equivalent access
+    const isPro = user?.role === "admin" || (user?.tier === "pro" && (!user.pro_expires_at || new Date(user.pro_expires_at) > new Date())) || instituteAccess;
+
+    // Day Trader AI Desk — admin-granted per-user permission (server/middleware/
+    // requireDayTraderAccess.js enforces the same rule on every API call this
+    // feature makes; this just drives whether the button is even shown).
+    // No automatic bypass for role==="admin" (removed 2026-11-10) — an admin
+    // must have the flag explicitly granted too, same as any other user, so
+    // it can actually be revoked from an admin account when asked.
+    const canUseDayTrader = !!user?.day_trader_access;
 
     return (
-        <AuthContext.Provider value={{ 
-            token, 
-            user, 
-            loading, 
-            isPro, 
-            instituteAccess, 
+        <AuthContext.Provider value={{
+            token,
+            user,
+            loading,
+            isPro,
+            canUseDayTrader,
+            instituteAccess,
             sessionRevokedError,
             setSessionRevokedError,
             login, 

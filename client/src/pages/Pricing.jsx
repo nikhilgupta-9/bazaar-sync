@@ -51,7 +51,7 @@ const FAQS = [
         a: "Pro members can instantly refill +₹5,00,000 Virtual Capital anytime for a nominal processing fee of ₹100 from the Paper Trade terminal without losing their active positions history.",
     },
     {
-        q: "Do I need an Angel One or Kotak broker demat account to backtest?",
+        q: "Do I need any broker demat account or API keys to backtest?",
         a: "No! Bazaar Sync operates its own institutional market streaming pipelines. You do not need any broker credentials or live funds to backtest, simulate, and analyze options on our platform.",
     },
     {

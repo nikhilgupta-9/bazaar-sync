@@ -124,7 +124,7 @@ function liveDay(symbol, date, expiry) {
 function liveDayLatest(symbol, date, expiry) {
     return cached(`latest|${symbol}|${date}|${expiry}`, date, async () => {
         const [ticks] = await pool.query(
-            `SELECT strike, opt_right, tick_time, ltp, volume, oi
+            `SELECT strike, opt_right, tick_time, ltp, volume, oi, oi_change_percent
              FROM live_option_ticks
              WHERE underlying = ? AND tick_date = ? AND expiry = ? AND tick_time BETWEEN ? AND ?
              ORDER BY tick_time ASC, id ASC`,
@@ -145,6 +145,17 @@ function liveDayLatest(symbol, date, expiry) {
             if (t.ltp != null && Number(t.ltp) > 0) row[`${side}_ltp`] = Number(t.ltp);
             if (t.oi != null) row[`${side}_oi`] = Number(t.oi);
             if (t.volume != null) row[`${side}_volume`] = Number(t.volume);
+            // Absolute OI change wasn't being read from this table at all —
+            // ce_oi_change/pe_oi_change stayed permanently null for every
+            // row this function ever returned, which formatHistoricalPayload
+            // then defaulted to a fabricated "0" (looked like "Chg OI has no
+            // data" when it was really "this field was never populated").
+            // live_option_ticks only ever stores the %, same as the live
+            // feed itself — derive the absolute change from it the same way
+            // getLiveOptionChain/buildScripMasterChain already do.
+            if (t.oi != null && t.oi_change_percent != null) {
+                row[`${side}_oi_change`] = Math.round(Number(t.oi) - Number(t.oi) / (1 + Number(t.oi_change_percent) / 100));
+            }
         }
         return { lastTime, rows: [...state.values()].sort((a, b) => a.strike - b.strike) };
     });

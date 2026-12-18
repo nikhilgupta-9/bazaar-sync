@@ -7,6 +7,7 @@ import { createProOrder, verifyProPayment } from "../services/subscriptionApi";
 import { createRefillOrder, verifyRefillPayment } from "../services/paperTradeApi";
 import { loadRazorpayCheckout } from "../utils/loadRazorpayCheckout";
 import { formatRupees, formatDateTime, formatPrice } from "../utils/format";
+import ThemeSelect from "../components/ThemeSelect";
 import {
     FiUser,
     FiShield,
@@ -812,51 +813,54 @@ export default function Profile() {
                                     <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
                                         Primary Trading Style
                                     </label>
-                                    <select
+                                    <ThemeSelect
                                         value={formData.trading_style}
                                         onChange={(e) => handleFieldChange("trading_style", e.target.value)}
-                                        className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 focus:border-emerald-500 focus:bg-white focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                                        aria-label="Primary trading style"
+                                        className="w-full rounded-xl border border-line bg-surface-muted px-3.5 py-2.5 text-xs text-fg"
                                     >
                                         {TRADING_STYLES.map((style) => (
                                             <option key={style} value={style}>
                                                 {style}
                                             </option>
                                         ))}
-                                    </select>
+                                    </ThemeSelect>
                                 </div>
 
                                 <div>
                                     <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
                                         Trading Experience
                                     </label>
-                                    <select
+                                    <ThemeSelect
                                         value={formData.trading_experience}
                                         onChange={(e) => handleFieldChange("trading_experience", e.target.value)}
-                                        className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 focus:border-emerald-500 focus:bg-white focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                                        aria-label="Trading experience"
+                                        className="w-full rounded-xl border border-line bg-surface-muted px-3.5 py-2.5 text-xs text-fg"
                                     >
                                         {EXPERIENCE_LEVELS.map((lvl) => (
                                             <option key={lvl} value={lvl}>
                                                 {lvl}
                                             </option>
                                         ))}
-                                    </select>
+                                    </ThemeSelect>
                                 </div>
 
                                 <div>
                                     <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
                                         Default Trading Capital
                                     </label>
-                                    <select
+                                    <ThemeSelect
                                         value={formData.capital_range}
                                         onChange={(e) => handleFieldChange("capital_range", e.target.value)}
-                                        className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 focus:border-emerald-500 focus:bg-white focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                                        aria-label="Default trading capital"
+                                        className="w-full rounded-xl border border-line bg-surface-muted px-3.5 py-2.5 text-xs text-fg"
                                     >
                                         {CAPITAL_RANGES.map((cap) => (
                                             <option key={cap} value={cap}>
                                                 {cap}
                                             </option>
                                         ))}
-                                    </select>
+                                    </ThemeSelect>
                                 </div>
                             </div>
 
@@ -961,17 +965,18 @@ export default function Profile() {
                                     <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
                                         Default Timeframe
                                     </label>
-                                    <select
+                                    <ThemeSelect
                                         value={formData.default_timeframe}
                                         onChange={(e) => handleFieldChange("default_timeframe", e.target.value)}
-                                        className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 focus:border-emerald-500 focus:bg-white focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                                        aria-label="Default timeframe"
+                                        className="w-full rounded-xl border border-line bg-surface-muted px-3.5 py-2.5 text-xs text-fg"
                                     >
                                         {TIMEFRAMES.map((tf) => (
                                             <option key={tf.value} value={tf.value}>
                                                 {tf.label}
                                             </option>
                                         ))}
-                                    </select>
+                                    </ThemeSelect>
                                     <span className="text-[10px] text-gray-400 mt-1 block">For Historical Charts & Replay</span>
                                 </div>
                             </div>
@@ -993,17 +998,18 @@ export default function Profile() {
                                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">
                                     Active Broker
                                 </label>
-                                <select
+                                <ThemeSelect
                                     value={formData.primary_broker}
                                     onChange={(e) => handleFieldChange("primary_broker", e.target.value)}
-                                    className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-900 focus:border-emerald-500 focus:bg-white focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                                    aria-label="Active broker"
+                                    className="w-full rounded-xl border border-line bg-surface-muted px-3.5 py-2.5 text-xs text-fg"
                                 >
                                     {BROKERS.map((broker) => (
                                         <option key={broker} value={broker}>
                                             {broker}
                                         </option>
                                     ))}
-                                </select>
+                                </ThemeSelect>
                             </div>
                         </div>
 

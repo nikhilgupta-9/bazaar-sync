@@ -257,6 +257,11 @@ def process_symbol_year(symbol="NIFTY", year="2024", max_atm_offset=MAX_ATM_OFFS
         t0 = time.time()
         download_file(f_url, local_f)
         df_opt = pd.read_parquet(local_f)
+        try:
+            if os.path.exists(local_f):
+                os.remove(local_f)
+        except Exception:
+            pass
 
         # Filter strictly for target year trade dates
         df_opt["year"] = df_opt["timestamp"].dt.year.astype(str)
@@ -326,6 +331,7 @@ def process_symbol_year(symbol="NIFTY", year="2024", max_atm_offset=MAX_ATM_OFFS
                 ))
 
         # Batch insert into local MySQL option_chain_history
+        conn.ping(reconnect=True)
         with conn.cursor() as cur:
             for i in range(0, len(rows_to_insert), INSERT_BATCH_SIZE):
                 batch = rows_to_insert[i:i + INSERT_BATCH_SIZE]

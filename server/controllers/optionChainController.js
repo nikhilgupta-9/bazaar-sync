@@ -9,6 +9,7 @@ const optionChainService = require("../services/optionChainService");
 const marketCache = require("../services/marketCache");
 const instrumentMaster = require("../services/instrumentMaster");
 const lotSizeHistoryService = require("../services/lotSizeHistoryService");
+const { pool } = require("../config/db");
 const { marketHours } = require("../utils/marketUtils");
 
 // Attaches data that's independent of whether the option ROWS came back live
@@ -20,6 +21,11 @@ const { marketHours } = require("../utils/marketUtils");
 // selecting a non-live one falls back to historical data automatically
 // (optionChainService.getOptionChain already does this).
 async function withMarketExtras(payload, displaySymbol) {
+    // MCX payloads carry live Upstox futures, lotSize, expiries, spot deltas,
+    // and MCX session status directly from mcxOptionChainService.js.
+    if (payload?.isMcx || payload?.exchange === "MCX") {
+        return payload;
+    }
     const cacheStatus = marketCache.getStatus();
     const vixEntry = marketCache.getVix();
     const futureEntry = marketCache.getFuture(displaySymbol);
@@ -70,16 +76,199 @@ async function withMarketExtras(payload, displaySymbol) {
     const spotChange = prevClose != null && payload.spotPrice ? Number((payload.spotPrice - prevClose).toFixed(2)) : null;
     const spotChangePercent = optionChainService.pctChange(payload.spotPrice, prevClose);
 
+    // VIX resolution: live worker cache -> DB (ohlcv_data INDIAVIX) -> ATM Implied Volatility
+    let vix = vixEntry && vixEntry.ltp != null ? Number(vixEntry.ltp) : null;
+    if (vix == null) {
+        try {
+            const [vixRows] = await pool.query(
+                `SELECT close FROM ohlcv_data 
+                 WHERE symbol = 'INDIAVIX' 
+                 ORDER BY trade_date DESC, trade_time DESC LIMIT 1`
+            );
+            if (vixRows && vixRows.length && vixRows[0].close != null) {
+                vix = Number(Number(vixRows[0].close).toFixed(2));
+            }
+        } catch (err) {
+            console.error("[optionChain] VIX DB fallback failed:", err.message);
+        }
+    }
+    if (vix == null && payload.atmStrike != null && Array.isArray(payload.rows)) {
+        const atmRow = payload.rows.find((r) => r.strike === payload.atmStrike);
+        const atmIv = atmRow?.ce?.iv || atmRow?.pe?.iv;
+        if (atmIv && atmIv > 0) {
+            vix = Number(Number(atmIv).toFixed(2));
+        }
+    }
+
+    // VIX vs its own last recorded EOD close — same "null when unknown,
+    // never fabricated" convention as spotChangePercent above. Note VIX
+    // moves inversely to risk sentiment (up = more fear), but this is still
+    // a plain price delta, not a P&L signal, so it's colored the same
+    // green-up/red-down way as every other price change in this app.
+    //
+    // Prefer the live tick's own `close` field (marketCache.getVix().close)
+    // over the DB fallback when the feed is live — unlike the index/stock
+    // `close` field (which was found stale/stuck, see getPreviousDayClose's
+    // ltp-based fallback for NIFTY), Angel One's VIX `close` field was
+    // cross-checked against a real external VIX quote (Investing.com,
+    // 2026-11-11: 17.42) and matched exactly, while ohlcv_data's VIX row was
+    // several days stale (nightly cron gap, same root cause as the NIFTY
+    // issue). VIX ticks were also only cache/IPC'd, never persisted to
+    // MySQL (CLAUDE.md Gotcha #13) until this same pass added them to
+    // live_index_ticks — so there's no historical VIX row to fall back to
+    // yet; the live cache is the only trustworthy source until tomorrow.
+    const vixPrevClose =
+        vixEntry && vixEntry.close != null
+            ? Number(vixEntry.close)
+            : await optionChainService.getPreviousDayClose("INDIAVIX", instrumentMaster.todayIst());
+    const vixChangePercent = optionChainService.pctChange(vix, vixPrevClose);
+
+    // Future price resolution: live worker cache -> DB (futures_history) -> Synthetic future
+    let futurePrice = futureEntry && futureEntry.ltp != null ? Number(futureEntry.ltp) : null;
+    let futureExpiry = futureEntry ? futureEntry.expiry : null;
+
+    if (futurePrice == null) {
+        try {
+            let futRow = [];
+            if (payload.selectedExpiry) {
+                [futRow] = await pool.query(
+                    `SELECT close, expiry FROM futures_history 
+                     WHERE (symbol = ? OR symbol LIKE ?) AND expiry = ? 
+                     ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
+                    [displaySymbol, `${displaySymbol}%`, payload.selectedExpiry]
+                );
+            }
+            if (!futRow || !futRow.length) {
+                [futRow] = await pool.query(
+                    `SELECT close, expiry FROM futures_history 
+                     WHERE (symbol = ? OR symbol LIKE ?) 
+                     ORDER BY trade_date DESC, trade_time DESC, expiry ASC LIMIT 1`,
+                    [displaySymbol, `${displaySymbol}%`]
+                );
+            }
+            if (futRow && futRow.length && futRow[0].close != null) {
+                futurePrice = Number(Number(futRow[0].close).toFixed(2));
+                futureExpiry = futRow[0].expiry ? String(futRow[0].expiry).slice(0, 10) : null;
+            }
+        } catch (err) {
+            console.error("[optionChain] futurePrice DB fallback failed:", err.message);
+        }
+    }
+    // Synthetic future fallback from spot + ATM (CE - PE) or spot
+    if (futurePrice == null && payload.spotPrice != null) {
+        if (payload.atmStrike != null && Array.isArray(payload.rows)) {
+            const atmRow = payload.rows.find((r) => r.strike === payload.atmStrike);
+            if (atmRow && atmRow.ce?.ltp != null && atmRow.pe?.ltp != null) {
+                futurePrice = Number((payload.atmStrike + (atmRow.ce.ltp - atmRow.pe.ltp)).toFixed(2));
+                futureExpiry = payload.selectedExpiry;
+            }
+        }
+        if (futurePrice == null) {
+            futurePrice = Number(Number(payload.spotPrice).toFixed(2));
+            futureExpiry = payload.selectedExpiry;
+        }
+    }
+
+    // All active future contracts for the dropdown
+    let futures = [];
+    try {
+        let [futList] = await pool.query(
+            `SELECT DATE_FORMAT(expiry, '%Y-%m-%d') as expiry, 
+                    SUBSTRING_INDEX(GROUP_CONCAT(close ORDER BY trade_date DESC, trade_time DESC), ',', 1) as close, 
+                    SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(oi, 0) ORDER BY trade_date DESC, trade_time DESC), ',', 1) as oi, 
+                    MAX(trade_date) as last_date 
+             FROM futures_history 
+             WHERE (symbol = ? OR symbol LIKE ?) 
+               AND trade_date >= (SELECT DATE_SUB(MAX(trade_date), INTERVAL 45 DAY) FROM futures_history WHERE symbol = ?) 
+             GROUP BY expiry 
+             ORDER BY expiry ASC`,
+            [displaySymbol, `${displaySymbol}%`, displaySymbol]
+        );
+        if (!futList || !futList.length) {
+            [futList] = await pool.query(
+                `SELECT DATE_FORMAT(expiry, '%Y-%m-%d') as expiry, 
+                        SUBSTRING_INDEX(GROUP_CONCAT(close ORDER BY trade_date DESC, trade_time DESC), ',', 1) as close, 
+                        SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(oi, 0) ORDER BY trade_date DESC, trade_time DESC), ',', 1) as oi, 
+                        MAX(trade_date) as last_date 
+                 FROM futures_history 
+                 WHERE (symbol = ? OR symbol LIKE ?) 
+                 GROUP BY expiry 
+                 ORDER BY expiry DESC LIMIT 3`,
+                [displaySymbol, `${displaySymbol}%`]
+            );
+            if (futList) futList.reverse();
+        }
+        if (futList && futList.length) {
+            futures = futList.map((f) => ({
+                expiry: f.expiry,
+                price: Number(Number(f.close).toFixed(2)),
+                oi: f.oi ? Number(f.oi) : null,
+                lastDate: f.last_date,
+            }));
+        }
+    } catch (err) {
+        console.error("[optionChain] futures list DB failed:", err.message);
+    }
+
+    if (futureEntry && futureEntry.ltp != null) {
+        const liveExp = futureEntry.expiry ? String(futureEntry.expiry).slice(0, 10) : futureExpiry;
+        const existing = futures.find((f) => f.expiry === liveExp);
+        if (existing) {
+            existing.price = Number(futureEntry.ltp);
+            if (futureEntry.oi) existing.oi = Number(futureEntry.oi);
+        } else {
+            futures.unshift({
+                expiry: liveExp,
+                price: Number(futureEntry.ltp),
+                oi: futureEntry.oi ? Number(futureEntry.oi) : null,
+                lastDate: new Date().toISOString().slice(0, 10),
+            });
+        }
+    }
+
+    if (!futures.length && futurePrice != null) {
+        futures = [
+            {
+                expiry: futureExpiry || payload.selectedExpiry,
+                price: futurePrice,
+                oi: null,
+                lastDate: null,
+            }
+        ];
+    }
+
+    // Merge in every expiry the instrument master says is ACTUALLY trading
+    // today (ground truth from the scrip master), not just whichever ones
+    // happen to have price history backfilled into `futures_history`
+    // (2026-11-09: NIFTY's far-month future was missing from the dropdown
+    // for exactly this reason — only 2 of its 3 live months had stored
+    // data). A listed expiry with no known price shows `price: null`
+    // ("—" in the UI) rather than a fabricated number — never guess.
+    try {
+        const liveFutures = await instrumentMaster.getAllFutures(displaySymbol);
+        for (const lf of liveFutures) {
+            if (!futures.some((f) => f.expiry === lf.expiry)) {
+                futures.push({ expiry: lf.expiry, price: null, oi: null, lastDate: null });
+            }
+        }
+        futures.sort((a, b) => a.expiry.localeCompare(b.expiry));
+    } catch (err) {
+        console.error("[optionChain] instrument-master futures merge failed:", err.message);
+    }
+
     return {
         ...payload,
         expiries,
-        vix: vixEntry ? vixEntry.ltp : null,
-        futurePrice: futureEntry ? futureEntry.ltp : null,
-        futureExpiry: futureEntry ? futureEntry.expiry : null,
+        vix,
+        futurePrice,
+        futureExpiry,
+        futures,
         lotSize,
         spotPrevClose: prevClose,
         spotChange,
         spotChangePercent,
+        vixPrevClose,
+        vixChangePercent,
         marketStatus: {
             isOpen: marketHours.isTradingTime(),
             nextOpen: marketHours.getNextMarketOpen(),

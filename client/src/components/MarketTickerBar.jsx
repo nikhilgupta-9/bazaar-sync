@@ -49,7 +49,7 @@ export default function MarketTickerBar() {
     }, []);
 
     return (
-        <div className="bg-gray-900 text-gray-200 text-xs py-1.5 px-4 border-b border-gray-800 overflow-x-auto no-scrollbar select-none">
+        <div className="bg-gray-900 text-gray-200 text-xs py-1.5 px-4 lg:py-0.5 border-b border-gray-800 overflow-x-auto no-scrollbar select-none">
             <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-6">
                 <div className="flex items-center gap-6 shrink-0">
                     <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-gray-400 uppercase">

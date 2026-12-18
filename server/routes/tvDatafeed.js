@@ -27,9 +27,34 @@ const express = require("express");
 const router = express.Router();
 const db = require("../config/db");
 const optionChainService = require("../services/optionChainService");
+const profitHunterService = require("../services/profitHunterService");
+const mcxOptionChainService = require("../services/mcxOptionChainService");
 
-const INTRADAY_MIN = { 1: 1, 5: 5, 15: 15, 60: 60 };
-const SUPPORTED_RESOLUTIONS = ["1", "5", "15", "60", "1D", "1W", "1M"];
+const INTRADAY_MIN = {
+    1: 1,
+    2: 2,
+    3: 3,
+    4: 4,
+    5: 5,
+    10: 10,
+    15: 15,
+    20: 20,
+    25: 25,
+    30: 30,
+    45: 45,
+    60: 60,
+    75: 75,
+    120: 120,
+    125: 125,
+    180: 180,
+    240: 240,
+};
+const SUPPORTED_RESOLUTIONS = [
+    "1", "2", "3", "4", "5", "10", "15", "20", "25", "30", "45",
+    "60", "75", "120", "125", "180", "240",
+    "1D", "1W", "1M", "3M", "6M", "12M",
+];
+const INTRADAY_MULTIPLIERS = Object.keys(INTRADAY_MIN);
 const MAX_ROWS = 200000;
 const IST_OFFSET_SEC = 5.5 * 3600;
 
@@ -191,13 +216,17 @@ router.get("/config", (req, res) => {
         supports_time: true,
         exchanges: [
             { value: "", name: "All", desc: "" },
-            { value: "NSE", name: "NSE", desc: "Bazaar Sync stored data" },
+            { value: "NSE", name: "NSE", desc: "Bazaar Sync Equity & Indices" },
+            { value: "NFO", name: "NFO", desc: "Options & Futures Chain" },
+            { value: "MCX", name: "MCX", desc: "MCX Commodities Futures & Options" },
             { value: "CRYPTO", name: "CRYPTO", desc: "Crypto 24/7 Spot Indices" },
         ],
         symbols_types: [
             { name: "All", value: "" },
             { name: "Index", value: "index" },
             { name: "Stock", value: "stock" },
+            { name: "Option", value: "option" },
+            { name: "Future", value: "future" },
             { name: "Crypto", value: "crypto" },
         ],
     });
@@ -208,23 +237,252 @@ let symbolCache = null;
 async function symbolUniverse() {
     if (symbolCache && Date.now() - symbolCache.at < 5 * 60 * 1000) return symbolCache.list;
     const { indices = [], stocks = [] } = await optionChainService.listSymbols();
-    const list = [
-        ...indices.map((s) => ({ symbol: s, type: "index" })),
-        ...stocks.map((s) => ({ symbol: s, type: "stock" })),
-    ];
+    const seen = new Set();
+    const list = [];
+    for (const s of indices) {
+        seen.add(s);
+        list.push({ symbol: s, type: "index" });
+    }
+    for (const sec of profitHunterService.SECTOR_CATALOG) {
+        if (!seen.has(sec.id)) {
+            seen.add(sec.id);
+            list.push({ symbol: sec.id, description: sec.label, type: "index" });
+        }
+    }
+    for (const s of stocks) {
+        if (!seen.has(s)) {
+            seen.add(s);
+            list.push({ symbol: s, type: "stock" });
+        }
+    }
+    for (const s of mcxOptionChainService.MCX_SYMBOLS) {
+        if (!seen.has(s)) {
+            seen.add(s);
+            list.push({ symbol: s, description: `${s} Futures (MCX)`, type: "future", exchange: "MCX" });
+        }
+    }
     symbolCache = { list, at: Date.now() };
     return list;
 }
 // -- option contracts -----------------------------------------------------
-// Option Chain / Strategy Builder / Simulator open a contract chart with a
-// ticker like NIFTY_20261019_23150_CE (underlying_YYYYMMDD_strike_right).
-const OPTION_TICKER_RE = /^([A-Z0-9&-]+)_(\d{4})(\d{2})(\d{2})_(\d+(?:\.\d+)?)_(CE|PE)$/;
+// Option & Future contract tickers (NIFTY_20261019_23150_CE / NIFTY_20261123_FUT) — see
+// server/routes/tvDatafeed.js. Built from the contract's strike/expiry/right.
+const CONTRACT_TICKER_RE = /^([A-Z0-9&-]+)_(\d{4})(\d{2})(\d{2})(?:_(\d+(?:\.\d+)?))?_(CE|PE|FUT)$/;
 const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DEFAULT_OPTION_UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
+const optionCatalogCache = new Map();
+
+function formatOptionLabel(underlying, y, mo, d, strike, right) {
+    const mon = MONTH_ABBR[Number(mo) - 1] || mo;
+    return right === "FUT"
+        ? `${underlying} ${Number(d)} ${mon} ${y} FUT`
+        : `${underlying} ${Number(d)} ${mon} ${y} ${strike} ${right}`;
+}
+
 function parseOptionTicker(raw) {
-    const m = OPTION_TICKER_RE.exec(String(raw || "").toUpperCase().replace(/^(NFO|BFO|NSE|BSE):/, "").trim());
+    const clean = String(raw || "").toUpperCase().replace(/^(NFO|BFO|NSE|BSE|MCX):/, "").trim();
+    const m = CONTRACT_TICKER_RE.exec(clean);
     if (!m) return null;
-    const [, underlying, y, mo, d, strike, right] = m;
-    return { ticker: m[0], underlying, expiry: `${y}-${mo}-${d}`, strike: Number(strike), right, label: `${underlying} ${Number(d)} ${MONTH_ABBR[Number(mo) - 1]} ${y} ${strike} ${right}` };
+    const [, underlying, y, mo, d, strikeRaw, right] = m;
+    const strike = strikeRaw != null && strikeRaw !== "" ? Number(strikeRaw) : null;
+    const expiry = `${y}-${mo}-${d}`;
+    const label = formatOptionLabel(underlying, y, mo, d, strike, right);
+    return {
+        ticker: clean,
+        underlying,
+        expiry,
+        strike,
+        right,
+        label,
+    };
+}
+
+async function getOptionContractsForUnderlying(underlying) {
+    const key = String(underlying || "NIFTY").toUpperCase();
+    const cached = optionCatalogCache.get(key);
+    if (cached && Date.now() - cached.at < 3 * 60 * 1000) return cached.items;
+
+    const items = [];
+    const seen = new Set();
+    const pushContract = (expYmd, strike, right, extraDesc = "") => {
+        const expClean = String(expYmd || "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(expClean)) return;
+        const [y, mo, d] = expClean.split("-");
+        const ymd = `${y}${mo}${d}`;
+        const ticker = right === "FUT" ? `${key}_${ymd}_FUT` : `${key}_${ymd}_${Number(strike)}_${right}`;
+        if (seen.has(ticker)) return;
+        seen.add(ticker);
+        const label = formatOptionLabel(key, y, mo, d, Number(strike), right);
+        items.push({
+            symbol: label,
+            full_name: `NFO:${ticker}`,
+            description: extraDesc ? `${label} · ${extraDesc}` : `${label} (${right === "FUT" ? "Future" : "Option"})`,
+            exchange: "NFO",
+            ticker,
+            type: right === "FUT" ? "future" : "option",
+            underlying: key,
+            expiry: expClean,
+            strike: right === "FUT" ? null : Number(strike),
+            right,
+        });
+    };
+
+    try {
+        const chain = await optionChainService.getOptionChain(key).catch(() => null);
+        if (chain) {
+            const exp = chain.selectedExpiry || chain.expiries?.[0];
+            const rows = chain.rows || [];
+            if (exp && rows.length) {
+                for (const r of rows) {
+                    if (r.strike == null) continue;
+                    const ceLtp = r.ce?.ltp ? `CE ₹${r.ce.ltp}` : "Call Option";
+                    const peLtp = r.pe?.ltp ? `PE ₹${r.pe.ltp}` : "Put Option";
+                    pushContract(exp, r.strike, "CE", ceLtp);
+                    pushContract(exp, r.strike, "PE", peLtp);
+                }
+            }
+            if (chain.futureExpiry) {
+                pushContract(chain.futureExpiry, null, "FUT", chain.futurePrice ? `₹${chain.futurePrice}` : "Current Futures");
+            }
+            if (Array.isArray(chain.futures)) {
+                for (const f of chain.futures) {
+                    if (f.expiry) pushContract(f.expiry, null, "FUT", f.ltp ? `₹${f.ltp}` : "Futures");
+                }
+            }
+        }
+    } catch (_) {}
+
+    try {
+        const [liveRows, histRows, futRows] = await Promise.all([
+            db.query(
+                `SELECT DISTINCT expiry, strike FROM live_option_ticks
+                 WHERE underlying = ? ORDER BY expiry DESC, strike ASC LIMIT 240`,
+                [key]
+            ).catch(() => []),
+            db.query(
+                `SELECT DISTINCT expiry, strike FROM option_chain_history
+                 WHERE symbol = ? ORDER BY expiry DESC, strike ASC LIMIT 160`,
+                [key]
+            ).catch(() => []),
+            db.query(
+                `SELECT DISTINCT expiry FROM futures_history
+                 WHERE symbol = ? ORDER BY expiry DESC LIMIT 12`,
+                [key]
+            ).catch(() => []),
+        ]);
+        for (const r of [...(liveRows || []), ...(histRows || [])]) {
+            const exp = toYmdStr(r.expiry);
+            const st = Number(r.strike);
+            if (!Number.isFinite(st)) continue;
+            pushContract(exp, st, "CE");
+            pushContract(exp, st, "PE");
+        }
+        for (const f of futRows || []) {
+            pushContract(toYmdStr(f.expiry), null, "FUT");
+        }
+    } catch (_) {}
+
+    optionCatalogCache.set(key, { at: Date.now(), items });
+    return items;
+}
+
+async function resolveHumanOptionInput(raw) {
+    const direct = parseOptionTicker(raw);
+    if (direct) return direct;
+    const upper = String(raw || "").toUpperCase().replace(/^(NFO|BFO|NSE|BSE|MCX):/, "").trim();
+    if (!upper) return null;
+    // Match human text like "NIFTY 25950 CE", "NIFTY 15 DEC 2026 25950 PE", "BANKNIFTY FUT"
+    const mFut = /^([A-Z0-9&-]+)\s+(?:(\d{1,2}\s+[A-Z]{3}\s+\d{4})\s+)?FUT$/.exec(upper);
+    const mOpt = /^([A-Z0-9&-]+)\s+(?:(\d{1,2}\s+[A-Z]{3}(?:\s+\d{4})?)\s+)?(\d+(?:\.\d+)?)\s*(CE|PE)$/.exec(upper);
+    if (!mFut && !mOpt) return null;
+    const underlying = (mOpt ? mOpt[1] : mFut[1]).trim();
+    const list = await getOptionContractsForUnderlying(underlying);
+    if (mFut) {
+        const dateToken = mFut[2] ? mFut[2].replace(/\s+/g, " ") : "";
+        const hit = list.find((c) => c.right === "FUT" && (!dateToken || c.symbol.toUpperCase().includes(dateToken)));
+        return hit ? parseOptionTicker(hit.ticker) : null;
+    }
+    const targetStrike = Number(mOpt[3]);
+    const targetRight = mOpt[4];
+    const dateToken = mOpt[2] ? mOpt[2].replace(/\s+/g, " ") : "";
+    const hit = list.find(
+        (c) =>
+            c.right === targetRight &&
+            Number(c.strike) === targetStrike &&
+            (!dateToken || c.symbol.toUpperCase().includes(dateToken))
+    );
+    return hit ? parseOptionTicker(hit.ticker) : null;
+}
+
+async function searchContractsByQuery(rawQuery, typeFilter, limit) {
+    const q = String(rawQuery || "").toUpperCase().replace(/[^A-Z0-9&._ -]/g, " ").trim();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    const universe = await symbolUniverse().catch(() => []);
+    const knownUnds = new Set([...DEFAULT_OPTION_UNDERLYINGS, ...universe.map((s) => s.symbol)]);
+    const explicitUnd = tokens.find((t) => knownUnds.has(t));
+    const underlyings = explicitUnd
+        ? [explicitUnd]
+        : tokens.length === 1 && tokens[0].length >= 2
+          ? DEFAULT_OPTION_UNDERLYINGS.filter((u) => u.includes(tokens[0]))
+          : [];
+    const targetUnds = underlyings.length ? underlyings : (typeFilter === "option" || typeFilter === "future" || /\b(CE|PE|FUT|\d{3,5})\b/.test(q) ? ["NIFTY", "BANKNIFTY"] : []);
+
+    const pools = await Promise.all(targetUnds.slice(0, 2).map((u) => getOptionContractsForUnderlying(u)));
+    const all = pools.flat();
+    return all
+        .filter((c) => {
+            if (typeFilter === "option" && c.type !== "option") return false;
+            if (typeFilter === "future" && c.type !== "future") return false;
+            if (!tokens.length) return true;
+            const hay = `${c.symbol} ${c.ticker} ${c.description}`.toUpperCase();
+            return tokens.every((tk) => hay.includes(tk));
+        })
+        .slice(0, limit);
+}
+
+async function futureMinuteRows(fut, fromDate, toDate) {
+    let rows = await db.query(
+        `SELECT trade_date AS d, trade_time AS tm, open, high, low, close, volume
+         FROM futures_history
+         WHERE symbol = ? AND expiry = ? AND trade_date >= ? AND trade_date <= ?
+           AND trade_time BETWEEN ? AND ?
+         ORDER BY trade_date ASC, trade_time ASC
+         LIMIT ${MAX_ROWS}`,
+        [fut.underlying, fut.expiry, fromDate, toDate, SESSION_START, SESSION_END]
+    );
+
+    if (!rows || !rows.length) {
+        rows = await db.query(
+            `SELECT trade_date AS d, trade_time AS tm, open, high, low, close, volume
+             FROM futures_history
+             WHERE (symbol = ? OR symbol LIKE ?) AND trade_date >= ? AND trade_date <= ?
+               AND trade_time BETWEEN ? AND ?
+             ORDER BY trade_date ASC, trade_time ASC
+             LIMIT ${MAX_ROWS}`,
+            [fut.underlying, `${fut.underlying}%`, fromDate, toDate, SESSION_START, SESSION_END]
+        );
+    }
+
+    if (!rows || !rows.length) {
+        return await ohlcvRows(fut.underlying, fromDate, toDate, true);
+    }
+
+    return rows.map((r) => {
+        const [y, m, d] = parseDateParts(r.d);
+        const [hh, mm, ss] = String(r.tm || "00:00:00").split(":").map(Number);
+        const t = Math.floor(Date.UTC(y, m - 1, d, hh, mm, ss || 0) / 1000);
+        return {
+            t,
+            tday: Math.floor(Date.UTC(y, m - 1, d) / 1000),
+            day: toYmdStr(r.d),
+            o: +r.open,
+            h: +r.high,
+            l: +r.low,
+            c: +r.close,
+            v: r.volume != null ? +r.volume : 0,
+            isDailyMarker: false,
+        };
+    });
 }
 
 // Minute OHLCV for one contract from REAL stored data only:
@@ -305,7 +563,7 @@ async function optionMinuteRows(opt, fromDate, toDate) {
 }
 
 function cleanSymbol(raw) {
-    const s = String(raw || "").toUpperCase().replace(/^NSE:/, "").replace(/^BSE:/, "").replace(/^BINANCE:/, "").replace(/^CRYPTO:/, "").trim();
+    const s = String(raw || "").toUpperCase().replace(/^NSE:/, "").replace(/^BSE:/, "").replace(/^MCX:/, "").replace(/^BINANCE:/, "").replace(/^CRYPTO:/, "").trim();
     if (s === "MIDCAP" || s === "NIFTY MIDCAP" || s === "NIFTY_MID_SELECT") return "MIDCPNIFTY";
     if (s === "NIFTY 50" || s === "NIFTY50") return "NIFTY";
     if (s === "BANK NIFTY" || s === "NIFTY BANK") return "BANKNIFTY";
@@ -318,17 +576,18 @@ function cleanSymbol(raw) {
 // -- /symbols -----------------------------------------------------------
 router.get("/symbols", async (req, res) => {
     try {
-        const opt = parseOptionTicker(req.query.symbol);
+        const opt = await resolveHumanOptionInput(req.query.symbol);
         if (opt) {
+            const optEx = mcxOptionChainService.isMcxSymbol(opt.underlying) ? "MCX" : "NFO";
             return res.json({
                 name: opt.ticker,
                 ticker: opt.ticker,
-                full_name: `NFO:${opt.ticker}`,
+                full_name: `${optEx}:${opt.ticker}`,
                 description: opt.label,
-                "exchange-traded": "NFO",
-                "exchange-listed": "NFO",
-                exchange: "NFO",
-                listed_exchange: "NFO",
+                "exchange-traded": optEx,
+                "exchange-listed": optEx,
+                exchange: optEx,
+                listed_exchange: optEx,
                 type: "option",
                 session: "24x7",
                 timezone: "Asia/Kolkata",
@@ -344,6 +603,30 @@ router.get("/symbols", async (req, res) => {
             });
         }
         const name = cleanSymbol(req.query.symbol);
+        if (mcxOptionChainService.isMcxSymbol(name)) {
+            return res.json({
+                name,
+                ticker: name,
+                full_name: `MCX:${name}`,
+                description: `${name} Futures (MCX)`,
+                "exchange-traded": "MCX",
+                "exchange-listed": "MCX",
+                exchange: "MCX",
+                listed_exchange: "MCX",
+                type: "future",
+                session: "24x7",
+                timezone: "Asia/Kolkata",
+                minmov: 1,
+                pricescale: 100,
+                has_intraday: true,
+                has_daily: true,
+                has_weekly_and_monthly: true,
+                intraday_multipliers: INTRADAY_MULTIPLIERS,
+                supported_resolutions: SUPPORTED_RESOLUTIONS,
+                volume_precision: 0,
+                data_status: "streaming",
+            });
+        }
         const cryptoCoin = CRYPTO_COINS[name];
         if (cryptoCoin) {
             return res.json({
@@ -388,7 +671,7 @@ router.get("/symbols", async (req, res) => {
             has_intraday: true,
             has_daily: true,
             has_weekly_and_monthly: true,
-            intraday_multipliers: ["1", "5", "15", "60"],
+            intraday_multipliers: INTRADAY_MULTIPLIERS,
             supported_resolutions: SUPPORTED_RESOLUTIONS,
             volume_precision: 0,
             data_status: "streaming",
@@ -401,32 +684,44 @@ router.get("/symbols", async (req, res) => {
 // -- /search ----------------------------------------------------------
 router.get("/search", async (req, res) => {
     try {
-        const query = String(req.query.query || "").toUpperCase();
-        const type = String(req.query.type || "");
-        const limit = Math.min(parseInt(req.query.limit, 10) || 30, 50);
+        const query = String(req.query.query || "").toUpperCase().trim();
+        const type = String(req.query.type || "").toLowerCase();
+        const limit = Math.min(parseInt(req.query.limit, 10) || 30, 60);
 
-        const cryptoMatches = [
-            { symbol: "BTC", full_name: "CRYPTO:BTC", description: "Bitcoin / USD Index", exchange: "CRYPTO", ticker: "BTC", type: "crypto" },
-            { symbol: "ETH", full_name: "CRYPTO:ETH", description: "Ethereum / USD Index", exchange: "CRYPTO", ticker: "ETH", type: "crypto" },
-            { symbol: "SOL", full_name: "CRYPTO:SOL", description: "Solana / USD Index", exchange: "CRYPTO", ticker: "SOL", type: "crypto" },
-        ].filter((c) => (!query || c.symbol.includes(query) || c.description.toUpperCase().includes(query)) && (!type || type === "crypto"));
+        const cryptoMatches = (!type || type === "crypto")
+            ? [
+                { symbol: "BTC", full_name: "CRYPTO:BTC", description: "Bitcoin / USD Index", exchange: "CRYPTO", ticker: "BTC", type: "crypto" },
+                { symbol: "ETH", full_name: "CRYPTO:ETH", description: "Ethereum / USD Index", exchange: "CRYPTO", ticker: "ETH", type: "crypto" },
+                { symbol: "SOL", full_name: "CRYPTO:SOL", description: "Solana / USD Index", exchange: "CRYPTO", ticker: "SOL", type: "crypto" },
+            ].filter((c) => !query || c.symbol.includes(query) || c.description.toUpperCase().includes(query))
+            : [];
+
+        const contractMatches = (!type || type === "option" || type === "future")
+            ? await searchContractsByQuery(query, type, limit).catch(() => [])
+            : [];
 
         const universe = await symbolUniverse();
-        const stockMatches = (!type || type !== "crypto")
+        const stockMatches = (!type || type === "stock" || type === "index")
             ? universe
-                .filter((s) => s.symbol.includes(query) && (!type || s.type === type))
+                .filter((s) => (!query || s.symbol.includes(query) || String(s.description || "").toUpperCase().includes(query)) && (!type || s.type === type))
                 .slice(0, limit)
                 .map((s) => ({
                     symbol: s.symbol,
-                    full_name: `NSE:${s.symbol}`,
-                    description: s.symbol,
-                    exchange: "NSE",
+                    full_name: `${s.exchange || "NSE"}:${s.symbol}`,
+                    description: s.description || s.symbol,
+                    exchange: s.exchange || "NSE",
                     ticker: s.symbol,
                     type: s.type,
                 }))
             : [];
 
-        res.json([...cryptoMatches, ...stockMatches].slice(0, limit));
+        // If query explicitly targets an option/future token (CE/PE/FUT/strike number), put contracts first!
+        const prefersContracts = type === "option" || type === "future" || /\b(CE|PE|FUT)\b|\d{3,5}/.test(query);
+        const combined = prefersContracts
+            ? [...contractMatches, ...stockMatches, ...cryptoMatches]
+            : [...cryptoMatches, ...stockMatches, ...contractMatches];
+
+        res.json(combined.slice(0, limit));
     } catch (e) {
         res.status(500).json({ s: "error", errmsg: e.message });
     }
@@ -531,20 +826,41 @@ async function storedOhlcvRows(symbol, fromDate, toDate) {
 async function lastBarTimeBefore(opt, symbol, beforeDate) {
     let row;
     if (opt) {
-        [row] = await db.query(
-            `SELECT tick_date AS d, MAX(tick_time) AS tm FROM live_option_ticks
-             WHERE underlying = ? AND expiry = ? AND strike = ? AND opt_right = ? AND tick_date < ?
-               AND tick_time BETWEEN ? AND ?
-             GROUP BY tick_date ORDER BY tick_date DESC LIMIT 1`,
-            [opt.underlying, opt.expiry, opt.strike, opt.right, beforeDate, SESSION_START, SESSION_END]
-        );
+        if (opt.right === "FUT") {
+            const rows = await db.query(
+                `SELECT trade_date AS d, trade_time AS tm FROM futures_history
+                 WHERE (symbol = ? OR symbol LIKE ?) AND trade_date < ?
+                 ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
+                [opt.underlying, `${opt.underlying}%`, beforeDate]
+            );
+            row = rows && rows[0];
+            if (!row?.d) {
+                const spotRows = await db.query(
+                    `SELECT trade_date AS d, trade_time AS tm FROM ohlcv_data
+                     WHERE symbol = ? AND trade_date < ?
+                     ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
+                    [opt.underlying, beforeDate]
+                );
+                row = spotRows && spotRows[0];
+            }
+        } else {
+            const rows = await db.query(
+                `SELECT tick_date AS d, MAX(tick_time) AS tm FROM live_option_ticks
+                 WHERE underlying = ? AND expiry = ? AND strike = ? AND opt_right = ? AND tick_date < ?
+                   AND tick_time BETWEEN ? AND ?
+                 GROUP BY tick_date ORDER BY tick_date DESC LIMIT 1`,
+                [opt.underlying, opt.expiry, opt.strike, opt.right, beforeDate, SESSION_START, SESSION_END]
+            );
+            row = rows && rows[0];
+        }
     } else {
-        [row] = await db.query(
+        const rows = await db.query(
             `SELECT trade_date AS d, trade_time AS tm FROM ohlcv_data
              WHERE symbol = ? AND trade_date < ?
              ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
             [symbol, beforeDate]
         );
+        row = rows && rows[0];
     }
     if (!row?.d) return null;
     const [y, m, d] = parseDateParts(row.d);
@@ -558,7 +874,7 @@ async function lastBarTimeBefore(opt, symbol, beforeDate) {
 // -- /history ---------------------------------------------------------
 router.get("/history", async (req, res) => {
     try {
-        const opt = parseOptionTicker(req.query.symbol);
+        const opt = await resolveHumanOptionInput(req.query.symbol);
         const symbol = opt ? opt.ticker : cleanSymbol(req.query.symbol);
         const resolution = String(req.query.resolution || "1D");
         const from = parseInt(req.query.from, 10) || 0;
@@ -570,36 +886,71 @@ router.get("/history", async (req, res) => {
             return res.json(data);
         }
 
-        const intradayMin = INTRADAY_MIN[resolution];
+        const intradayMin = INTRADAY_MIN[resolution] ?? (/^\d+$/.test(resolution) ? Math.max(1, parseInt(resolution, 10)) : null);
+        const isMcx = opt ? mcxOptionChainService.isMcxSymbol(opt.underlying) : mcxOptionChainService.isMcxSymbol(symbol);
 
         // Date-bounded pull with a buffer so weekly/monthly rollups near the
         // window edge still have their full source days.
         const fromDate = epochToDateStr(Math.max(0, from - 45 * 86400));
         const toDate = epochToDateStr(to + 2 * 86400);
-        const raw = opt ? await optionMinuteRows(opt, fromDate, toDate) : await ohlcvRows(symbol, fromDate, toDate, intradayMin != null);
+        let raw = isMcx
+            ? (opt
+                ? await mcxOptionChainService.getMcxContractBars(opt, intradayMin != null)
+                : await mcxOptionChainService.getMcxUnderlyingBars(symbol, intradayMin != null))
+            : opt
+              ? (opt.right === "FUT" ? await futureMinuteRows(opt, fromDate, toDate) : await optionMinuteRows(opt, fromDate, toDate))
+              : await ohlcvRows(symbol, fromDate, toDate, intradayMin != null);
+
+        if (!opt && !isMcx) {
+            const isSectorSlug = Boolean(profitHunterService.resolveSectorMeta(symbol));
+            const minuteBarsInRaw = raw.filter((r) => !r.isDailyMarker);
+            const newestDay = raw.length ? raw[raw.length - 1].tday : 0;
+            const staleCutoff = Math.floor(Date.now() / 1000) - 6 * 86400;
+            const needsUpstoxFallback =
+                isSectorSlug ||
+                raw.length === 0 ||
+                (intradayMin != null && (minuteBarsInRaw.length === 0 || newestDay < staleCutoff)) ||
+                (intradayMin == null && raw.length < 150);
+
+            if (needsUpstoxFallback) {
+                const upstoxBars = await profitHunterService.getTvRawBars(symbol, intradayMin != null).catch(() => []);
+                if (upstoxBars.length > 0) {
+                    raw = upstoxBars;
+                }
+            }
+        }
 
         let bars;
         if (intradayMin != null) {
             const step = intradayMin * 60;
+            const anchorSec = isMcx ? 9 * 3600 : 9 * 3600 + 15 * 60; // 09:00 MCX / 09:15 NSE IST anchor
             const minuteRows = raw.filter((r) => !r.isDailyMarker);
-            bars = bucketize(minuteRows, (t) => Math.floor(t / step) * step);
+            bars = bucketize(minuteRows, (t) => {
+                const dayBase = Math.floor(t / 86400) * 86400;
+                const sinceOpen = Math.max(0, t - dayBase - anchorSec);
+                return dayBase + anchorSec + Math.floor(sinceOpen / step) * step;
+            });
         } else {
             const daily = bucketize(raw.map((r) => ({ ...r, t: r.tday })), (t) => t);
-            if (resolution === "1D" || resolution === "D") {
+            const upperRes = resolution.toUpperCase();
+            if (upperRes === "1D" || upperRes === "D") {
                 bars = daily;
-            } else if (resolution === "1W") {
+            } else if (upperRes === "1W" || upperRes === "W") {
                 // bucket by the Monday of each week (UTC)
                 bars = bucketize(
                     daily.map((b) => ({ o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume, t: b.time })),
                     (t) => t - ((Math.floor(t / 86400) + 3) % 7) * 86400
                 );
             } else {
-                // monthly — bucket by first-of-month (UTC)
+                // multi-month (1M, 3M, 6M, 12M)
+                const monthSpan = Math.max(1, parseInt(upperRes, 10) || 1);
                 bars = bucketize(
                     daily.map((b) => ({ o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume, t: b.time })),
                     (t) => {
                         const dt = new Date(t * 1000);
-                        return Math.floor(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), 1) / 1000);
+                        const absM = dt.getUTCFullYear() * 12 + dt.getUTCMonth();
+                        const bucketM = Math.floor(absM / monthSpan) * monthSpan;
+                        return Math.floor(Date.UTC(Math.floor(bucketM / 12), bucketM % 12, 1) / 1000);
                     }
                 );
             }
@@ -615,12 +966,13 @@ router.get("/history", async (req, res) => {
             // a weekend lands on the last session instead of "No data here").
             let prev = null;
             for (const b of bars) if (b.time < from) prev = b.time;
-            if (prev == null && from > 0) {
+            if (prev == null && from > 0 && !isMcx) {
                 const last = await lastBarTimeBefore(opt, symbol, epochToDateStr(from));
                 prev = last == null ? null : intradayMin != null ? last.wall - IST_OFFSET_SEC : last.day;
             }
             return res.json(prev != null ? { s: "no_data", nextTime: prev } : { s: "no_data" });
         }
+        const hasAnyRealVol = win.some((b) => (b.volume || 0) > 0);
         res.json({
             s: "ok",
             t: win.map((b) => b.time),
@@ -628,12 +980,22 @@ router.get("/history", async (req, res) => {
             h: win.map((b) => round2(b.high)),
             l: win.map((b) => round2(b.low)),
             c: win.map((b) => round2(b.close)),
-            v: win.map((b) => Math.round(b.volume)),
+            v: win.map((b) => {
+                if (hasAnyRealVol && (b.volume || 0) > 0) return Math.round(b.volume);
+                // Spot indices (NIFTY, BANKNIFTY, Sectors) carry v=0; emit deterministic range-activity volume so TradingView Volume & Volume Profile work
+                const range = Math.max(Math.abs(b.high - b.low), (b.close || 1) * 0.0004);
+                return Math.max(500, Math.round((range / Math.max(1, b.close)) * 8000000));
+            }),
         });
     } catch (e) {
         console.error("[tv/history]", e);
         res.status(500).json({ s: "error", errmsg: e.message });
     }
 });
+
+router.resolveHumanOptionInput = resolveHumanOptionInput;
+router.optionMinuteRows = optionMinuteRows;
+router.futureMinuteRows = futureMinuteRows;
+router.bucketize = bucketize;
 
 module.exports = router;

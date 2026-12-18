@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAdminAuth } from "../context/AdminAuthContext";
-import { fetchUsers, fetchUserDetail, addUserPaperBalance, updateUserPlan } from "../services/adminApi";
+import { fetchUsers, fetchUserDetail, addUserPaperBalance, updateUserPlan, toggleUserDayTraderAccess, toggleUserActive } from "../services/adminApi";
 import { formatRupees, formatPrice, formatDateTime } from "../utils/format";
 import TopBar from "../components/TopBar";
 import Card from "../components/Card";
-import { FiPlus, FiCalendar, FiClock, FiCheck, FiDollarSign, FiSearch, FiRefreshCw } from "react-icons/fi";
+import { FiPlus, FiCalendar, FiClock, FiCheck, FiDollarSign, FiSearch, FiRefreshCw, FiZap, FiShield, FiSlash } from "react-icons/fi";
 
 function RoleBadge({ role }) {
     return (
@@ -20,6 +20,32 @@ function TierBadge({ tier }) {
             {tier}
         </span>
     );
+}
+
+function DayTraderBadge({ access }) {
+    if (access) {
+        return (
+            <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 inline-flex items-center gap-1">
+                <FiZap className="w-2.5 h-2.5" /> Day Trader Active
+            </span>
+        );
+    }
+    return (
+        <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase bg-white/5 text-gray-500 border border-white/10">
+            No Desk Access
+        </span>
+    );
+}
+
+function ActiveStatusBadge({ isActive }) {
+    if (isActive === false) {
+        return (
+            <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase bg-rose-500/15 text-rose-300 border border-rose-500/30 inline-flex items-center gap-1">
+                <FiSlash className="w-2.5 h-2.5" /> Disabled
+            </span>
+        );
+    }
+    return null; // active is the default/expected state — no badge noise for the common case
 }
 
 function Section({ title, children }) {
@@ -67,6 +93,48 @@ function UserDetail({ detail, token, onUserUpdated, onWalletUpdated }) {
     const [balanceError, setBalanceError] = useState(null);
     const [customAmount, setCustomAmount] = useState("");
     const [balanceNote, setBalanceNote] = useState("");
+
+    // Day Trader AI Desk access state
+    const [dayTraderLoading, setDayTraderLoading] = useState(false);
+    const [dayTraderMsg, setDayTraderMsg] = useState(null);
+    const [dayTraderError, setDayTraderError] = useState(null);
+
+    const handleToggleDayTrader = async () => {
+        setDayTraderLoading(true);
+        setDayTraderMsg(null);
+        setDayTraderError(null);
+        try {
+            const nextState = !user.day_trader_access;
+            const res = await toggleUserDayTraderAccess(token, user.id, nextState);
+            setDayTraderMsg(res.message || `Day Trader access ${nextState ? "granted" : "revoked"}!`);
+            onUserUpdated({ ...user, day_trader_access: nextState ? 1 : 0 });
+        } catch (err) {
+            setDayTraderError(err.message || "Failed to update Day Trader access");
+        } finally {
+            setDayTraderLoading(false);
+        }
+    };
+
+    // Account disable/enable state (2026-11-10)
+    const [activeLoading, setActiveLoading] = useState(false);
+    const [activeMsg, setActiveMsg] = useState(null);
+    const [activeError, setActiveError] = useState(null);
+
+    const handleToggleActive = async () => {
+        setActiveLoading(true);
+        setActiveMsg(null);
+        setActiveError(null);
+        try {
+            const nextState = !user.is_active; // currently disabled (0/false) -> re-enable, else disable
+            const res = await toggleUserActive(token, user.id, nextState);
+            setActiveMsg(res.message || `Account ${nextState ? "re-enabled" : "disabled"}!`);
+            onUserUpdated({ ...user, is_active: nextState ? 1 : 0 });
+        } catch (err) {
+            setActiveError(err.message || "Failed to update account status");
+        } finally {
+            setActiveLoading(false);
+        }
+    };
 
     const handleExtendPlan = async (days) => {
         setPlanLoading(true);
@@ -159,11 +227,105 @@ function UserDetail({ detail, token, onUserUpdated, onWalletUpdated }) {
                     </div>
                     <div className="text-xs text-gray-400 mt-0.5">{user.email} · ID #{user.id} · Joined {formatDateTime(user.created_at)}</div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <ActiveStatusBadge isActive={user.is_active !== 0 && user.is_active !== false} />
+                    <DayTraderBadge access={!!user.day_trader_access} />
                     <TierBadge tier={user.tier} />
                     <RoleBadge role={user.role} />
                 </div>
             </div>
+
+            {/* Account Status (disable/enable) */}
+            <Section title="Account Status">
+                <div className="rounded-xl border border-white/10 bg-[#16161d] p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <span className="text-sm font-semibold text-white">Status:</span>
+                                {user.is_active === 0 || user.is_active === false ? (
+                                    <ActiveStatusBadge isActive={false} />
+                                ) : (
+                                    <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Active</span>
+                                )}
+                            </div>
+                            <div className="text-xs text-gray-400 mt-1 max-w-lg">
+                                {user.role === "admin"
+                                    ? "Admin accounts can't be disabled from here — remove admin role first if this account truly needs to be locked out."
+                                    : (user.is_active === 0 || user.is_active === false
+                                        ? "Disabled: this user cannot log in, and any existing session is logged out immediately."
+                                        : "Active: this user can log in normally.")}
+                            </div>
+                        </div>
+                        {user.role !== "admin" && (
+                            <button
+                                type="button"
+                                disabled={activeLoading}
+                                onClick={handleToggleActive}
+                                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5 shadow-sm ${
+                                    user.is_active === 0 || user.is_active === false
+                                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30"
+                                        : "bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30"
+                                }`}
+                            >
+                                {activeLoading ? <FiRefreshCw className="animate-spin w-3.5 h-3.5" /> : <FiSlash className="w-3.5 h-3.5" />}
+                                {user.is_active === 0 || user.is_active === false ? "Re-enable Account" : "Disable Account"}
+                            </button>
+                        )}
+                    </div>
+                    {activeMsg && (
+                        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300 flex items-center gap-1.5">
+                            <FiCheck className="text-emerald-400 shrink-0" /> {activeMsg}
+                        </div>
+                    )}
+                    {activeError && (
+                        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300">
+                            {activeError}
+                        </div>
+                    )}
+                </div>
+            </Section>
+
+            {/* Day Trader AI Desk Access Permission */}
+            <Section title="Day Trader AI Desk Access (11 Indian Market Skills)">
+                <div className="rounded-xl border border-cyan-500/20 bg-gradient-to-r from-cyan-950/20 via-[#16161d] to-[#16161d] p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <span className="text-sm font-semibold text-white">Access Status:</span>
+                                <DayTraderBadge access={!!user.day_trader_access} />
+                            </div>
+                            <div className="text-xs text-gray-400 mt-1 max-w-lg">
+                                {user.day_trader_access
+                                    ? "Granted: User can use the 11 Day Trader AI skills on the Option Chain and Paper Trading pages."
+                                    : "Gated: Day Trader AI Desk is hidden/locked for this user until permission is explicitly granted by Admin. This applies to admin accounts too — being an admin no longer grants this automatically."}
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            disabled={dayTraderLoading}
+                            onClick={handleToggleDayTrader}
+                            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5 shadow-sm ${
+                                user.day_trader_access
+                                    ? "bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30"
+                                    : "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30"
+                            }`}
+                        >
+                            {dayTraderLoading ? <FiRefreshCw className="animate-spin w-3.5 h-3.5" /> : <FiZap className="w-3.5 h-3.5" />}
+                            {user.day_trader_access ? "Revoke Day Trader Access" : "Grant Day Trader Access"}
+                        </button>
+                    </div>
+                    {dayTraderMsg && (
+                        <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs text-cyan-300 flex items-center gap-1.5">
+                            <FiCheck className="text-cyan-400 shrink-0" /> {dayTraderMsg}
+                        </div>
+                    )}
+                    {dayTraderError && (
+                        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300">
+                            {dayTraderError}
+                        </div>
+                    )}
+                </div>
+            </Section>
 
             {/* Plan / Subscription Management */}
             <Section title="Subscription & Plan Management">
@@ -522,6 +684,16 @@ export default function Users() {
                                         </div>
                                         <div className="flex flex-col items-end gap-1 shrink-0">
                                             <div className="flex gap-1 items-center">
+                                                {(u.is_active === 0 || u.is_active === false) && (
+                                                    <span className="rounded px-1 py-0.2 text-[9px] font-bold uppercase bg-rose-500/15 text-rose-300 border border-rose-500/30 flex items-center gap-0.5" title="Account Disabled">
+                                                        <FiSlash className="w-2 h-2" /> Disabled
+                                                    </span>
+                                                )}
+                                                {u.day_trader_access && (
+                                                    <span className="rounded px-1 py-0.2 text-[9px] font-bold uppercase bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 flex items-center gap-0.5" title="Day Trader Access Active">
+                                                        <FiZap className="w-2 h-2" /> Desk
+                                                    </span>
+                                                )}
                                                 <TierBadge tier={u.tier} />
                                                 <RoleBadge role={u.role} />
                                             </div>

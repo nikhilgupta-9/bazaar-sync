@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import {
     ComposedChart,
     Area,
@@ -7,13 +7,31 @@ import {
     YAxis,
     Tooltip,
     ReferenceLine,
-    ReferenceDot,
+    ReferenceArea,
     ResponsiveContainer,
-    Customized,
     CartesianGrid,
+    useOffset,
+    useXAxisScale,
 } from "recharts";
 import { formatPrice } from "../utils/format";
 import { useTheme } from "../context/ThemeContext";
+
+// Rounds a raw step size UP to the next "nice" round number (1/2/2.5/5/10 x a
+// power of 10) so axis ticks land on readable values like 20,000 / 45,000
+// instead of whatever the raw division happens to produce.
+function niceStep(rawStep) {
+    if (!rawStep || !Number.isFinite(rawStep) || rawStep <= 0) return 1;
+    const exponent = Math.floor(Math.log10(rawStep));
+    const base = Math.pow(10, exponent);
+    const fraction = rawStep / base;
+    let niceFraction;
+    if (fraction <= 1) niceFraction = 1;
+    else if (fraction <= 2) niceFraction = 2;
+    else if (fraction <= 2.5) niceFraction = 2.5;
+    else if (fraction <= 5) niceFraction = 5;
+    else niceFraction = 10;
+    return niceFraction * base;
+}
 
 function interpolateAt(curve, price, key) {
     if (!curve.length || price == null) return null;
@@ -53,19 +71,19 @@ function CustomTooltip({ active, payload, label, spotPrice, oiData = [], breakev
     const isNearBe = breakevens.some((be) => Math.abs(be - label) <= Math.max(20, (spotPrice || 20000) * 0.0012));
 
     return (
-        <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-white/95 dark:bg-[#070e17]/95 backdrop-blur-md px-3.5 py-2.5 text-xs shadow-2xl min-w-[200px] pointer-events-none z-50">
+        <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-white/95 dark:bg-surface-muted/95 backdrop-blur-md px-3.5 py-2.5 text-xs shadow-2xl min-w-[200px] pointer-events-none z-50">
             {/* Header: Strike & % from Spot */}
             <div className="mb-2 flex items-center justify-between font-bold text-gray-900 dark:text-gray-100 border-b border-gray-100 dark:border-white/10 pb-1.5">
                 <div className="flex items-center gap-1.5">
-                    <span className="text-[13px] font-black font-mono tracking-tight">{Math.round(label).toLocaleString("en-IN")}</span>
+                    <span className="text-sm font-bold font-mono tabular-nums tracking-tight">{Math.round(label).toLocaleString("en-IN")}</span>
                     {isNearBe && (
-                        <span className="text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                        <span className="text-micro font-bold px-1.5 py-0.2 rounded bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
                             BE
                         </span>
                     )}
                 </div>
                 {pctFromSpot != null && (
-                    <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${
+                    <span className={`text-label font-bold px-1.5 py-0.5 rounded-full ${
                         pctFromSpot >= 0
                             ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/40"
                             : "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800/40"
@@ -83,7 +101,7 @@ function CustomTooltip({ active, payload, label, spotPrice, oiData = [], breakev
                             <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                             Expiry P&L:
                         </span>
-                        <span className={`font-black tabular-nums font-mono text-[12px] ${pnlEntry.value >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                        <span className={`font-bold tabular-nums font-mono text-xs ${pnlEntry.value >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                             {pnlEntry.value >= 0 ? "+" : ""}{formatPrice(pnlEntry.value)}
                         </span>
                     </div>
@@ -94,7 +112,7 @@ function CustomTooltip({ active, payload, label, spotPrice, oiData = [], breakev
                             <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
                             Today (T+0):
                         </span>
-                        <span className={`font-black tabular-nums font-mono text-[12px] ${todayEntry.value >= 0 ? "text-blue-600 dark:text-blue-400" : "text-rose-600 dark:text-rose-400"}`}>
+                        <span className={`font-bold tabular-nums font-mono text-xs ${todayEntry.value >= 0 ? "text-blue-600 dark:text-blue-400" : "text-rose-600 dark:text-rose-400"}`}>
                             {todayEntry.value >= 0 ? "+" : ""}{formatPrice(todayEntry.value)}
                         </span>
                     </div>
@@ -103,18 +121,18 @@ function CustomTooltip({ active, payload, label, spotPrice, oiData = [], breakev
 
             {/* OI Metrics if available */}
             {showOiRow && (
-                <div className="mt-2 pt-2 border-t border-gray-100 dark:border-white/10 space-y-1 text-[11px]">
-                    <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-0.5">OI at {closestRow.strike}</div>
-                    <div className="flex items-center justify-between gap-4 text-emerald-600 dark:text-emerald-400">
+                <div className="mt-2 pt-2 border-t border-gray-100 dark:border-white/10 space-y-1 text-label">
+                    <div className="text-micro font-semibold text-gray-400 uppercase tracking-wider mb-0.5">OI at {closestRow.strike}</div>
+                    <div className="flex items-center justify-between gap-4 text-rose-600 dark:text-rose-400">
                         <span className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-xs bg-emerald-500" />
+                            <span className="w-1.5 h-1.5 rounded-xs bg-rose-500" />
                             Call OI:
                         </span>
                         <span className="font-bold tabular-nums font-mono">{Number(closestRow.ce?.oi || 0).toLocaleString("en-IN")}</span>
                     </div>
-                    <div className="flex items-center justify-between gap-4 text-rose-600 dark:text-rose-400">
+                    <div className="flex items-center justify-between gap-4 text-emerald-600 dark:text-emerald-400">
                         <span className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-xs bg-rose-500" />
+                            <span className="w-1.5 h-1.5 rounded-xs bg-emerald-500" />
                             Put OI:
                         </span>
                         <span className="font-bold tabular-nums font-mono">{Number(closestRow.pe?.oi || 0).toLocaleString("en-IN")}</span>
@@ -125,9 +143,11 @@ function CustomTooltip({ active, payload, label, spotPrice, oiData = [], breakev
     );
 }
 
-// Background Open Interest (OI) bars at each strike along the X-axis
-function OiBarsLayer({ oiData = [], minPrice, maxPrice, ...rechartsProps }) {
-    const offset = rechartsProps.offset;
+// Background Open Interest (OI) bars at each strike along the X-axis (StockMojo style).
+function OiBarsLayer({ oiData = [], minPrice, maxPrice }) {
+    const offset = useOffset();
+    const xScale = useXAxisScale();
+
     if (!offset || !offset.width || !offset.height || !oiData?.length || minPrice == null || maxPrice == null || minPrice >= maxPrice) {
         return null;
     }
@@ -141,16 +161,15 @@ function OiBarsLayer({ oiData = [], minPrice, maxPrice, ...rechartsProps }) {
     const maxBarH = offset.height * 0.38; // Up to 38% of chart height
     const bottomY = offset.top + offset.height;
 
-    const xAxis = rechartsProps.xAxisMap ? Object.values(rechartsProps.xAxisMap)[0] : null;
     const getX = (strike) => {
-        if (xAxis && typeof xAxis.scale === "function") {
-            const x = xAxis.scale(strike);
+        if (typeof xScale === "function") {
+            const x = xScale(strike);
             if (typeof x === "number" && !Number.isNaN(x)) return x;
         }
         return offset.left + ((strike - minPrice) / (maxPrice - minPrice)) * offset.width;
     };
 
-    const barWidth = 5;
+    const barWidth = 4.5;
 
     return (
         <g className="oi-bars-layer" style={{ pointerEvents: "none" }}>
@@ -165,34 +184,34 @@ function OiBarsLayer({ oiData = [], minPrice, maxPrice, ...rechartsProps }) {
 
                 return (
                     <g key={r.strike}>
-                        {/* Call OI bar (soft emerald green) */}
+                        {/* Call OI bar (soft red/pink in StockMojo convention) */}
                         {ceH > 0 && (
                             <rect
                                 x={xPos - barWidth - 1}
                                 y={bottomY - ceH}
                                 width={barWidth}
                                 height={ceH}
-                                rx={1.5}
-                                fill="#10b981"
-                                fillOpacity={0.35}
-                                stroke="#10b981"
-                                strokeOpacity={0.65}
-                                strokeWidth={0.5}
+                                rx={0.5}
+                                fill="#ff4d4f"
+                                fillOpacity={0.22}
+                                stroke="#ff4d4f"
+                                strokeOpacity={0.35}
+                                strokeWidth={0.6}
                             />
                         )}
-                        {/* Put OI bar (soft rose red) */}
+                        {/* Put OI bar (soft green in StockMojo convention) */}
                         {peH > 0 && (
                             <rect
                                 x={xPos + 1}
                                 y={bottomY - peH}
                                 width={barWidth}
                                 height={peH}
-                                rx={1.5}
-                                fill="#ef4444"
-                                fillOpacity={0.35}
-                                stroke="#ef4444"
-                                strokeOpacity={0.65}
-                                strokeWidth={0.5}
+                                rx={0.5}
+                                fill="#52c41a"
+                                fillOpacity={0.22}
+                                stroke="#52c41a"
+                                strokeOpacity={0.35}
+                                strokeWidth={0.6}
                             />
                         )}
                     </g>
@@ -210,16 +229,23 @@ export default function PayoffChart({
     atmIv,
     yearsRemaining,
     oiData = [],
-    height = 360,
+    height,
+    strikeGap,
 }) {
     const { isDark } = useTheme();
 
-    // StockMojo Interactive Layer Toggles
-    const [showExpiry, setShowExpiry] = useState(true);
-    const [showToday, setShowToday] = useState(true);
-    const [showOi, setShowOi] = useState(true);
-    const [showBreakevens, setShowBreakevens] = useState(true);
-    const [showSd, setShowSd] = useState(true);
+    const [isNarrow, setIsNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches);
+    useEffect(() => {
+        const mq = window.matchMedia("(max-width: 639px)");
+        const onChange = (e) => setIsNarrow(e.matches);
+        mq.addEventListener("change", onChange);
+        return () => mq.removeEventListener("change", onChange);
+    }, []);
+
+    const showExpiry = true;
+    const showToday = true;
+    const showOi = true;
+    const showSd = true;
 
     const minPrice = curve?.[0]?.price ?? 0;
     const maxPrice = curve?.[curve.length - 1]?.price ?? 0;
@@ -228,6 +254,34 @@ export default function PayoffChart({
         if (!oiData?.length || minPrice >= maxPrice) return [];
         return oiData.filter((r) => r.strike >= minPrice && r.strike <= maxPrice);
     }, [oiData, minPrice, maxPrice]);
+
+    // StockMojo shows ~8-9 strike labels under the chart, spaced at the
+    // underlying's real strike gap (50 for NIFTY, 100 for BANKNIFTY, ...)
+    const xTicks = useMemo(() => {
+        if (!curve?.length) return undefined;
+        const targetCount = isNarrow ? 4 : 7;
+        const gap = Number(strikeGap);
+        if (gap > 0) {
+            const span = maxPrice - minPrice;
+            const rawMultiplier = span / gap / (targetCount - 1);
+            const niceMultipliers = [1, 2, 4, 5, 10, 20, 25, 50, 100, 200, 500, 1000];
+            const multiplier = rawMultiplier <= 1 ? 1 : niceMultipliers.find((m) => m >= rawMultiplier) || Math.ceil(rawMultiplier);
+            const step = gap * multiplier;
+            const base = Math.round(minPrice / gap) * gap;
+            const ticks = [];
+            for (let t = base; t <= maxPrice + step * 0.001; t += step) {
+                if (t >= minPrice - step * 0.001) ticks.push(Math.round(t));
+            }
+            if (ticks.length >= 2) return ticks;
+        }
+        // Fallback: sample evenly from curve
+        const step = Math.max(1, Math.floor((curve.length - 1) / (targetCount - 1)));
+        const picked = [];
+        for (let i = 0; i < curve.length; i += step) picked.push(curve[i].price);
+        const last = curve[curve.length - 1].price;
+        if (picked[picked.length - 1] !== last) picked.push(last);
+        return picked;
+    }, [curve, strikeGap, minPrice, maxPrice, isNarrow]);
 
     if (!curve || !curve.length) {
         return (
@@ -245,166 +299,107 @@ export default function PayoffChart({
         );
     }
 
-    const max = Math.max(...curve.map((p) => p.pnl));
-    const min = Math.min(...curve.map((p) => p.pnl));
-    const zeroOffset = max <= 0 ? 0 : min >= 0 ? 1 : max / (max - min);
+    const maxPnl = Math.max(...curve.map((p) => p.pnl));
+    const minPnl = Math.min(...curve.map((p) => p.pnl));
+
+    // Dynamic clean round ticks covering the curve range, matching Stock Mojo.
+    // e.g. for short straddle: [-40000, -30000, -20000, -10000, 0, 10000, 20000]
+    const maxVal = Math.max(0, maxPnl);
+    const minVal = Math.min(0, minPnl);
+    const range = Math.max(maxVal - minVal, 1000);
+    const step = niceStep(range / 5);
+    const topTick = Math.ceil(maxVal / step) * step;
+    const bottomTick = Math.floor(minVal / step) * step;
+    const yTicks = [];
+    for (let t = bottomTick; t <= topTick + step * 0.01; t += step) {
+        yTicks.push(Math.round(t));
+    }
+    const yDomain = [bottomTick, topTick];
+
+    // Normalized zero offset for linearGradient:
+    // In SVG linearGradient (objectBoundingBox), offset is between 0 (top of bounding box) and 1 (bottom of bounding box).
+    // The curve bounding box spans [minPnl, maxPnl].
+    let zeroOffset = 0.5;
+    if (maxPnl <= 0) {
+        zeroOffset = 0;
+    } else if (minPnl >= 0) {
+        zeroOffset = 1;
+    } else {
+        zeroOffset = maxPnl / (maxPnl - minPnl);
+    }
+    const zeroPercentStr = `${(Math.max(0, Math.min(1, zeroOffset)) * 100).toFixed(2)}%`;
 
     const hasToday = curve.some((p) => p.todayPnl != null);
-    const spotExpiryPnl = spotPrice ? interpolateAt(curve, spotPrice, "pnl") : null;
-    const spotTodayPnl = spotPrice && hasToday ? interpolateAt(curve, spotPrice, "todayPnl") : null;
 
     const axisColor = isDark ? "#334155" : "#cbd5e1";
     const textColor = isDark ? "#94a3b8" : "#64748b";
-
-    const em = expectedMove && typeof expectedMove === "object" ? expectedMove : null;
-    const sigma = typeof expectedMove === "number" && Number.isFinite(expectedMove) ? expectedMove : null;
-    const sd1Down = em ? em.minus1sd : spotPrice && sigma ? spotPrice - sigma : null;
-    const sd2Down = em ? em.minus2sd : spotPrice && sigma ? spotPrice - 2 * sigma : null;
-    const sd1Up = em ? em.plus1sd : spotPrice && sigma ? spotPrice + sigma : null;
-    const sd2Up = em ? em.plus2sd : spotPrice && sigma ? spotPrice + 2 * sigma : null;
+    const tickTextColor = isDark ? "#e2e8f0" : "#1e293b";
+    const spotLineColor = isDark ? "#f8fafc" : "#0f172a";
 
     return (
         <div className="w-full flex flex-col">
-            {/* Unified Top Ribbon: Legend + Spot + Standard Deviations (StockMojo style) */}
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-gray-50/80 dark:bg-[#070e17]/80 border border-gray-200/80 dark:border-white/5 text-[11px]">
-                {/* Left: Legend & Curve Toggles */}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                        type="button"
-                        onClick={() => setShowExpiry((v) => !v)}
-                        className={`flex items-center gap-1 px-2 py-0.5 rounded-md font-bold transition cursor-pointer border ${
-                            showExpiry
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 shadow-2xs"
-                                : "bg-gray-100 text-gray-400 border-transparent dark:bg-white/5 dark:text-gray-500 opacity-60"
-                        }`}
-                        title="Toggle Expiry Payoff Curve"
-                    >
-                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span>Expiry</span>
-                    </button>
-
-                    {hasToday && (
-                        <button
-                            type="button"
-                            onClick={() => setShowToday((v) => !v)}
-                            className={`flex items-center gap-1 px-2 py-0.5 rounded-md font-bold transition cursor-pointer border ${
-                                showToday
-                                    ? "bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800 shadow-2xs"
-                                    : "bg-gray-100 text-gray-400 border-transparent dark:bg-white/5 dark:text-gray-500 opacity-60"
-                            }`}
-                            title="Toggle Today (T+0) Curve"
-                        >
-                            <span className="w-2.5 border-t-2 border-dashed border-blue-500" />
-                            <span>Today (T+0)</span>
-                        </button>
-                    )}
-
-                    {visibleOiData.length > 0 && (
-                        <button
-                            type="button"
-                            onClick={() => setShowOi((v) => !v)}
-                            className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md font-bold transition cursor-pointer border ${
-                                showOi
-                                    ? "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 shadow-2xs"
-                                    : "bg-gray-100 text-gray-400 border-transparent dark:bg-white/5 dark:text-gray-500 opacity-60"
-                            }`}
-                            title="Toggle Open Interest (OI) Bars"
-                        >
-                            <span className="flex items-end gap-0.5 h-2.5">
-                                <span className="w-1 h-1.5 bg-emerald-500 rounded-2xs" />
-                                <span className="w-1 h-2.5 bg-rose-500 rounded-2xs" />
-                            </span>
-                            <span>OI</span>
-                        </button>
-                    )}
-
-                    {breakevens.length > 0 && (
-                        <button
-                            type="button"
-                            onClick={() => setShowBreakevens((v) => !v)}
-                            className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md font-bold transition cursor-pointer border ${
-                                showBreakevens
-                                    ? "bg-purple-50 text-purple-700 border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800 shadow-2xs"
-                                    : "bg-gray-100 text-gray-400 border-transparent dark:bg-white/5 dark:text-gray-500 opacity-60"
-                            }`}
-                            title="Toggle Breakeven Lines"
-                        >
-                            <span className="w-2 border-t-2 border-dashed border-purple-500" />
-                            <span>BE</span>
-                        </button>
-                    )}
-                </div>
-
-                {/* Center: Spot Price Indicator */}
-                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-bold shadow-2xs">
-                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
-                    <span>Spot: {spotPrice ? formatPrice(spotPrice) : "—"}</span>
-                </div>
-
-                {/* Right: Standard Deviation Markers */}
-                <div className="flex items-center gap-2 sm:gap-2.5 text-[10px] font-semibold text-gray-500 dark:text-gray-400">
-                    <span className="hidden xl:inline tabular-nums">
-                        −2SD {sd2Down ? <span className="font-mono text-gray-700 dark:text-gray-300">({Math.round(sd2Down).toLocaleString("en-IN")})</span> : ""}
-                    </span>
-                    <span className="tabular-nums">
-                        −1SD {sd1Down ? <span className="font-mono text-gray-700 dark:text-gray-300">({Math.round(sd1Down).toLocaleString("en-IN")})</span> : ""}
-                    </span>
-                    <span className="tabular-nums">
-                        +1SD {sd1Up ? <span className="font-mono text-gray-700 dark:text-gray-300">({Math.round(sd1Up).toLocaleString("en-IN")})</span> : ""}
-                    </span>
-                    <span className="hidden xl:inline tabular-nums">
-                        +2SD {sd2Up ? <span className="font-mono text-gray-700 dark:text-gray-300">({Math.round(sd2Up).toLocaleString("en-IN")})</span> : ""}
-                    </span>
-                </div>
-            </div>
-
             {/* Payoff Chart Canvas */}
-            <div className={`relative w-full ${!height ? "h-[270px] sm:h-[330px] md:h-[370px]" : ""}`} style={height ? { height } : undefined}>
+            <div className={`relative w-full ${!height ? "h-[280px] sm:h-[360px] md:h-[400px] lg:h-[420px]" : ""}`} style={height ? { height } : undefined}>
                 <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={curve} margin={{ top: 8, right: 15, left: 0, bottom: 2 }}>
+                    <ComposedChart data={curve} margin={{ top: 40, right: 15, left: 0, bottom: 2 }}>
                         <defs>
-                            {/* Area fill gradient: soft green above zero, soft red below zero */}
+                            {/* Area fill gradient: soft green above zero, transparent below zero (ReferenceArea covers loss zone) */}
                             <linearGradient id="payoffAreaGradient" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#10b981" stopOpacity={0.32} />
-                                <stop offset={`${Math.max(0, Math.min(100, zeroOffset * 100))}%`} stopColor="#10b981" stopOpacity={0.03} />
-                                <stop offset={`${Math.max(0, Math.min(100, zeroOffset * 100))}%`} stopColor="#ef4444" stopOpacity={0.03} />
-                                <stop offset="100%" stopColor="#ef4444" stopOpacity={0.32} />
+                                <stop offset="0%" stopColor="#10b981" stopOpacity={0.20} />
+                                <stop offset={zeroPercentStr} stopColor="#10b981" stopOpacity={0.06} />
+                                <stop offset={zeroPercentStr} stopColor="#ef4444" stopOpacity={0} />
+                                <stop offset="100%" stopColor="#ef4444" stopOpacity={0} />
                             </linearGradient>
 
-                            {/* Stroke gradient: green above zero, red below zero */}
+                            {/* Stroke gradient: vibrant green above zero, vibrant red below zero */}
                             <linearGradient id="payoffStrokeGradient" x1="0" y1="0" x2="0" y2="1">
                                 <stop offset="0%" stopColor="#10b981" stopOpacity={1} />
-                                <stop offset={`${Math.max(0, Math.min(100, zeroOffset * 100))}%`} stopColor="#10b981" stopOpacity={1} />
-                                <stop offset={`${Math.max(0, Math.min(100, zeroOffset * 100))}%`} stopColor="#ef4444" stopOpacity={1} />
+                                <stop offset={zeroPercentStr} stopColor="#10b981" stopOpacity={1} />
+                                <stop offset={zeroPercentStr} stopColor="#ef4444" stopOpacity={1} />
                                 <stop offset="100%" stopColor="#ef4444" stopOpacity={1} />
                             </linearGradient>
                         </defs>
 
-                        {/* Subtle Horizontal Grid lines (StockMojo style) */}
+                        {/* Clean solid horizontal grid lines (StockMojo style) */}
                         <CartesianGrid
-                            strokeDasharray="3 3"
                             vertical={false}
-                            stroke={isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)"}
+                            stroke={isDark ? "rgba(255,255,255,0.07)" : "rgba(15,23,42,0.07)"}
                         />
+
+                        {/* Stock Mojo Loss Zone: soft pink/red background below zero across entire chart */}
+                        {bottomTick < 0 && (
+                            <ReferenceArea
+                                yAxisId="pnl"
+                                y1={bottomTick}
+                                y2={0}
+                                fill={isDark ? "rgba(239, 68, 68, 0.08)" : "rgba(255, 77, 79, 0.06)"}
+                                stroke="none"
+                                ifOverflow="extendDomain"
+                            />
+                        )}
 
                         <XAxis
                             dataKey="price"
                             type="number"
                             domain={[minPrice, maxPrice]}
-                            tick={{ fontSize: 9.5, fill: textColor }}
+                            ticks={xTicks}
+                            interval={0}
+                            tick={{ fontSize: 10.5, fontWeight: 600, fill: tickTextColor }}
                             tickFormatter={(v) => Math.round(v).toLocaleString("en-IN")}
                             axisLine={{ stroke: axisColor, strokeWidth: 1 }}
                             tickLine={{ stroke: axisColor, strokeWidth: 1 }}
                         />
                         <YAxis
                             yAxisId="pnl"
-                            tick={{ fontSize: 9.5, fill: textColor }}
-                            width={52}
+                            domain={yDomain}
+                            ticks={yTicks}
+                            tick={{ fontSize: 10.5, fontWeight: 600, fill: tickTextColor }}
+                            width={66}
                             axisLine={{ stroke: axisColor, strokeWidth: 1 }}
                             tickLine={{ stroke: axisColor, strokeWidth: 1 }}
                             tickFormatter={(v) => Math.round(v).toLocaleString("en-IN")}
                             label={{
-                                value: "P&L (₹)",
+                                value: "P&L",
                                 angle: -90,
                                 position: "insideLeft",
                                 fill: textColor,
@@ -414,66 +409,62 @@ export default function PayoffChart({
                             }}
                         />
 
-                        {/* Background Open Interest (Call & Put) Bars */}
-                        {showOi && visibleOiData.length > 0 && (
-                            <Customized component={<OiBarsLayer oiData={visibleOiData} minPrice={minPrice} maxPrice={maxPrice} />} />
-                        )}
-
                         {/* Prominent Zero Line dividing Profit and Loss */}
                         <ReferenceLine
                             yAxisId="pnl"
                             y={0}
-                            stroke={isDark ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.3)"}
+                            stroke={isDark ? "rgba(255,255,255,0.4)" : "#475569"}
                             strokeWidth={1.2}
-                            strokeDasharray="4 2"
                         />
 
-                        {/* Spot Price Line */}
+                        {/* Spot Price Line — labelled inline at top like StockMojo */}
                         {spotPrice && (
                             <ReferenceLine
                                 yAxisId="pnl"
                                 x={spotPrice}
-                                stroke={isDark ? "#38bdf8" : "#0284c7"}
-                                strokeWidth={1.8}
+                                stroke={spotLineColor}
+                                strokeWidth={1.2}
+                                label={{
+                                    value: `Spot: ${Number(spotPrice).toLocaleString("en-IN", { minimumFractionDigits: spotPrice % 1 === 0 ? 0 : 1, maximumFractionDigits: 1 })}`,
+                                    position: "top",
+                                    fill: spotLineColor,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                }}
                             />
                         )}
 
-                        {/* Breakeven lines */}
-                        {showBreakevens &&
-                            breakevens.map((be) => (
-                                <ReferenceLine
-                                    key={be}
-                                    yAxisId="pnl"
-                                    x={be}
-                                    stroke="#a855f7"
-                                    strokeDasharray="4 3"
-                                    strokeWidth={1.5}
-                                />
-                            ))}
-
-                        {/* Standard Deviation Lines */}
+                        {/* Standard Deviation Lines — ±1SD labels sit a bit lower than
+                            ±2SD's so the two don't collide when the lines land close
+                            together, and both rows clear the Spot label above them. */}
                         {showSd && expectedMove && (
                             <>
-                                <ReferenceLine yAxisId="pnl" x={expectedMove.minus2sd} stroke={axisColor} strokeOpacity={0.4} strokeDasharray="3 3" />
-                                <ReferenceLine yAxisId="pnl" x={expectedMove.minus1sd} stroke={axisColor} strokeOpacity={0.4} strokeDasharray="3 3" />
-                                <ReferenceLine yAxisId="pnl" x={expectedMove.plus1sd} stroke={axisColor} strokeOpacity={0.4} strokeDasharray="3 3" />
-                                <ReferenceLine yAxisId="pnl" x={expectedMove.plus2sd} stroke={axisColor} strokeOpacity={0.4} strokeDasharray="3 3" />
+                                <ReferenceLine yAxisId="pnl" x={expectedMove.minus2sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "-2SD", position: "insideTopLeft", offset: 8, fill: textColor, fontSize: 10, fontWeight: 700 }} />
+                                <ReferenceLine yAxisId="pnl" x={expectedMove.minus1sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "-1SD", position: "insideTopLeft", offset: 22, fill: textColor, fontSize: 10, fontWeight: 700 }} />
+                                <ReferenceLine yAxisId="pnl" x={expectedMove.plus1sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "+1SD", position: "insideTopRight", offset: 22, fill: textColor, fontSize: 10, fontWeight: 700 }} />
+                                <ReferenceLine yAxisId="pnl" x={expectedMove.plus2sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "+2SD", position: "insideTopRight", offset: 8, fill: textColor, fontSize: 10, fontWeight: 700 }} />
                             </>
                         )}
 
-                        {/* Expiry Payoff Curve (Green / Red gradient line & area) */}
+                        {/* Expiry Payoff Curve (Piecewise linear, Green above 0, Red below 0) */}
                         {showExpiry && (
                             <Area
                                 yAxisId="pnl"
-                                type="monotone"
+                                type="linear"
                                 dataKey="pnl"
+                                baseValue={0}
                                 name="Expiry P&L"
                                 stroke="url(#payoffStrokeGradient)"
-                                strokeWidth={2.4}
+                                strokeWidth={2.2}
                                 fill="url(#payoffAreaGradient)"
                                 dot={false}
                                 isAnimationActive={false}
                             />
+                        )}
+
+                        {/* Background Open Interest (Call & Put) Bars */}
+                        {showOi && visibleOiData.length > 0 && (
+                            <OiBarsLayer oiData={visibleOiData} minPrice={minPrice} maxPrice={maxPrice} />
                         )}
 
                         {/* Today Payoff Curve (Dashed blue) */}
@@ -483,60 +474,17 @@ export default function PayoffChart({
                                 type="monotone"
                                 dataKey="todayPnl"
                                 name="Today P&L"
-                                stroke="#3b82f6"
+                                stroke="#2563eb"
                                 strokeWidth={2}
-                                strokeDasharray="4 4"
+                                strokeDasharray="6 4"
                                 dot={false}
                                 isAnimationActive={false}
                             />
                         )}
 
-                        {/* Intersection dots at spot price */}
-                        {showExpiry && spotExpiryPnl != null && (
-                            <ReferenceDot yAxisId="pnl" x={spotPrice} y={spotExpiryPnl} r={4.5} fill="#10b981" stroke="#ffffff" strokeWidth={2} />
-                        )}
-                        {showToday && spotTodayPnl != null && (
-                            <ReferenceDot yAxisId="pnl" x={spotPrice} y={spotTodayPnl} r={4.5} fill="#3b82f6" stroke="#ffffff" strokeWidth={2} />
-                        )}
-
                         <Tooltip content={<CustomTooltip spotPrice={spotPrice} oiData={visibleOiData} breakevens={breakevens} />} />
                     </ComposedChart>
                 </ResponsiveContainer>
-            </div>
-
-            {/* Bottom Real-Time Metric Strip (StockMojo style) */}
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-gray-50/80 dark:bg-[#070e17]/80 border border-gray-200/80 dark:border-white/5 text-[11px]">
-                <div className="flex items-center gap-3">
-                    <span className="flex items-center gap-1.5 font-bold text-gray-700 dark:text-gray-300">
-                        <span className="w-2.5 h-1.5 rounded-xs bg-emerald-500 inline-block" />
-                        Expiry P&amp;L
-                    </span>
-                    {hasToday && (
-                        <span className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-blue-400">
-                            <span className="w-3 border-t-2 border-dashed border-blue-500 inline-block" />
-                            Today P&amp;L
-                        </span>
-                    )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3.5 text-xs font-mono font-bold whitespace-nowrap">
-                    {spotExpiryPnl != null && (
-                        <div className="flex items-center gap-1.5">
-                            <span className="text-gray-500 dark:text-gray-400 font-sans font-medium text-[11px]">P&amp;L at spot (Expiry):</span>
-                            <span className={`tabular-nums ${spotExpiryPnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
-                                {spotExpiryPnl >= 0 ? "+" : ""}{formatPrice(spotExpiryPnl)}
-                            </span>
-                        </div>
-                    )}
-                    {spotTodayPnl != null && (
-                        <div className="flex items-center gap-1.5">
-                            <span className="text-gray-500 dark:text-gray-400 font-sans font-medium text-[11px]">P&amp;L at spot (Today):</span>
-                            <span className={`tabular-nums ${spotTodayPnl >= 0 ? "text-blue-600 dark:text-blue-400" : "text-rose-600 dark:text-rose-400"}`}>
-                                {spotTodayPnl >= 0 ? "+" : ""}{formatPrice(spotTodayPnl)}
-                            </span>
-                        </div>
-                    )}
-                </div>
             </div>
         </div>
     );

@@ -17,7 +17,8 @@
     "drive:status": "node scripts/checkDriveStatus.js",
     "drive:status:watch": "node scripts/checkDriveStatus.js --watch",
     "drive:audit": "node scripts/massDriveOptionChainPolisher.js --check-only",
-    "drive:polish": "node scripts/massDriveOptionChainPolisher.js --auto-fetch"
+    "drive:polish": "node scripts/massDriveOptionChainPolisher.js --auto-fetch",
+    "test": "vitest run"
   },
   "keywords": [],
   "author": "",
@@ -48,6 +49,7 @@
     "ws": "^8.19.0"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14"
+    "nodemon": "^3.1.14",
+    "vitest": "^3.2.7"
   }
 }

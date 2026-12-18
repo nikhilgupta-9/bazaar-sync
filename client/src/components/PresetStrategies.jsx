@@ -532,56 +532,39 @@ export default function PresetStrategies({ data, onApply, fetchExpiryRows, bare 
         }
     }
 
-    // Bare = rendered inside a side panel, so size the grid by the panel's
-    // width (container query), not the viewport — a 520px panel on a 1536px
-    // screen otherwise got 4 cramped columns with truncated names.
-    // 4 cards per row, matching stockmojo — bare uses a container query
-    // (panel width, not viewport) since it sits in a ~480-540px side panel;
-    // @lg already fits 4 at that width (was requiring @5xl, which the panel
-    // never reaches, so it stalled at 3).
+    // 4 cards per row, matching stockmojo — always 4, not container/viewport
+    // gated: the @lg container-query threshold never reliably fired inside
+    // the ~480-540px side panel `bare` renders in, so cards were stuck at 2
+    // or 3 per row there (2026-12-13 request: always one row of 4).
     const gridCols = bare
-        ? "grid grid-cols-2 @lg:grid-cols-4 content-start gap-2 sm:gap-3 flex-1 overflow-y-auto"
-        : "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3";
+        ? "grid grid-cols-4 content-start gap-2 sm:gap-3 flex-1 overflow-y-auto"
+        : "grid grid-cols-4 gap-2 sm:gap-3";
 
-    // Glassmorphism container: a soft theme-tinted gradient mesh sits behind
-    // everything (ocean = teal blobs, dark = blue/violet blobs, light = a
-    // faint sky/violet wash — no green, just neutral/cool blobs) so the
-    // frosted cards below have something to refract — a backdrop-blur over
-    // flat white/black is invisible, this is what makes the blur read as
-    // "glass".
+    // Flat, theme-token surface — no gradient mesh/glassmorphism, matching
+    // the rest of the app's bg-surface/border-line/text-fg design system.
     const outerClass = bare
-        ? "@container relative isolate flex flex-1 flex-col overflow-hidden rounded-2xl p-3 sm:p-4"
-        : "relative isolate overflow-hidden rounded-2xl border border-white/20 dark:border-white/10 p-3 sm:p-4 shadow-xs transition-colors";
+        ? "relative flex flex-1 flex-col overflow-hidden p-3 sm:p-4"
+        : "relative overflow-hidden rounded-2xl border border-line bg-surface p-3 sm:p-4 shadow-xs transition-colors";
 
     return (
         <div className={outerClass}>
-            {/* Gradient mesh backdrop (theme-aware, pointer-events-none, sits behind the glass content) */}
-            <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 -z-10 bg-gray-50 dark:bg-[#0b1420] [[data-theme=ocean]_&]:bg-[#071f26]"
-            >
-                <div className="absolute -top-16 -left-10 h-56 w-56 rounded-full bg-sky-400/15 dark:bg-blue-500/10 [[data-theme=ocean]_&]:bg-teal-400/20 blur-3xl" />
-                <div className="absolute top-10 right-0 h-48 w-48 rounded-full bg-violet-400/15 dark:bg-violet-500/10 [[data-theme=ocean]_&]:bg-cyan-400/15 blur-3xl" />
-                <div className="absolute bottom-0 left-1/3 h-40 w-64 rounded-full bg-indigo-400/10 dark:bg-indigo-500/10 blur-3xl" />
-            </div>
-
             {/* Header Title (stockmojo.in has no count badge, subtitle, or search box here) */}
-            <h2 className="text-sm sm:text-base font-black text-gray-900 dark:text-white mb-3.5">
+            <h2 className="text-sm sm:text-base font-black text-fg mb-3.5">
                 Ready-Made Strategies
             </h2>
 
-            {/* Category Filter Pills — glass pills over the gradient mesh (StockMojo 4 Tabs: Bullish | Bearish | Neutral | Other — plain labels, no count badges) */}
-            <div className="grid grid-cols-4 sm:flex items-center gap-1 sm:gap-1.5 mb-3 sm:mb-3.5 border-b border-white/30 dark:border-white/10 pb-2 sm:pb-2.5">
+            {/* Category Filter Pills (StockMojo 4 Tabs: Bullish | Bearish | Neutral | Other — plain labels, no count badges) */}
+            <div className="grid grid-cols-4 sm:flex items-center gap-1 sm:gap-1.5 mb-3 sm:mb-3.5 border-b border-line pb-2 sm:pb-2.5">
                 {CATEGORIES.map((c) => {
                     const isActive = selectedCategory === c;
                     return (
                         <button
                             key={c}
                             onClick={() => setSelectedCategory(c)}
-                            className={`flex items-center justify-center rounded-lg px-1.5 sm:px-2.5 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer truncate backdrop-blur-md ${
+                            className={`flex items-center justify-center rounded-lg px-1.5 sm:px-2.5 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer truncate border ${
                                 isActive
-                                    ? "bg-emerald-500/20 dark:bg-emerald-400/15 border border-emerald-500/60 text-emerald-700 dark:text-emerald-300 shadow-xs"
-                                    : "bg-white/30 dark:bg-white/5 border border-white/40 dark:border-white/10 text-gray-600 dark:text-gray-300 hover:border-emerald-500/50 hover:bg-white/50 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-white"
+                                    ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500/60 text-emerald-700 dark:text-emerald-400"
+                                    : "bg-surface-raised border-line text-fg-muted hover:bg-surface-hover hover:text-fg"
                             }`}
                         >
                             <span className="truncate">{c}</span>
@@ -596,23 +579,23 @@ export default function PresetStrategies({ data, onApply, fetchExpiryRows, bare 
                     {Array.from({ length: 8 }).map((_, i) => (
                         <div
                             key={i}
-                            className="flex flex-col justify-between rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] p-2.5 sm:p-3.5 shadow-xs space-y-2.5 sm:space-y-3"
+                            className="flex flex-col justify-between rounded-2xl border border-line bg-surface-raised p-2.5 sm:p-3.5 shadow-xs space-y-2.5 sm:space-y-3"
                         >
                             <div className="flex items-center justify-between">
-                                <div className="h-4 w-10 sm:w-14 rounded-lg bg-gray-200 dark:bg-gray-800" />
-                                <div className="h-4 w-10 sm:w-14 rounded-lg bg-gray-200 dark:bg-gray-800" />
+                                <div className="h-4 w-10 sm:w-14 rounded-lg bg-surface-hover" />
+                                <div className="h-4 w-10 sm:w-14 rounded-lg bg-surface-hover" />
                             </div>
-                            <div className="h-14 sm:h-20 rounded-xl bg-gray-100 dark:bg-[#0b1420]" />
+                            <div className="h-14 sm:h-20 rounded-xl bg-surface-hover" />
                             <div className="space-y-1.5">
-                                <div className="h-4 w-20 sm:w-28 rounded bg-gray-200 dark:bg-gray-800" />
-                                <div className="h-3 w-full rounded bg-gray-100 dark:bg-gray-800/60" />
+                                <div className="h-4 w-20 sm:w-28 rounded bg-surface-hover" />
+                                <div className="h-3 w-full rounded bg-surface-hover" />
                             </div>
-                            <div className="h-7 w-full rounded-xl bg-gray-200 dark:bg-gray-800" />
+                            <div className="h-7 w-full rounded-xl bg-surface-hover" />
                         </div>
                     ))}
                 </div>
             ) : filtered.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center py-12 text-center text-sm text-gray-400 dark:text-gray-500">
+                <div className="flex flex-1 items-center justify-center py-12 text-center text-sm text-fg-subtle">
                     No strategies in this category.
                 </div>
             ) : (
@@ -628,13 +611,10 @@ export default function PresetStrategies({ data, onApply, fetchExpiryRows, bare 
                                     if (legCount && !isLoading) handleApply(p);
                                 }}
                                 title={p.summary}
-                                className={`group relative flex flex-col items-center overflow-hidden rounded-2xl border border-white/40 dark:border-white/10 bg-white/35 dark:bg-white/[0.04] [[data-theme=ocean]_&]:bg-white/[0.06] backdrop-blur-xl p-2.5 sm:p-3.5 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.08)] dark:shadow-[0_4px_20px_-4px_rgba(0,0,0,0.4)] transition-all hover:-translate-y-1 hover:border-emerald-400/70 hover:bg-white/55 dark:hover:bg-white/[0.08] hover:shadow-lg hover:shadow-emerald-500/10 cursor-pointer ${isLoading ? "opacity-60 pointer-events-none" : ""}`}
+                                className={`group relative flex flex-col items-center overflow-hidden rounded-2xl border border-line bg-surface-raised p-3 sm:p-4 shadow-xs transition-all hover:-translate-y-0.5 hover:border-emerald-500/60 hover:bg-surface-hover hover:shadow-md cursor-pointer ${isLoading ? "opacity-60 pointer-events-none" : ""}`}
                             >
-                                {/* Glass top-edge highlight — the classic glassmorphism "light catching the rim" sheen */}
-                                <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/70 dark:via-white/30 to-transparent" />
-
                                 {/* Payoff Diagram Visual Box (stockmojo.in's cards are just icon + title) */}
-                                <div className="w-full rounded-xl border border-white/30 dark:border-white/10 bg-white/25 dark:bg-black/20 backdrop-blur-sm p-1.5 sm:p-2.5 transition group-hover:bg-emerald-50/30 dark:group-hover:bg-emerald-950/20">
+                                <div className="w-full rounded-xl border border-line bg-surface p-1.5 sm:p-2.5 transition group-hover:border-emerald-500/40">
                                     <PayoffIcon shape={p.shape} />
                                 </div>
                                 <h3 className="mt-2 sm:mt-3 min-w-0 text-center text-xs sm:text-sm font-bold leading-snug text-fg group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition line-clamp-2">

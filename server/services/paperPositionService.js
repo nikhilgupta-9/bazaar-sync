@@ -13,6 +13,7 @@ const socketBroadcast = require("./socketBroadcast");
 const { marketHours } = require("../utils/marketUtils");
 const { MAX_LOTS_PER_ORDER, MARGIN_PERCENT_OF_NOTIONAL } = require("../config/paperTradeConfig");
 const spanMarginService = require("./spanMarginService");
+const fxRateService = require("./fxRateService");
 
 // Margin from NSE Clearing's SPAN file (scan risk + calendar charge + exposure), the way a
 // broker would block it. null when the file can't price the legs (crypto, unknown contract,
@@ -32,6 +33,26 @@ function badRequest(message) {
     const err = new Error(message);
     err.status = 400;
     return err;
+}
+
+// Opening a NEW position (or a pending order that fills immediately) must
+// only execute against a price the server itself resolved from real market
+// data (live_cache / delta_exchange / a non-synthetic option_chain_snapshot
+// / database_snapshot) — never "quote_fallback", which is just whatever
+// price the CLIENT happened to send. A client could be quoting a price the
+// UI displayed from a synthetic/theoretical chain row (see
+// optionChainService.buildScripMasterChain's `synthetic: true` tag), and
+// trusting that would debit a real (even if paper) wallet against a
+// fabricated number. Closing an existing position is exempt by design (see
+// paperWalletService.forceDebit's header comment) — a trader must always be
+// able to exit, even if only a stale/client price is available.
+function assertTrustedPriceSource(source, label) {
+    if (!source || source === "none") {
+        throw badRequest(
+            `No verified market price available for ${label} — refusing to open a position against an unconfirmed price. ` +
+            `Try a more liquid strike/expiry or wait for the live feed.`
+        );
+    }
 }
 
 const MONTHS_MAP = {
@@ -87,7 +108,7 @@ async function initPaperTables() {
                 symbol VARCHAR(20) NOT NULL,
                 expiry DATE NOT NULL,
                 strike DECIMAL(10,2) NOT NULL,
-                opt_right ENUM('CE','PE') NOT NULL,
+                opt_right ENUM('CE','PE','FUT') NOT NULL,
                 side ENUM('buy','sell') NOT NULL,
                 order_type ENUM('MARKET','LIMIT','SL','SL-M') NOT NULL DEFAULT 'MARKET',
                 status ENUM('PENDING','EXECUTED','CANCELLED','REJECTED') NOT NULL DEFAULT 'PENDING',
@@ -111,11 +132,24 @@ async function initPaperTables() {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
         `);
 
-        // Check if paper_positions has bracket columns
+        // Check if paper_positions has bracket columns & decimal lot_size (needed for 0.001 BTC / 0.01 ETH)
         const [cols] = await pool.query(
-            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'paper_positions'"
+            "SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'paper_positions'"
         );
         const colNames = new Set((cols || []).map((c) => c.COLUMN_NAME));
+
+        // Futures trading support (2026-12-13): extend opt_right on pre-existing DBs that
+        // were created before 'FUT' was added to the enum (schema.sql has the note too).
+        const optRightCol = (cols || []).find((c) => c.COLUMN_NAME === "opt_right");
+        if (optRightCol && !optRightCol.COLUMN_TYPE.includes("'FUT'")) {
+            await pool.query("ALTER TABLE paper_positions MODIFY COLUMN opt_right ENUM('CE','PE','FUT') NOT NULL");
+            await pool.query("ALTER TABLE paper_orders MODIFY COLUMN opt_right ENUM('CE','PE','FUT') NOT NULL").catch(() => {});
+        }
+        const lotCol = (cols || []).find((c) => c.COLUMN_NAME === "lot_size");
+        if (lotCol && lotCol.DATA_TYPE !== "decimal") {
+            await pool.query("ALTER TABLE paper_positions MODIFY COLUMN lot_size DECIMAL(12,4) NOT NULL");
+            await pool.query("ALTER TABLE paper_orders MODIFY COLUMN lot_size DECIMAL(12,4) NOT NULL").catch(() => {});
+        }
         if (!colNames.has("stop_loss_price")) {
             await pool.query("ALTER TABLE paper_positions ADD COLUMN stop_loss_price DECIMAL(10,2) DEFAULT NULL");
         }
@@ -184,6 +218,32 @@ async function getLiveContractPrice(symbol, expiry, optRight, strike, fallbackPr
     const right = String(optRight || "").toUpperCase();
     const normExpiry = normalizeExpiryDate(expiry);
 
+    // 0. Futures (no strike/CE-PE concept — single nearest-future price per underlying)
+    if (right === "FUT") {
+        const future = marketCache.getFuture(sym);
+        if (future && future.ltp > 0) {
+            const lotSize = Number(future.lotSize) || marketCache.getLotSize(sym) || (await instrumentMaster.getLotSize(sym)) || 1;
+            return {
+                ltp: Number(future.ltp),
+                lotSize: Number(lotSize),
+                spot: Number(future.ltp),
+                isLive: true,
+                source: "live_cache",
+            };
+        }
+        if (fallbackPrice != null && Number(fallbackPrice) > 0) {
+            const lotSize = marketCache.getLotSize(sym) || (await instrumentMaster.getLotSize(sym)) || 1;
+            return {
+                ltp: Number(fallbackPrice),
+                lotSize: Number(lotSize),
+                spot: Number(fallbackPrice),
+                isLive: false,
+                source: "quote_fallback",
+            };
+        }
+        throw badRequest(`No live future price available for ${sym}`);
+    }
+
     // 1. Crypto Underlying (Delta Exchange Live)
     if (sym === "BTC" || sym === "ETH" || sym === "SOL" || sym.startsWith("BTC") || sym.startsWith("ETH") || sym.startsWith("SOL")) {
         try {
@@ -196,10 +256,17 @@ async function getLiveContractPrice(symbol, expiry, optRight, strike, fallbackPr
                     const side = right === "CE" ? (row.ce || row.call) : (row.pe || row.put);
                     const ltp = side && (side.ltp ?? side.markPrice ?? side.close ?? side.askPrice ?? side.bidPrice);
                     if (ltp != null && Number(ltp) > 0) {
+                        // Delta Exchange quotes in USD; paper_wallets.balance is a
+                        // single shared ₹ figure for both Indian and Crypto paper
+                        // trading, so convert at the source — every caller downstream
+                        // (margin calc, debit/credit, mark-to-market) then just works
+                        // in rupees without needing its own conversion.
+                        const usdInr = await fxRateService.getUsdInrRate();
+                        const cryptoLotSize = Number(side.contractValue) || (sym.startsWith("BTC") ? 0.001 : sym.startsWith("ETH") ? 0.01 : 0.1);
                         return {
-                            ltp: Number(ltp),
-                            lotSize: 1,
-                            spot: Number(chain.spotPrice || ltp),
+                            ltp: Number(ltp) * usdInr,
+                            lotSize: cryptoLotSize,
+                            spot: Number(chain.spotPrice || ltp) * usdInr,
                             isLive: true,
                             source: "delta_exchange",
                         };
@@ -237,14 +304,22 @@ async function getLiveContractPrice(symbol, expiry, optRight, strike, fallbackPr
             const row = chainData.rows.find((r) => Math.abs(Number(r.strike) - strikeNum) < 0.01);
             const side = row && (right === "CE" ? row.ce : row.pe);
             if (side && side.ltp != null && side.ltp > 0) {
-                const lotSize = Number(chainData.lotSize) || (await lotSizeHistoryService.getLotSizeAsOf(sym, chainData.date || new Date().toISOString().slice(0, 10))) || 50;
-                return {
-                    ltp: Number(side.ltp),
-                    lotSize,
-                    spot: Number(chainData.spotPrice || side.ltp),
-                    isLive: false,
-                    source: "option_chain_snapshot",
-                };
+                // side.synthetic means optionChainService had no real tick/stored
+                // row for this contract at all and fell back to a theoretical
+                // Black-Scholes price with fabricated OI/volume (see
+                // buildScripMasterChain) — never fill a real wallet debit against
+                // that; fall through to the DB-snapshot / caller-quoted-price
+                // fallbacks below instead of trusting it.
+                if (!side.synthetic) {
+                    const lotSize = Number(chainData.lotSize) || (await lotSizeHistoryService.getLotSizeAsOf(sym, chainData.date || new Date().toISOString().slice(0, 10))) || 50;
+                    return {
+                        ltp: Number(side.ltp),
+                        lotSize,
+                        spot: Number(chainData.spotPrice || side.ltp),
+                        isLive: false,
+                        source: "option_chain_snapshot",
+                    };
+                }
             }
         }
     } catch (err) {
@@ -252,11 +327,18 @@ async function getLiveContractPrice(symbol, expiry, optRight, strike, fallbackPr
     }
 
     // 4. Final DB snapshot fallback
+    // Must filter by expiry too — without it, this can silently return a
+    // real stored price for the SAME strike under a completely different
+    // (often long-expired) contract and present it as a trusted
+    // "database_snapshot" fill, e.g. a strike that only ever traded under a
+    // 2025 expiry being used to price a position being opened against a
+    // 2026 expiry. Found for real: KALYANKJIL 500 CE with no 2026-11-23 row
+    // at all returned a 2025 expiry's last price (₹0.05) instead of failing.
     try {
         const [dbRows] = await pool.query(
             `SELECT ce_ltp, pe_ltp, underlying_price FROM option_chain_history
-             WHERE symbol = ? AND strike = ? ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
-            [sym, strikeNum]
+             WHERE symbol = ? AND strike = ? AND expiry = ? ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
+            [sym, strikeNum, normExpiry]
         );
         if (dbRows.length) {
             const price = right === "CE" ? dbRows[0].ce_ltp : dbRows[0].pe_ltp;
@@ -275,6 +357,19 @@ async function getLiveContractPrice(symbol, expiry, optRight, strike, fallbackPr
 
     // 5. Fallback to client quoted price if available
     if (fallbackPrice != null && Number(fallbackPrice) > 0) {
+        const isCryptoSym = sym === "BTC" || sym === "ETH" || sym === "SOL" || sym.startsWith("BTC") || sym.startsWith("ETH") || sym.startsWith("SOL");
+        if (isCryptoSym) {
+            // Client-quoted crypto premiums are USD — convert to INR and keep real contract size.
+            const usdInr = await fxRateService.getUsdInrRate();
+            const cryptoLotSize = sym.startsWith("BTC") ? 0.001 : sym.startsWith("ETH") ? 0.01 : 0.1;
+            return {
+                ltp: Number(fallbackPrice) * usdInr,
+                lotSize: cryptoLotSize,
+                spot: strikeNum * usdInr,
+                isLive: false,
+                source: "quote_fallback",
+            };
+        }
         let lotSize = (await instrumentMaster.getLotSize(sym)) || 50;
         try {
             const histLot = await lotSizeHistoryService.getLotSizeAsOf(sym, normExpiry || new Date().toISOString().slice(0, 10));
@@ -305,8 +400,11 @@ async function openPosition(userId, {
     const right = String(optRight || opt_right || option_type || type || "").toUpperCase();
     const posSide = side === "short" || side === "sell" ? "short" : "long";
     const normExpiry = normalizeExpiryDate(expiry);
+    const isFuture = right === "FUT";
+    // Futures have no strike — normalize to the sentinel 0 (paper_positions.strike is NOT NULL).
+    const strikeForStorage = isFuture ? 0 : strike;
 
-    if (!["CE", "PE"].includes(right)) throw badRequest(`Option right must be CE or PE (received '${right}')`);
+    if (!["CE", "PE", "FUT"].includes(right)) throw badRequest(`Option right must be CE, PE, or FUT (received '${right}')`);
     if (!normExpiry) throw badRequest("Invalid expiry date");
     if (!Number.isInteger(Number(lots)) || Number(lots) < 1 || Number(lots) > MAX_LOTS_PER_ORDER) {
         throw badRequest(`lots must be a whole number between 1 and ${MAX_LOTS_PER_ORDER}`);
@@ -317,7 +415,7 @@ async function openPosition(userId, {
         return placeOrder(userId, {
             symbol: displaySymbol,
             expiry: normExpiry,
-            strike,
+            strike: strikeForStorage,
             optRight: right,
             side: posSide === "long" ? "buy" : "sell",
             orderType: orderType.toUpperCase(),
@@ -332,9 +430,10 @@ async function openPosition(userId, {
     }
 
     // MARKET Order Execution
-    const { ltp, lotSize, spot } = await getLiveContractPrice(displaySymbol, normExpiry, right, strike, price);
-    const label = `${displaySymbol} ${strike}${right} x${lots}`;
-    const spanMargin = posSide === "short"
+    const { ltp, lotSize, spot, source: priceSource } = await getLiveContractPrice(displaySymbol, normExpiry, right, strikeForStorage, price);
+    const label = isFuture ? `${displaySymbol} FUT x${lots}` : `${displaySymbol} ${strike}${right} x${lots}`;
+    assertTrustedPriceSource(priceSource, label);
+    const spanMargin = (posSide === "short" && !isFuture)
         ? await spanMarginOrNull(displaySymbol, spot, [{ expiry: normExpiry, strike, type: right, action: "sell", lots, lotSize }])
         : null;
 
@@ -343,7 +442,14 @@ async function openPosition(userId, {
         await conn.beginTransaction();
 
         let marginBlocked = null;
-        if (posSide === "long") {
+        if (isFuture) {
+            // Futures block margin on BOTH sides — no premium exchange (unlike long/short options).
+            const spotRef = spot || ltp;
+            const isCryptoSym = ["BTC", "ETH", "SOL"].includes(String(displaySymbol).toUpperCase());
+            const marginRate = isCryptoSym ? 0.05 : MARGIN_PERCENT_OF_NOTIONAL;
+            marginBlocked = Math.round(spotRef * lotSize * lots * marginRate * 100) / 100;
+            await paperWalletService.debit(conn, userId, marginBlocked, `${posSide === "long" ? "Buy" : "Sell"} ${label} — margin blocked`);
+        } else if (posSide === "long") {
             const cost = ltp * lots * lotSize;
             marginBlocked = Math.round(cost * 100) / 100;
             await paperWalletService.debit(conn, userId, cost, `Buy ${label}`);
@@ -363,7 +469,7 @@ async function openPosition(userId, {
               stop_loss_price, target_price, trailing_sl, strategy_name, entry_time, status)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 'open')`,
             [
-                userId, displaySymbol, normExpiry, strike, right, posSide, lots, lotSize, ltp, marginBlocked,
+                userId, displaySymbol, normExpiry, strikeForStorage, right, posSide, lots, lotSize, ltp, marginBlocked,
                 stopLossPrice != null ? Number(stopLossPrice) : null,
                 targetPrice != null ? Number(targetPrice) : null,
                 trailingSl != null ? Number(trailingSl) : null,
@@ -379,7 +485,7 @@ async function openPosition(userId, {
               trailing_sl, strategy_name, placed_at, executed_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 'MARKET', 'EXECUTED', ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
             [
-                userId, result.insertId, displaySymbol, normExpiry, strike, right,
+                userId, result.insertId, displaySymbol, normExpiry, strikeForStorage, right,
                 posSide === "long" ? "buy" : "sell", lots, lotSize, ltp, triggerPrice, ltp,
                 stopLossPrice, targetPrice, trailingSl, strategyName,
             ]
@@ -424,8 +530,10 @@ async function placeOrder(userId, {
     const orderSide = side.toLowerCase() === "sell" || side === "short" ? "sell" : "buy";
     const ordType = String(orderType || "LIMIT").toUpperCase();
     const normExpiry = normalizeExpiryDate(expiry);
+    const isFuture = right === "FUT";
+    const strikeForStorage = isFuture ? 0 : strike;
 
-    if (!["CE", "PE"].includes(right)) throw badRequest(`Option right must be CE or PE (received '${right}')`);
+    if (!["CE", "PE", "FUT"].includes(right)) throw badRequest(`Option right must be CE, PE, or FUT (received '${right}')`);
     if (!normExpiry) throw badRequest("Invalid expiry date");
     if (!Number.isInteger(Number(lots)) || Number(lots) < 1 || Number(lots) > MAX_LOTS_PER_ORDER) {
         throw badRequest(`lots must be between 1 and ${MAX_LOTS_PER_ORDER}`);
@@ -442,7 +550,7 @@ async function placeOrder(userId, {
     }
 
     // Resolve current contract info & lot size
-    const priceData = await getLiveContractPrice(sym, normExpiry, right, strike, price || triggerPrice);
+    const priceData = await getLiveContractPrice(sym, normExpiry, right, strikeForStorage, price || triggerPrice);
     const lotSize = priceData.lotSize || 50;
     const currentLtp = priceData.ltp;
 
@@ -459,7 +567,7 @@ async function placeOrder(userId, {
         return openPosition(userId, {
             symbol: sym,
             expiry: normExpiry,
-            strike,
+            strike: strikeForStorage,
             optRight: right,
             lots,
             side: orderSide === "buy" ? "long" : "short",
@@ -477,10 +585,12 @@ async function placeOrder(userId, {
     const refPrice = Number(price || triggerPrice || currentLtp);
     const isCryptoSym = ["BTC", "ETH", "SOL"].includes(String(sym).toUpperCase());
     const marginRate = isCryptoSym ? 0.05 : MARGIN_PERCENT_OF_NOTIONAL;
-    const requiredFunds = orderSide === "buy"
-        ? refPrice * lots * lotSize
-        : (await spanMarginOrNull(sym, priceData.spot, [{ expiry: normExpiry, strike, type: right, action: "sell", lots, lotSize }]))
-            ?? (priceData.spot || strike) * lotSize * lots * marginRate;
+    const requiredFunds = isFuture
+        ? (priceData.spot || refPrice) * lotSize * lots * marginRate
+        : orderSide === "buy"
+            ? refPrice * lots * lotSize
+            : (await spanMarginOrNull(sym, priceData.spot, [{ expiry: normExpiry, strike, type: right, action: "sell", lots, lotSize }]))
+                ?? (priceData.spot || strike) * lotSize * lots * marginRate;
 
     if (balance < requiredFunds) {
         throw badRequest(`Insufficient virtual balance (${isCryptoSym ? "$" : "₹"}${balance.toLocaleString()}) for order requirement (${isCryptoSym ? "$" : "₹"}${requiredFunds.toLocaleString()})`);
@@ -494,7 +604,7 @@ async function placeOrder(userId, {
           trailing_sl, strategy_name, placed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
         [
-            userId, sym, normExpiry, strike, right, orderSide, ordType,
+            userId, sym, normExpiry, strikeForStorage, right, orderSide, ordType,
             lots, lotSize, price != null ? Number(price) : null,
             triggerPrice != null ? Number(triggerPrice) : null,
             stopLossPrice != null ? Number(stopLossPrice) : null,
@@ -507,7 +617,7 @@ async function placeOrder(userId, {
     const [[createdOrder]] = await pool.query("SELECT * FROM paper_orders WHERE id = ?", [insertRes.insertId]);
 
     // Register into in-memory watch map
-    const contractKey = makeContractKey(sym, strike, right);
+    const contractKey = makeContractKey(sym, strikeForStorage, right);
     if (!pendingOrdersWatch.has(contractKey)) pendingOrdersWatch.set(contractKey, new Map());
     pendingOrdersWatch.get(contractKey).set(createdOrder.id, createdOrder);
 
@@ -654,6 +764,7 @@ async function openStrategyPositions(userId, { symbol, expiry, legs, strategyNam
 
         const fallbackPrice = leg.entry_price || leg.ltp || leg.price || null;
         const priceData = await getLiveContractPrice(displaySymbol, legExpiry, right, strike, fallbackPrice);
+        assertTrustedPriceSource(priceData.source, `${displaySymbol} ${strike}${right}`);
         resolvedLegs.push({
             strike,
             optRight: right,
@@ -782,14 +893,26 @@ async function closePosition(userId, positionId, exitReason = "manual", fallback
     if (!position) throw Object.assign(new Error("position not found"), { status: 404 });
     if (position.status !== "open") throw badRequest("position is already closed");
 
-    const { ltp } = await getLiveContractPrice(
-        position.symbol,
-        position.expiry,
-        position.opt_right,
-        position.strike,
-        fallbackPrice || position.current_price || position.entry_price
-    );
-    const label = `${position.symbol} ${position.strike}${position.opt_right} x${position.lots}`;
+    let ltp;
+    try {
+        const liveData = await getLiveContractPrice(
+            position.symbol,
+            position.expiry,
+            position.opt_right,
+            position.strike,
+            null
+        );
+        ltp = Number(liveData.ltp);
+    } catch {
+        // Fallback price from caller or stored entry_price is already in INR (never re-multiply by FX)
+        ltp = Number(fallbackPrice || position.entry_price);
+    }
+    if (!Number.isFinite(ltp) || ltp <= 0) {
+        ltp = Number(position.entry_price);
+    }
+    const label = position.opt_right === "FUT"
+        ? `${position.symbol} FUT x${position.lots}`
+        : `${position.symbol} ${position.strike}${position.opt_right} x${position.lots}`;
 
     const conn = await pool.getConnection();
     try {
@@ -806,7 +929,23 @@ async function closePosition(userId, positionId, exitReason = "manual", fallback
         }
 
         let realizedPnl;
-        if (position.side === "long") {
+        if (position.opt_right === "FUT") {
+            // Futures: margin was blocked on open (both sides); settle net P&L on close,
+            // then release the margin — no premium leg like options have.
+            const qty = position.lots * position.lot_size;
+            realizedPnl = position.side === "long"
+                ? (ltp - Number(position.entry_price)) * qty
+                : (Number(position.entry_price) - ltp) * qty;
+            realizedPnl = Math.round(realizedPnl * 100) / 100;
+            if (position.margin_blocked != null) {
+                await paperWalletService.credit(conn, userId, Number(position.margin_blocked), `Close ${label} — margin released`);
+            }
+            if (realizedPnl >= 0) {
+                await paperWalletService.credit(conn, userId, realizedPnl, `Close ${label} — net profit (${exitReason})`);
+            } else {
+                await paperWalletService.forceDebit(conn, userId, -realizedPnl, `Close ${label} — net loss (${exitReason})`);
+            }
+        } else if (position.side === "long") {
             const proceeds = ltp * position.lots * position.lot_size;
             const cost = Number(position.entry_price) * position.lots * position.lot_size;
             realizedPnl = proceeds - cost;
@@ -891,9 +1030,11 @@ async function listOpenPositions(userId) {
         let livePrice = null;
         let unrealizedPnl = null;
         let pnlPercent = null;
+        let priceSource = null;
         try {
-            const priceData = await getLiveContractPrice(p.symbol, p.expiry, p.opt_right, p.strike);
-            livePrice = priceData.ltp;
+            const priceData = await getLiveContractPrice(p.symbol, p.expiry, p.opt_right, p.strike, Number(p.entry_price));
+            livePrice = priceData.ltp != null ? Number(priceData.ltp) : Number(p.entry_price);
+            priceSource = priceData.source || "entry_fallback";
             const entry = Number(p.entry_price);
             if (p.side === "long") {
                 unrealizedPnl = (livePrice - entry) * p.lots * p.lot_size;
@@ -903,13 +1044,21 @@ async function listOpenPositions(userId) {
                 pnlPercent = entry > 0 ? ((entry - livePrice) / entry) * 100 : 0;
             }
         } catch {
-            // mark-to-market fallback
+            livePrice = Number(p.entry_price);
+            unrealizedPnl = 0;
+            pnlPercent = 0;
+            priceSource = "entry_fallback";
         }
         results.push({
             ...p,
             livePrice,
             unrealizedPnl: unrealizedPnl != null ? Number(unrealizedPnl.toFixed(2)) : null,
             pnlPercent: pnlPercent != null ? Number(pnlPercent.toFixed(2)) : null,
+            // "live_cache"/"delta_exchange" = real live tick, "option_chain_snapshot"/
+            // "database_snapshot" = real but possibly stale, "quote_fallback" = no
+            // server-verified price at all (frontend should show this MTM as a rough
+            // estimate, e.g. a "~" prefix, not a precise P&L).
+            priceSource,
         });
     }
     return results;
@@ -1126,8 +1275,11 @@ async function executePendingOrderFill(orderId, fillPrice) {
             await paperWalletService.debit(conn, userId, cost, `Limit Fill: Buy ${label}`);
         } else {
             const premium = fillPrice * lots * lotSize;
+            const isCryptoSym = ["BTC", "ETH", "SOL"].includes(String(ord.symbol).toUpperCase());
+            const marginRate = isCryptoSym ? 0.05 : MARGIN_PERCENT_OF_NOTIONAL;
+            const strikeInr = isCryptoSym ? Number(ord.strike) * (await fxRateService.getUsdInrRate()) : Number(ord.strike);
             marginBlocked = (await spanMarginOrNull(ord.symbol, null, [{ expiry: String(ord.expiry).slice(0, 10), strike: Number(ord.strike), type: ord.opt_right, action: "sell", lots, lotSize }]))
-                ?? ord.strike * lotSize * lots * MARGIN_PERCENT_OF_NOTIONAL;
+                ?? strikeInr * lotSize * lots * marginRate;
             await paperWalletService.credit(conn, userId, premium, `Limit Fill: Sell ${label} — premium`);
             await paperWalletService.debit(conn, userId, marginBlocked, `Limit Fill: Sell ${label} — margin`);
         }

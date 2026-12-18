@@ -6,6 +6,13 @@ node_modules/
 .env.local
 .env.production
 
+# Real credentials dumped locally outside the standard .env files — never commit
+varibales.js
+# Captured browser session (cookies/auth tokens) — never commit
+session.har
+# Separate PHP prototype, not part of the MERN deploy — excluded on request
+bazaar-sync-php/
+
 # Logs
 *.log
 server/logs/

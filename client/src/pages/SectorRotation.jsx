@@ -1,9 +1,8 @@
 // pages/SectorRotation.jsx — Relative Rotation Graph (RRG)
-// 100% StockMojo.in UI, UX, and Functionality Parity
-// Plots NSE Sectoral Indices and constituent stocks against Nifty 50 / benchmarks
-// with fading trajectory tails, playback scrubber, quadrant cards, and sector drilldown.
+// Clean StockMojo-style RRG workstation: non-overlapping pill labels, directional tail
+// arrowheads, hover/pin spotlighting, fullscreen mode, playback scrubber & quadrant cards.
 
-import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { NavLink } from "react-router-dom";
 import {
     FiCompass,
@@ -12,12 +11,12 @@ import {
     FiZoomIn,
     FiZoomOut,
     FiMaximize2,
+    FiMinimize2,
     FiRefreshCw,
     FiChevronDown,
     FiGrid,
     FiActivity,
     FiTrendingUp,
-    FiBarChart2,
     FiShield,
     FiCpu,
     FiDollarSign,
@@ -28,16 +27,17 @@ import {
     FiLayers,
     FiHome,
     FiShoppingBag,
-    FiCheck,
     FiHelpCircle,
-    FiX,
-    FiPieChart,
     FiPackage,
+    FiEye,
+    FiEyeOff,
+    FiTag,
+    FiExternalLink,
+    FiRotateCcw,
 } from "react-icons/fi";
+import ThemeSelect from "../components/ThemeSelect";
 import {
     RRG_CONFIG,
-    SECTOR_COLORS,
-    PRIMARY_INDICES,
     ALL_SECTORS,
     QUADRANT_CONFIG,
     QUADRANT_DISPLAY_ORDER,
@@ -48,18 +48,9 @@ import {
     buildRrgSnapshot,
     getCatmullRomSplinePath,
 } from "../utils/rrgData";
-import { fetchSectorIndices } from "../services/equityApi";
+import { fetchRrgSnapshot } from "../services/equityApi";
 
-const EQUITY_TABS = [
-    { to: "/equity-data/market-map", label: "Market Map", icon: FiGrid },
-    { to: "/equity-data/52-week-high-low", label: "52-Week High/Low", icon: FiActivity },
-    { to: "/equity-data/industry-momentum", label: "Industry Momentum", icon: FiTrendingUp },
-    { to: "/equity-data/most-active", label: "High Activity Options", icon: FiBarChart2 },
-    { to: "/equity-data/sector-performance", label: "Sector Performance", icon: FiTrendingUp },
-    { to: "/equity-data/sector-rotation", label: "Sector Rotation (RRG)", icon: FiActivity, active: true },
-];
-
-// Visual Icon helper for each sector index matching StockMojo (All 24 Sectors)
+// Visual Icon helper for each sector index
 function SectorIcon({ name, className = "w-4 h-4" }) {
     const clean = cleanSymbol(name).toUpperCase();
     if (clean === "NIFTY") {
@@ -78,7 +69,7 @@ function SectorIcon({ name, className = "w-4 h-4" }) {
     }
     if (clean === "MIDCAP") {
         return (
-            <span className="w-5 h-5 rounded-full overflow-hidden flex flex-col shrink-0 border border-gray-300 dark:border-gray-700 shadow-2xs">
+            <span className="w-5 h-5 rounded-full overflow-hidden flex flex-col shrink-0 border border-line shadow-2xs">
                 <span className="h-1/3 bg-amber-500 w-full" />
                 <span className="h-1/3 bg-white dark:bg-gray-100 w-full flex items-center justify-center">
                     <span className="w-1 h-1 rounded-full bg-blue-900" />
@@ -109,34 +100,31 @@ function SectorIcon({ name, className = "w-4 h-4" }) {
             </svg>
         );
     }
-    if (clean.includes("CAPITAL MRKT")) {
-        return <FiHelpCircle className="w-4 h-4 text-gray-500 shrink-0" />;
-    }
+    if (clean.includes("CAPITAL MRKT")) return <FiHelpCircle className="w-4 h-4 text-fg-muted shrink-0" />;
     if (clean.includes("CHEMICALS")) {
         return (
-            <svg className="w-4 h-4 text-gray-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+            <svg className="w-4 h-4 text-fg-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
             </svg>
         );
     }
-    if (clean.includes("COMMODITIES")) return <FiGrid className="w-4 h-4 text-gray-500 shrink-0" />;
+    if (clean.includes("COMMODITIES")) return <FiGrid className="w-4 h-4 text-fg-muted shrink-0" />;
     if (clean.includes("CONSR") || clean.includes("DURBL")) return <FiPackage className="w-4 h-4 text-amber-500 shrink-0" />;
     if (clean.includes("PSU BANK")) return <FiDollarSign className="w-4 h-4 text-cyan-600 shrink-0" />;
     if (clean.includes("PVT BANK")) return <FiDollarSign className="w-4 h-4 text-indigo-500 shrink-0" />;
     if (clean.includes("IT")) return <FiCpu className="w-4 h-4 text-blue-500 shrink-0" />;
     if (clean.includes("PHARMA") || clean.includes("HEALTHCARE")) return <FiHeart className="w-4 h-4 text-emerald-500 shrink-0" />;
     if (clean.includes("FMCG") || clean.includes("CONSUMPTION")) return <FiShoppingBag className="w-4 h-4 text-lime-500 shrink-0" />;
-    if (clean.includes("METAL")) return <FiLayers className="w-4 h-4 text-gray-500 shrink-0" />;
+    if (clean.includes("METAL")) return <FiLayers className="w-4 h-4 text-fg-muted shrink-0" />;
     if (clean.includes("REALTY") || clean.includes("INFRA")) return <FiHome className="w-4 h-4 text-purple-500 shrink-0" />;
     if (clean.includes("ENERGY")) return <FiZap className="w-4 h-4 text-rose-500 shrink-0" />;
     if (clean.includes("OIL")) return <FiDroplet className="w-4 h-4 text-rose-600 shrink-0" />;
     if (clean.includes("DEFENCE")) return <FiShield className="w-4 h-4 text-violet-600 shrink-0" />;
     if (clean.includes("MEDIA")) return <FiTv className="w-4 h-4 text-pink-500 shrink-0" />;
     if (clean.includes("SERVICES")) return <FiActivity className="w-4 h-4 text-sky-500 shrink-0" />;
-    return <FiCompass className={`${className} text-purple-600 shrink-0`} />;
+    return <FiCompass className={`${className} text-emerald-600 dark:text-emerald-400 shrink-0`} />;
 }
 
-// Format period date for display
 function formatPeriodDate(dateStr, format = "short") {
     if (!dateStr) return "—";
     const d = new Date(dateStr);
@@ -147,78 +135,180 @@ function formatPeriodDate(dateStr, format = "short") {
     return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit" });
 }
 
-export default function SectorRotation() {
-    const [liveSectors, setLiveSectors] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [lastUpdated, setLastUpdated] = useState(null);
+// Greedy bounding-box label placement solver so dense sector labels never pile onto each other
+const CANDIDATE_ANGLES = [0, -32, 32, 180, -148, 148, -90, 90];
+const CANDIDATE_RADII = [14, 24, 36];
 
-    // StockMojo RRG State
+function boxesOverlapArea(a, b) {
+    const ox = Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1));
+    const oy = Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+    return ox * oy;
+}
+
+function computeLabelLayout(heads, bounds, focusSym) {
+    const placedBoxes = [];
+    const layout = new Map();
+
+    // Place focused symbol first, then outer extreme symbols so outer edges stabilize early
+    const ordered = [...heads].sort((a, b) => {
+        if (a.sym === focusSym) return -1;
+        if (b.sym === focusSym) return 1;
+        return b.extremity - a.extremity;
+    });
+
+    for (const item of ordered) {
+        const pillW = Math.max(38, item.short.length * 6.5 + 14);
+        const pillH = 18;
+        let best = null;
+
+        for (const rad of CANDIDATE_RADII) {
+            for (const deg of CANDIDATE_ANGLES) {
+                const radAngle = (deg * Math.PI) / 180;
+                const dx = Math.cos(radAngle);
+                const dy = Math.sin(radAngle);
+                const cx = item.cx + dx * (rad + pillW * 0.42);
+                const cy = item.cy + dy * (rad + pillH * 0.35);
+
+                const box = {
+                    x1: cx - pillW / 2,
+                    y1: cy - pillH / 2,
+                    x2: cx + pillW / 2,
+                    y2: cy + pillH / 2,
+                    cx,
+                    cy,
+                    w: pillW,
+                    h: pillH,
+                };
+
+                let penalty = rad * 1.4;
+                if (box.x1 < bounds.x1 || box.x2 > bounds.x2 || box.y1 < bounds.y1 || box.y2 > bounds.y2) {
+                    penalty += 25000;
+                }
+                for (const pb of placedBoxes) {
+                    const area = boxesOverlapArea(box, pb);
+                    if (area > 0) penalty += 1500 + area * 8;
+                }
+                for (const h of heads) {
+                    const padBox = { x1: h.cx - 9, y1: h.cy - 9, x2: h.cx + 9, y2: h.cy + 9 };
+                    const dotArea = boxesOverlapArea(box, padBox);
+                    if (dotArea > 0) penalty += 800 + dotArea * 6;
+                }
+
+                if (!best || penalty < best.penalty) {
+                    best = { ...box, penalty, dist: Math.hypot(cx - item.cx, cy - item.cy) };
+                }
+            }
+        }
+
+        placedBoxes.push(best);
+        layout.set(item.sym, best);
+    }
+
+    return layout;
+}
+
+export default function SectorRotation() {
+    const [loading, setLoading] = useState(false);
+
+    // Core RRG State
     const [timeframe, setTimeframe] = useState("weekly"); // 'daily' | 'weekly'
     const [benchmark, setBenchmark] = useState("NIFTY-INDEX");
-    const [selectedIndex, setSelectedIndex] = useState(null); // null = "All Sectors", or "BANKNIFTY-INDEX", "IT-INDEX", etc.
-    const [tailLength, setTailLength] = useState(RRG_CONFIG.DEFAULT_TAIL); // default 8
+    const [selectedIndex, setSelectedIndex] = useState(null);
+    const [tailLength, setTailLength] = useState(RRG_CONFIG.DEFAULT_TAIL);
     const [frameIndex, setFrameIndex] = useState(0);
     const [isPlaying, setIsPlaying] = useState(false);
     const [hiddenSymbols, setHiddenSymbols] = useState(() => new Set());
     const [pinnedSymbol, setPinnedSymbol] = useState(null);
-    const [viewport, setViewport] = useState(null); // { cx, cy, xHalfSpan, yHalfSpan }
+    const [hoveredSymbol, setHoveredSymbol] = useState(null);
+    const [showLabels, setShowLabels] = useState(true);
+    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [viewport, setViewport] = useState(null);
     const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+    const [rrgReloadNonce, setRrgReloadNonce] = useState(0);
 
-    // Tooltip State
-    const [tooltip, setTooltip] = useState({ open: false, sym: null, x: 0, y: 0 });
+    // Floating Hover Tooltip
+    const [tooltip, setTooltip] = useState({ open: false, sym: null, x: 0, y: 0, w: 600 });
 
     const chartSvgRef = useRef(null);
     const chartContainerRef = useRef(null);
     const isDraggingRef = useRef(false);
     const dragStartRef = useRef({ x: 0, y: 0 });
 
-    // Load Live Market Quotes for Sectors
     const loadLiveData = useCallback(() => {
         setLoading(true);
-        fetchSectorIndices()
-            .then((res) => {
-                if (res?.sectors && Array.isArray(res.sectors)) {
-                    setLiveSectors(res.sectors);
-                    setLastUpdated(res.timestamp || new Date().toISOString());
-                }
-            })
-            .catch((err) => {
-                console.error("[SectorRotation] Failed to load sector quotes:", err);
-            })
-            .finally(() => setLoading(false));
+        setRrgReloadNonce((n) => n + 1);
+        setTimeout(() => setLoading(false), 450);
     }, []);
 
-    useEffect(() => {
-        loadLiveData();
-        const timer = setInterval(loadLiveData, 60000);
-        return () => clearInterval(timer);
-    }, [loadLiveData]);
+    const [realSnapshot, setRealSnapshot] = useState(null);
+    const [realLoading, setRealLoading] = useState(false);
+    const [realError, setRealError] = useState(null);
 
-    // Build Current Snapshot (matching StockMojo API response)
+    useEffect(() => {
+        if (selectedIndex !== null) return;
+        let cancelled = false;
+        setRealLoading(true);
+        setRealError(null);
+        fetchRrgSnapshot({ timeframe, benchmark })
+            .then((res) => {
+                if (!cancelled) setRealSnapshot(res);
+            })
+            .catch((err) => {
+                if (!cancelled) setRealError(err.message || "Failed to load RRG data");
+            })
+            .finally(() => {
+                if (!cancelled) setRealLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [timeframe, benchmark, selectedIndex, rrgReloadNonce]);
+
+    useEffect(() => {
+        if (!isFullscreen) return;
+        const onKey = (e) => {
+            if (e.key === "Escape") setIsFullscreen(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [isFullscreen]);
+
     const snapshot = useMemo(() => {
+        if (selectedIndex === null) {
+            if (realSnapshot?.periods?.length) {
+                return {
+                    mode: "sectors",
+                    periods: realSnapshot.periods,
+                    symbols: realSnapshot.symbols,
+                    unavailable: realSnapshot.unavailable || [],
+                    maxts: realSnapshot.maxts || null,
+                };
+            }
+            return { mode: "sectors", periods: [], symbols: {}, unavailable: [] };
+        }
         return buildRrgSnapshot({
             timeframe,
             index: selectedIndex,
             benchmark,
-            liveSectors,
         });
-    }, [timeframe, selectedIndex, benchmark, liveSectors]);
+    }, [timeframe, selectedIndex, benchmark, realSnapshot]);
 
     const periods = useMemo(() => snapshot?.periods || [], [snapshot]);
     const maxFrameIndex = Math.max(0, periods.length - 1);
+    const safeFrameIndex = Math.min(frameIndex, maxFrameIndex);
 
-    // Set frameIndex to latest session on initial snapshot load
     useEffect(() => {
         if (periods.length > 0) {
             setFrameIndex(periods.length - 1);
             setIsPlaying(false);
             setPinnedSymbol(null);
+            setHoveredSymbol(null);
             setHiddenSymbols(new Set());
-            setTooltip({ open: false, sym: null, x: 0, y: 0 });
+            setViewport(null);
+            setTooltip({ open: false, sym: null, x: 0, y: 0, w: 600 });
         }
-    }, [periods.length, selectedIndex, timeframe]);
+    }, [periods.length, selectedIndex, timeframe, benchmark]);
 
-    // Animation loop for playback scrubber
     useEffect(() => {
         if (!isPlaying) return;
         const intervalMs = Math.round(1000 / RRG_CONFIG.PLAY_FPS);
@@ -244,44 +334,56 @@ export default function SectorRotation() {
         });
     }, [frameIndex, maxFrameIndex]);
 
-    // Toggle symbol visibility
-    const toggleSymbol = useCallback((sym) => {
+    const toggleSymbolVisibility = useCallback((sym) => {
         setHiddenSymbols((prev) => {
             const next = new Set(prev);
             if (next.has(sym)) next.delete(sym);
             else next.add(sym);
             return next;
         });
+        setPinnedSymbol((prev) => (prev === sym ? null : prev));
+    }, []);
+
+    const focusSymbol = useCallback((sym) => {
+        setHiddenSymbols((prev) => {
+            if (!prev.has(sym)) return prev;
+            const next = new Set(prev);
+            next.delete(sym);
+            return next;
+        });
+        setPinnedSymbol((prev) => (prev === sym ? null : sym));
     }, []);
 
     const showAll = useCallback(() => {
         setHiddenSymbols(new Set());
+        setPinnedSymbol(null);
     }, []);
 
     const hideAll = useCallback(() => {
         if (!snapshot?.symbols) return;
         setHiddenSymbols(new Set(Object.keys(snapshot.symbols)));
+        setPinnedSymbol(null);
     }, [snapshot]);
 
-    // List of active symbols sorted
     const activeSymbolsList = useMemo(() => {
         if (!snapshot?.symbols) return [];
         return Object.keys(snapshot.symbols).sort(sortIndices);
     }, [snapshot]);
 
-    // Benchmark dropdown options
     const benchmarkOptions = useMemo(() => {
         return [
             { value: "NIFTY-INDEX", label: "Nifty 50" },
             { value: "NIFTY 500-INDEX", label: "NIFTY 500" },
-            ...[...ALL_SECTORS].filter((s) => s !== "NIFTY-INDEX").sort(sortIndices).map((s) => ({
-                value: s,
-                label: cleanSymbol(s),
-            })),
+            ...[...ALL_SECTORS]
+                .filter((s) => s !== "NIFTY-INDEX")
+                .sort(sortIndices)
+                .map((s) => ({
+                    value: s,
+                    label: cleanSymbol(s),
+                })),
         ];
     }, []);
 
-    // Natural Domain Calculation
     const naturalDomain = useMemo(() => {
         let xMin = RRG_CONFIG.CENTER - RRG_CONFIG.MIN_AXIS_HALF_SPAN;
         let xMax = RRG_CONFIG.CENTER + RRG_CONFIG.MIN_AXIS_HALF_SPAN;
@@ -290,10 +392,10 @@ export default function SectorRotation() {
 
         if (!snapshot?.symbols) return { xMin, xMax, yMin, yMax };
 
-        const startIdx = Math.max(0, frameIndex - tailLength);
-        const endIdx = frameIndex;
-
+        const startIdx = Math.max(0, safeFrameIndex - tailLength);
+        const endIdx = safeFrameIndex;
         let foundPoints = false;
+
         Object.keys(snapshot.symbols).forEach((sym) => {
             if (hiddenSymbols.has(sym)) return;
             const { rs_ratio, rs_momentum } = snapshot.symbols[sym];
@@ -302,7 +404,10 @@ export default function SectorRotation() {
                 const y = rs_momentum[i];
                 if (Number.isFinite(x) && Number.isFinite(y)) {
                     if (!foundPoints) {
-                        xMin = x; xMax = x; yMin = y; yMax = y;
+                        xMin = x;
+                        xMax = x;
+                        yMin = y;
+                        yMax = y;
                         foundPoints = true;
                     } else {
                         xMin = Math.min(xMin, x);
@@ -314,23 +419,19 @@ export default function SectorRotation() {
             }
         });
 
-        // Always ensure center (100, 100) is included
         xMin = Math.min(xMin, RRG_CONFIG.CENTER);
         xMax = Math.max(xMax, RRG_CONFIG.CENTER);
         yMin = Math.min(yMin, RRG_CONFIG.CENTER);
         yMax = Math.max(yMax, RRG_CONFIG.CENTER);
 
-        // Add padding
-        const padX = Math.max((xMax - xMin) * RRG_CONFIG.AXIS_PADDING_PCT, 0.4);
-        const padY = Math.max((yMax - yMin) * RRG_CONFIG.AXIS_PADDING_PCT, 0.4);
-
+        const padX = Math.max((xMax - xMin) * 0.16, 0.55);
+        const padY = Math.max((yMax - yMin) * 0.15, 0.45);
         xMin -= padX;
-        xMax += padX;
+        xMax += padX * 1.25;
         yMin -= padY;
         yMax += padY;
 
-        // Minimum span guarantee
-        const minSpan = RRG_CONFIG.MIN_AXIS_HALF_SPAN * 2;
+        const minSpan = 2.4;
         if (xMax - xMin < minSpan) {
             const mid = (xMin + xMax) / 2;
             xMin = mid - minSpan / 2;
@@ -342,21 +443,9 @@ export default function SectorRotation() {
             yMax = mid + minSpan / 2;
         }
 
-        // In "All Sectors" mode (default matching StockMojo), calibrate the domain so integer ticks
-        // show exactly 96..111 on X-axis and 95..105 on Y-axis with (100, 100) centered vertically.
-        if (selectedIndex === null && !viewport) {
-            return {
-                xMin: 95.2,
-                xMax: 111.8,
-                yMin: 94.7,
-                yMax: 105.7,
-            };
-        }
-
         return { xMin, xMax, yMin, yMax };
-    }, [snapshot, frameIndex, tailLength, hiddenSymbols, selectedIndex, viewport]);
+    }, [snapshot, safeFrameIndex, tailLength, hiddenSymbols]);
 
-    // Active domain factoring user zoom/pan
     const activeDomain = useMemo(() => {
         if (!viewport) return naturalDomain;
         return {
@@ -367,14 +456,11 @@ export default function SectorRotation() {
         };
     }, [naturalDomain, viewport]);
 
-    // Integer Tick marks for X and Y axes matching StockMojo
     const xTicks = useMemo(() => {
         const min = Math.ceil(activeDomain.xMin);
         const max = Math.floor(activeDomain.xMax);
         const list = [];
-        for (let i = min; i <= max; i++) {
-            list.push(i);
-        }
+        for (let i = min; i <= max; i++) list.push(i);
         return list;
     }, [activeDomain.xMin, activeDomain.xMax]);
 
@@ -382,64 +468,56 @@ export default function SectorRotation() {
         const min = Math.ceil(activeDomain.yMin);
         const max = Math.floor(activeDomain.yMax);
         const list = [];
-        for (let i = min; i <= max; i++) {
-            list.push(i);
-        }
+        for (let i = min; i <= max; i++) list.push(i);
         return list;
     }, [activeDomain.yMin, activeDomain.yMax]);
 
-    // Chart SVG Dimensions (ViewBox 960 x 540)
-    const W = 960;
-    const H = 540;
-    const padLeft = 54;
-    const padRight = 16;
-    const padTop = 14;
-    const padBottom = 40;
+    // SVG Canvas Geometry
+    const W = 980;
+    const H = 560;
+    const padLeft = 56;
+    const padRight = 18;
+    const padTop = 16;
+    const padBottom = 42;
     const innerW = W - padLeft - padRight;
     const innerH = H - padTop - padBottom;
 
-    // Zoom constraints
-    const MIN_X_HALF_SPAN = 1.8; // Max zoom-in ~4.5x
-    const MIN_Y_HALF_SPAN = 1.2;
-    const MAX_X_HALF_SPAN = 14.0; // Max zoom-out ~1.7x
+    const MIN_X_HALF_SPAN = 1.6;
+    const MIN_Y_HALF_SPAN = 1.1;
+    const MAX_X_HALF_SPAN = 14.0;
     const MAX_Y_HALF_SPAN = 9.5;
 
-    // Zoom Handlers
+    const getCurViewport = useCallback(
+        () =>
+            viewport || {
+                cx: (naturalDomain.xMin + naturalDomain.xMax) / 2,
+                cy: (naturalDomain.yMin + naturalDomain.yMax) / 2,
+                xHalfSpan: (naturalDomain.xMax - naturalDomain.xMin) / 2,
+                yHalfSpan: (naturalDomain.yMax - naturalDomain.yMin) / 2,
+            },
+        [viewport, naturalDomain]
+    );
+
     const handleZoomIn = () => {
-        const cur = viewport || {
-            cx: (naturalDomain.xMin + naturalDomain.xMax) / 2,
-            cy: (naturalDomain.yMin + naturalDomain.yMax) / 2,
-            xHalfSpan: (naturalDomain.xMax - naturalDomain.xMin) / 2,
-            yHalfSpan: (naturalDomain.yMax - naturalDomain.yMin) / 2,
-        };
-        const factor = 0.88; // Gentle ~12% step per click
+        const cur = getCurViewport();
         setViewport({
             ...cur,
-            xHalfSpan: Math.max(MIN_X_HALF_SPAN, cur.xHalfSpan * factor),
-            yHalfSpan: Math.max(MIN_Y_HALF_SPAN, cur.yHalfSpan * factor),
+            xHalfSpan: Math.max(MIN_X_HALF_SPAN, cur.xHalfSpan * 0.85),
+            yHalfSpan: Math.max(MIN_Y_HALF_SPAN, cur.yHalfSpan * 0.85),
         });
     };
 
     const handleZoomOut = () => {
-        const cur = viewport || {
-            cx: (naturalDomain.xMin + naturalDomain.xMax) / 2,
-            cy: (naturalDomain.yMin + naturalDomain.yMax) / 2,
-            xHalfSpan: (naturalDomain.xMax - naturalDomain.xMin) / 2,
-            yHalfSpan: (naturalDomain.yMax - naturalDomain.yMin) / 2,
-        };
-        const factor = 1.14; // Gentle ~14% step per click
+        const cur = getCurViewport();
         setViewport({
             ...cur,
-            xHalfSpan: Math.min(MAX_X_HALF_SPAN, cur.xHalfSpan * factor),
-            yHalfSpan: Math.min(MAX_Y_HALF_SPAN, cur.yHalfSpan * factor),
+            xHalfSpan: Math.min(MAX_X_HALF_SPAN, cur.xHalfSpan * 1.18),
+            yHalfSpan: Math.min(MAX_Y_HALF_SPAN, cur.yHalfSpan * 1.18),
         });
     };
 
-    const handleZoomReset = () => {
-        setViewport(null);
-    };
+    const handleZoomReset = () => setViewport(null);
 
-    // Pan & Mouse Drag
     const onMouseDown = (e) => {
         if (e.button !== 0) return;
         isDraggingRef.current = true;
@@ -451,28 +529,15 @@ export default function SectorRotation() {
         const dx = e.clientX - dragStartRef.current.x;
         const dy = e.clientY - dragStartRef.current.y;
         if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
-
         dragStartRef.current = { x: e.clientX, y: e.clientY };
 
-        const cur = viewport || {
-            cx: (naturalDomain.xMin + naturalDomain.xMax) / 2,
-            cy: (naturalDomain.yMin + naturalDomain.yMax) / 2,
-            xHalfSpan: (naturalDomain.xMax - naturalDomain.xMin) / 2,
-            yHalfSpan: (naturalDomain.yMax - naturalDomain.yMin) / 2,
-        };
-
-        const spanX = cur.xHalfSpan * 2;
-        const spanY = cur.yHalfSpan * 2;
+        const cur = getCurViewport();
         const rect = chartContainerRef.current?.getBoundingClientRect();
         if (!rect) return;
-
-        const shiftX = (dx / rect.width) * spanX;
-        const shiftY = (dy / rect.height) * spanY;
-
         setViewport({
             ...cur,
-            cx: cur.cx - shiftX,
-            cy: cur.cy + shiftY,
+            cx: cur.cx - (dx / rect.width) * (cur.xHalfSpan * 2),
+            cy: cur.cy + (dy / rect.height) * (cur.yHalfSpan * 2),
         });
     };
 
@@ -480,22 +545,18 @@ export default function SectorRotation() {
         isDraggingRef.current = false;
     };
 
-    // Native non-passive Wheel listener to guarantee screen/page does NOT scroll up/down
     useEffect(() => {
         const el = chartContainerRef.current;
         if (!el) return;
 
         const handleWheel = (e) => {
-            // Stop outer window / page from scrolling
             e.preventDefault();
             e.stopPropagation();
-
             const rect = el.getBoundingClientRect();
             if (!rect) return;
 
-            // Controlled smooth zoom factor proportional to wheel delta
             const clampedDelta = Math.max(-40, Math.min(40, e.deltaY));
-            const factor = 1 + clampedDelta * 0.001;
+            const factor = 1 + clampedDelta * 0.0012;
 
             setViewport((prev) => {
                 const cur = prev || {
@@ -504,32 +565,17 @@ export default function SectorRotation() {
                     xHalfSpan: (naturalDomain.xMax - naturalDomain.xMin) / 2,
                     yHalfSpan: (naturalDomain.yMax - naturalDomain.yMin) / 2,
                 };
-
                 const nextXHalfSpan = Math.max(MIN_X_HALF_SPAN, Math.min(MAX_X_HALF_SPAN, cur.xHalfSpan * factor));
                 const nextYHalfSpan = Math.max(MIN_Y_HALF_SPAN, Math.min(MAX_Y_HALF_SPAN, cur.yHalfSpan * factor));
-
-                // If at boundary already, avoid re-render
                 if (Math.abs(nextXHalfSpan - cur.xHalfSpan) < 0.0005) return prev;
 
-                // Focal point zooming: zoom towards cursor position
-                const mouseX = e.clientX - rect.left;
-                const mouseY = e.clientY - rect.top;
-
-                // Normalized [0, 1] position within inner plot box
-                const normX = Math.max(0, Math.min(1, (mouseX - padLeft) / innerW));
-                const normY = Math.max(0, Math.min(1, (mouseY - padTop) / innerH));
-
-                // Data coordinates under current mouse position
-                const curDataX = (cur.cx - cur.xHalfSpan) + normX * (cur.xHalfSpan * 2);
-                const curDataY = (cur.cy + cur.yHalfSpan) - normY * (cur.yHalfSpan * 2);
-
-                // Calculate new center so the point under cursor remains stationary
-                const nextCx = curDataX + (0.5 - normX) * (nextXHalfSpan * 2);
-                const nextCy = curDataY - (0.5 - normY) * (nextYHalfSpan * 2);
-
+                const normX = Math.max(0, Math.min(1, (e.clientX - rect.left - padLeft) / innerW));
+                const normY = Math.max(0, Math.min(1, (e.clientY - rect.top - padTop) / innerH));
+                const curDataX = cur.cx - cur.xHalfSpan + normX * (cur.xHalfSpan * 2);
+                const curDataY = cur.cy + cur.yHalfSpan - normY * (cur.yHalfSpan * 2);
                 return {
-                    cx: nextCx,
-                    cy: nextCy,
+                    cx: curDataX + (0.5 - normX) * (nextXHalfSpan * 2),
+                    cy: curDataY - (0.5 - normY) * (nextYHalfSpan * 2),
                     xHalfSpan: nextXHalfSpan,
                     yHalfSpan: nextYHalfSpan,
                 };
@@ -537,71 +583,133 @@ export default function SectorRotation() {
         };
 
         el.addEventListener("wheel", handleWheel, { passive: false });
-        return () => {
-            el.removeEventListener("wheel", handleWheel);
-        };
+        return () => el.removeEventListener("wheel", handleWheel);
     }, [naturalDomain, padLeft, innerW, padTop, innerH]);
 
-    const scaleX = useCallback((val) => {
-        return padLeft + ((val - activeDomain.xMin) / (activeDomain.xMax - activeDomain.xMin)) * innerW;
-    }, [activeDomain, innerW, padLeft]);
+    const scaleX = useCallback(
+        (val) => padLeft + ((val - activeDomain.xMin) / (activeDomain.xMax - activeDomain.xMin)) * innerW,
+        [activeDomain, innerW, padLeft]
+    );
 
-    const scaleY = useCallback((val) => {
-        return padTop + innerH - ((val - activeDomain.yMin) / (activeDomain.yMax - activeDomain.yMin)) * innerH;
-    }, [activeDomain, innerH, padTop]);
+    const scaleY = useCallback(
+        (val) => padTop + innerH - ((val - activeDomain.yMin) / (activeDomain.yMax - activeDomain.yMin)) * innerH,
+        [activeDomain, innerH, padTop]
+    );
 
     const midX = scaleX(RRG_CONFIG.CENTER);
     const midY = scaleY(RRG_CONFIG.CENTER);
+    const activeFocusSymbol = hoveredSymbol || pinnedSymbol;
 
-    // Group symbols into 4 Quadrants at the current frameIndex
-    const quadrantGroups = useMemo(() => {
+    // Precompute trajectories + heads + de-overlapped pill label positions
+    const chartSeries = useMemo(() => {
+        if (!snapshot?.symbols) return [];
+        const startIdx = Math.max(0, safeFrameIndex - tailLength);
+        const list = [];
+
+        for (const sym of activeSymbolsList) {
+            if (hiddenSymbols.has(sym)) continue;
+            const { rs_ratio, rs_momentum } = snapshot.symbols[sym];
+            const pts = [];
+            for (let i = startIdx; i <= safeFrameIndex; i++) {
+                const rx = rs_ratio[i];
+                const my = rs_momentum[i];
+                if (Number.isFinite(rx) && Number.isFinite(my)) {
+                    pts.push({ cx: scaleX(rx), cy: scaleY(my), idx: i, rx, my });
+                }
+            }
+            if (!pts.length) continue;
+            const head = pts[pts.length - 1];
+            const prevPt = pts.length >= 2 ? pts[pts.length - 2] : null;
+            const meta = getSymbolMeta(sym, snapshot.mode);
+            const extremity = Math.abs(head.rx - 100) + Math.abs(head.my - 100);
+            let angleDeg = 0;
+            if (prevPt && (head.cx !== prevPt.cx || head.cy !== prevPt.cy)) {
+                angleDeg = (Math.atan2(head.cy - prevPt.cy, head.cx - prevPt.cx) * 180) / Math.PI;
+            }
+            list.push({ sym, pts, head, prevPt, meta, extremity, angleDeg, short: meta.short });
+        }
+
+        // Draw dimmed symbols first, highlighted symbol on top
+        list.sort((a, b) => {
+            if (a.sym === activeFocusSymbol) return 1;
+            if (b.sym === activeFocusSymbol) return -1;
+            return 0;
+        });
+
+        return list;
+    }, [snapshot, activeSymbolsList, hiddenSymbols, safeFrameIndex, tailLength, scaleX, scaleY, activeFocusSymbol]);
+
+    const labelLayout = useMemo(() => {
+        if (!showLabels || !chartSeries.length) return new Map();
+        const heads = chartSeries.map((s) => ({
+            sym: s.sym,
+            cx: s.head.cx,
+            cy: s.head.cy,
+            short: s.short,
+            extremity: s.extremity,
+        }));
+        return computeLabelLayout(
+            heads,
+            { x1: padLeft + 6, y1: padTop + 28, x2: padLeft + innerW - 6, y2: padTop + innerH - 22 },
+            activeFocusSymbol
+        );
+    }, [showLabels, chartSeries, padLeft, padTop, innerW, innerH, activeFocusSymbol]);
+
+    // Quadrant breakdown lists (with delta vs previous bar)
+    const { quadrantGroups, sectorQuadrantMap } = useMemo(() => {
         const groups = { Leading: [], Weakening: [], Lagging: [], Improving: [] };
-        if (!snapshot?.symbols) return groups;
+        const qMap = new Map();
+        if (!snapshot?.symbols) return { quadrantGroups: groups, sectorQuadrantMap: qMap };
 
+        const prevIdx = Math.max(0, safeFrameIndex - 1);
         Object.keys(snapshot.symbols).forEach((sym) => {
             const { rs_ratio, rs_momentum } = snapshot.symbols[sym];
-            const r = rs_ratio[frameIndex];
-            const m = rs_momentum[frameIndex];
+            const r = rs_ratio[safeFrameIndex];
+            const m = rs_momentum[safeFrameIndex];
+            const prevR = rs_ratio[prevIdx];
+            const prevM = rs_momentum[prevIdx];
             if (Number.isFinite(r) && Number.isFinite(m)) {
                 const q = getQuadrant(r, m);
+                const dR = Number.isFinite(prevR) ? r - prevR : 0;
+                const dM = Number.isFinite(prevM) ? m - prevM : 0;
                 groups[q].push({
                     sym,
                     rsRatio: r,
                     rsMomentum: m,
+                    dR,
+                    dM,
                     isHidden: hiddenSymbols.has(sym),
                 });
+                qMap.set(sym, q);
             }
         });
 
-        // Sort descending by RS-Ratio within each quadrant
         Object.keys(groups).forEach((q) => {
             groups[q].sort((a, b) => b.rsRatio - a.rsRatio);
         });
 
-        return groups;
-    }, [snapshot, frameIndex, hiddenSymbols]);
+        return { quadrantGroups: groups, sectorQuadrantMap: qMap };
+    }, [snapshot, safeFrameIndex, hiddenSymbols]);
 
-    // Active hovered symbol data for tooltip
     const hoveredData = useMemo(() => {
         if (!tooltip.open || !tooltip.sym || !snapshot?.symbols?.[tooltip.sym]) return null;
         const sym = tooltip.sym;
         const { rs_ratio, rs_momentum } = snapshot.symbols[sym];
-        const r = rs_ratio[frameIndex];
-        const m = rs_momentum[frameIndex];
+        const r = rs_ratio[safeFrameIndex];
+        const m = rs_momentum[safeFrameIndex];
         const meta = getSymbolMeta(sym, snapshot.mode);
-        const dateStr = periods[frameIndex];
+        const dateStr = periods[safeFrameIndex];
         return {
             sym,
             label: meta.label,
             color: meta.color,
             date: formatPeriodDate(dateStr, "full"),
-            rsRatio: Number.isFinite(r) ? r.toFixed(4) : "—",
-            rsMomentum: Number.isFinite(m) ? m.toFixed(4) : "—",
+            rsRatio: Number.isFinite(r) ? r.toFixed(2) : "—",
+            rsMomentum: Number.isFinite(m) ? m.toFixed(2) : "—",
             quadrant: Number.isFinite(r) && Number.isFinite(m) ? getQuadrant(r, m) : "—",
         };
-    }, [tooltip, snapshot, frameIndex, periods]);
+    }, [tooltip, snapshot, safeFrameIndex, periods]);
 
-    // Format last updated string
     const lastUpdatedFormatted = useMemo(() => {
         if (!snapshot?.maxts) return null;
         const d = new Date(snapshot.maxts);
@@ -615,163 +723,168 @@ export default function SectorRotation() {
     }, [snapshot?.maxts]);
 
     return (
-        <div className="min-h-screen bg-gray-50 dark:bg-surface-muted text-gray-900 dark:text-gray-100 p-0 sm:p-4 lg:p-6 lg:pt-2">
-            <div className="max-w-[1920px] mx-auto space-y-3">
-                {/* Top Equity Navigation Hub */}
-                <div className="hidden lg:flex items-center justify-between gap-3 border-b border-gray-200 dark:border-white/10 pb-3">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                        {EQUITY_TABS.map((tab) => {
-                            const Icon = tab.icon;
-                            return (
-                                <NavLink
-                                    key={tab.to}
-                                    to={tab.to}
-                                    className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition-all ${
-                                        tab.active
-                                            ? "bg-purple-600 text-white shadow-xs"
-                                            : "bg-white text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:bg-surface dark:text-gray-300 dark:hover:bg-surface-raised border border-gray-200 dark:border-white/10"
-                                    }`}
-                                >
-                                    <Icon size={13} />
-                                    <span>{tab.label}</span>
-                                </NavLink>
-                            );
-                        })}
+        <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-6 sm:py-6 text-fg">
+            <div className="space-y-4">
+                {/* Clean Workstation Header */}
+                <header className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+                        <div className="flex items-center gap-2">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                                <FiCompass size={18} />
+                            </span>
+                            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-fg truncate">
+                                Sector Rotation (RRG)
+                            </h1>
+                        </div>
+
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-0.5 text-micro font-bold text-emerald-700 dark:text-emerald-400">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span>{selectedIndex ? `${cleanSymbol(selectedIndex)} Drilldown` : `vs ${cleanSymbol(benchmark)}`}</span>
+                        </span>
+
+                        {lastUpdatedFormatted && (
+                            <span className="hidden sm:inline text-micro font-mono tabular-nums text-fg-subtle">
+                                Updated {lastUpdatedFormatted}
+                            </span>
+                        )}
                     </div>
 
                     <div className="flex items-center gap-2">
+                        <NavLink
+                            to="/equity-data/sector-performance"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover transition"
+                        >
+                            <FiTrendingUp size={13} />
+                            <span>Sector Performance</span>
+                            <FiExternalLink size={11} />
+                        </NavLink>
+
                         <button
                             type="button"
                             onClick={loadLiveData}
                             disabled={loading}
-                            className="flex items-center gap-1.5 px-3 py-1 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-surface text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-surface-raised cursor-pointer"
+                            aria-label="Refresh RRG data"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover cursor-pointer shadow-xs disabled:opacity-50"
                         >
-                            <FiRefreshCw size={12} className={loading ? "animate-spin text-purple-600" : ""} />
-                            <span>Refresh Live</span>
+                            <FiRefreshCw size={13} className={loading ? "animate-spin text-emerald-600" : ""} />
+                            <span className="hidden sm:inline">Refresh</span>
                         </button>
                     </div>
-                </div>
+                </header>
 
-                {/* Mobile Sticky Bar (< lg) */}
-                <div className="lg:hidden sticky top-0 z-30 flex items-center gap-2 p-2 bg-white/95 dark:bg-surface-muted/95 backdrop-blur-md border-b border-gray-200 dark:border-white/10">
-                    <button
-                        type="button"
-                        onClick={() => setMobileDrawerOpen(true)}
-                        className="relative h-9 flex-1 min-w-0 flex items-center justify-between gap-2 px-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-surface text-left cursor-pointer"
-                    >
-                        <div className="flex items-center gap-2 truncate">
-                            <FiCompass size={15} className="text-purple-600 shrink-0" />
-                            <span className="truncate text-xs font-bold text-gray-900 dark:text-white">
-                                {selectedIndex ? cleanSymbol(selectedIndex) : "All Sectors"}
+                {/* Mobile Index Selector & Quick Controls (< lg) */}
+                <div className="lg:hidden space-y-2 rounded-xl border border-line bg-surface p-2.5 shadow-xs">
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setMobileDrawerOpen(true)}
+                            className="flex-1 min-w-0 flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-muted px-3 py-1.5 text-left cursor-pointer"
+                        >
+                            <div className="flex items-center gap-2 truncate">
+                                <FiCompass size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span className="truncate text-xs font-bold text-fg">
+                                    {selectedIndex ? cleanSymbol(selectedIndex) : "All Sectors (24)"}
+                                </span>
+                            </div>
+                            <FiChevronDown size={14} className="text-fg-subtle shrink-0" />
+                        </button>
+
+                        <div className="grid grid-cols-2 rounded-lg border border-line bg-surface-muted p-0.5 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setTimeframe("daily")}
+                                className={`px-2.5 py-1 text-micro font-bold rounded-md cursor-pointer ${
+                                    timeframe === "daily" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted"
+                                }`}
+                            >
+                                Daily
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setTimeframe("weekly")}
+                                className={`px-2.5 py-1 text-micro font-bold rounded-md cursor-pointer ${
+                                    timeframe === "weekly" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted"
+                                }`}
+                            >
+                                Weekly
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                        <ThemeSelect
+                            value={benchmark || "NIFTY-INDEX"}
+                            onChange={(e) => setBenchmark(e.target.value)}
+                            aria-label="Benchmark index"
+                            className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-line bg-surface text-fg max-w-[140px]"
+                        >
+                            {benchmarkOptions.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                        </ThemeSelect>
+
+                        <div className="flex flex-1 items-center gap-2">
+                            <span className="text-micro font-bold text-fg-subtle shrink-0">Tail</span>
+                            <input
+                                type="range"
+                                min={RRG_CONFIG.TAIL_MIN}
+                                max={RRG_CONFIG.TAIL_MAX}
+                                value={tailLength}
+                                onChange={(e) => setTailLength(Number(e.target.value))}
+                                className="flex-1 accent-emerald-600 h-1.5 bg-surface-raised rounded-lg cursor-pointer"
+                            />
+                            <span className="text-micro font-mono tabular-nums font-bold text-fg w-8 text-right">
+                                {tailLength}
                             </span>
                         </div>
-                        <FiChevronDown size={14} className="text-gray-400 shrink-0" />
-                    </button>
-
-                    {lastUpdatedFormatted && (
-                        <div className="shrink-0 text-right text-label leading-tight">
-                            <div className="text-gray-400">Updated</div>
-                            <div className="font-mono tabular-nums font-bold text-gray-700 dark:text-gray-300">
-                                {lastUpdatedFormatted}
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* Mobile Secondary Controls (< lg) */}
-                <div className="lg:hidden px-3 py-2.5 bg-white dark:bg-surface border-y border-gray-200 dark:border-white/10 flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                        <div className="flex-1">
-                            <label className="text-micro uppercase font-bold text-gray-400 block mb-0.5">Benchmark</label>
-                            <select
-                                value={benchmark || "NIFTY-INDEX"}
-                                onChange={(e) => setBenchmark(e.target.value)}
-                                className="w-full text-xs font-bold px-2 py-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-surface-muted text-gray-900 dark:text-white outline-none"
-                            >
-                                {benchmarkOptions.map((opt) => (
-                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div className="flex-1">
-                            <label className="text-micro uppercase font-bold text-gray-400 block mb-0.5">Timeframe</label>
-                            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-gray-100 dark:bg-surface-muted">
-                                <button
-                                    type="button"
-                                    onClick={() => setTimeframe("daily")}
-                                    className={`py-1 text-xs font-bold rounded cursor-pointer ${timeframe === "daily" ? "bg-white dark:bg-surface text-purple-600 shadow-xs" : "text-gray-500"}`}
-                                >
-                                    Daily
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setTimeframe("weekly")}
-                                    className={`py-1 text-xs font-bold rounded cursor-pointer ${timeframe === "weekly" ? "bg-white dark:bg-surface text-purple-600 shadow-xs" : "text-gray-500"}`}
-                                >
-                                    Weekly
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <span className="text-label font-bold text-gray-400 w-10">Tail</span>
-                        <input
-                            type="range"
-                            min={RRG_CONFIG.TAIL_MIN}
-                            max={RRG_CONFIG.TAIL_MAX}
-                            value={tailLength}
-                            onChange={(e) => setTailLength(Number(e.target.value))}
-                            className="flex-1 accent-purple-600 h-1.5 bg-gray-200 dark:bg-gray-700 rounded-lg cursor-pointer"
-                        />
-                        <span className="text-xs font-mono tabular-nums font-bold text-gray-700 dark:text-gray-300 w-12 text-right">
-                            {tailLength} pts
-                        </span>
                     </div>
                 </div>
 
-                {/* Main 2-Column Workstation Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-2.5 items-start">
-                    {/* Desktop Sidebar: RRG Settings & Index Picker */}
-                    <aside className="hidden lg:flex lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-5.5rem)] bg-white dark:bg-surface rounded-2xl border border-gray-200 dark:border-white/10 shadow-xs flex-col overflow-hidden">
-                        {/* Sidebar Header */}
-                        <div className="px-4 py-3 border-b border-gray-100 dark:border-white/10 flex items-center gap-2">
-                            <FiCompass size={17} className="text-blue-600" />
-                            <h2 className="text-sm font-bold text-gray-900 dark:text-white tracking-wide">
-                                RRG Settings
-                            </h2>
+                {/* Main Workstation 2-Column Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-3 items-start">
+                    {/* Left Desktop Settings & Index Picker */}
+                    <aside className="hidden lg:flex lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-5.5rem)] bg-surface rounded-2xl border border-line shadow-xs flex-col overflow-hidden">
+                        <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <FiCompass size={16} className="text-emerald-600 dark:text-emerald-400" />
+                                <h2 className="text-sm font-bold text-fg">RRG Settings</h2>
+                            </div>
+                            {selectedIndex && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedIndex(null)}
+                                    className="text-micro font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                                >
+                                    All Sectors
+                                </button>
+                            )}
                         </div>
 
-                        {/* Benchmark, Timeframe & Tail Controls */}
-                        <div className="p-3.5 border-b border-gray-100 dark:border-white/10 space-y-3.5">
-                            {/* Benchmark Selector */}
+                        <div className="p-3.5 border-b border-line space-y-3">
+                            {/* Benchmark */}
                             <div className="flex items-center justify-between gap-2">
-                                <label className="text-xs font-semibold text-gray-600 dark:text-gray-400 shrink-0">
-                                    Benchmark
-                                </label>
-                                <select
+                                <label className="text-xs font-semibold text-fg-muted shrink-0">Benchmark</label>
+                                <ThemeSelect
                                     value={benchmark || "NIFTY-INDEX"}
                                     onChange={(e) => setBenchmark(e.target.value)}
-                                    className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-surface-muted text-gray-800 dark:text-gray-200 outline-none cursor-pointer max-w-[145px] truncate"
+                                    aria-label="Benchmark index"
+                                    className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-line bg-surface-muted text-fg max-w-[145px]"
                                 >
                                     {benchmarkOptions.map((opt) => (
                                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                                     ))}
-                                </select>
+                                </ThemeSelect>
                             </div>
 
-                            {/* Timeframe Selector */}
+                            {/* Timeframe */}
                             <div className="flex items-center justify-between gap-2">
-                                <label className="text-xs font-semibold text-gray-600 dark:text-gray-400 shrink-0">
-                                    Timeframe
-                                </label>
-                                <div className="flex items-center gap-1">
+                                <label className="text-xs font-semibold text-fg-muted shrink-0">Timeframe</label>
+                                <div className="grid grid-cols-2 rounded-lg border border-line bg-surface-muted p-0.5">
                                     <button
                                         type="button"
                                         onClick={() => setTimeframe("daily")}
-                                        className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition cursor-pointer ${
-                                            timeframe === "daily"
-                                                ? "bg-blue-50 border-blue-400 text-blue-600 dark:bg-blue-950/50 dark:border-blue-500 dark:text-blue-400 font-bold"
-                                                : "bg-white dark:bg-surface-muted border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400"
+                                        className={`px-2.5 py-1 text-micro font-bold rounded-md transition cursor-pointer ${
+                                            timeframe === "daily" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                                         }`}
                                     >
                                         Daily
@@ -779,10 +892,8 @@ export default function SectorRotation() {
                                     <button
                                         type="button"
                                         onClick={() => setTimeframe("weekly")}
-                                        className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition cursor-pointer ${
-                                            timeframe === "weekly"
-                                                ? "bg-blue-50 border-blue-400 text-blue-600 dark:bg-blue-950/50 dark:border-blue-500 dark:text-blue-400 font-bold"
-                                                : "bg-white dark:bg-surface-muted border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400"
+                                        className={`px-2.5 py-1 text-micro font-bold rounded-md transition cursor-pointer ${
+                                            timeframe === "weekly" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                                         }`}
                                     >
                                         Weekly
@@ -790,207 +901,256 @@ export default function SectorRotation() {
                                 </div>
                             </div>
 
-                            {/* Tail Length Slider */}
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                                <label className="text-xs font-semibold text-gray-600 dark:text-gray-400 shrink-0 w-10">
-                                    Tail
-                                </label>
+                            {/* Tail Length */}
+                            <div className="space-y-1.5">
+                                <div className="flex items-center justify-between text-xs">
+                                    <span className="font-semibold text-fg-muted">Tail Length</span>
+                                    <div className="flex items-center gap-1">
+                                        {[4, 6, 10, 15].map((preset) => (
+                                            <button
+                                                key={preset}
+                                                type="button"
+                                                onClick={() => setTailLength(preset)}
+                                                className={`px-1.5 py-0.2 rounded text-micro font-mono tabular-nums font-bold cursor-pointer ${
+                                                    tailLength === preset
+                                                        ? "bg-emerald-600 text-white"
+                                                        : "bg-surface-muted text-fg-muted hover:text-fg"
+                                                }`}
+                                            >
+                                                {preset}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
                                 <input
                                     type="range"
                                     min={RRG_CONFIG.TAIL_MIN}
                                     max={RRG_CONFIG.TAIL_MAX}
                                     value={tailLength}
                                     onChange={(e) => setTailLength(Number(e.target.value))}
-                                    className="flex-1 accent-blue-600 h-1.5 bg-gray-200 dark:bg-gray-700 rounded-lg cursor-pointer"
+                                    className="w-full accent-emerald-600 h-1.5 bg-surface-raised rounded-lg cursor-pointer"
                                 />
-                                <span className="font-mono tabular-nums font-bold text-gray-800 dark:text-gray-200 w-4 text-right">
-                                    {tailLength}
-                                </span>
                             </div>
                         </div>
 
-                        {/* Index List Header */}
-                        <div className="px-3.5 py-1.5 border-b border-gray-100 dark:border-white/10 text-label font-bold text-gray-400 bg-gray-50/50 dark:bg-surface-muted/50">
-                            Index
+                        <div className="px-3.5 py-1.5 border-b border-line text-micro font-bold uppercase tracking-wider text-fg-subtle bg-surface-muted/60">
+                            Indices ({ALL_SECTORS.length})
                         </div>
 
-                        {/* Scrollable Sector Indices List */}
-                        <div className="custom-scrollbar overflow-y-auto flex-1 min-h-0 divide-y divide-gray-100/60 dark:divide-white/5">
+                        <div className="custom-scrollbar overflow-y-auto flex-1 min-h-0 divide-y divide-line/60">
                             <button
                                 type="button"
                                 onClick={() => setSelectedIndex(null)}
-                                className={`w-full flex items-center py-2 px-3 text-left text-xs transition-colors cursor-pointer border-l-[3px] ${
+                                className={`w-full flex items-center justify-between py-2 px-3 text-left text-xs transition-colors cursor-pointer border-l-[3px] ${
                                     selectedIndex === null
-                                        ? "bg-blue-50/80 dark:bg-blue-950/40 border-l-blue-600 text-blue-600 dark:text-blue-400 font-bold"
-                                        : "hover:bg-gray-50 dark:hover:bg-white/5 border-l-transparent text-gray-700 dark:text-gray-300 font-semibold"
+                                        ? "bg-emerald-50 dark:bg-emerald-950/50 border-l-emerald-600 text-emerald-700 dark:text-emerald-300 font-bold"
+                                        : "hover:bg-surface-hover border-l-transparent text-fg font-semibold"
                                 }`}
                             >
-                                <div className="flex items-center gap-2.5 truncate">
-                                    <FiGrid className={`w-4 h-4 shrink-0 ${selectedIndex === null ? "text-blue-600" : "text-gray-500"}`} />
+                                <div className="flex items-center gap-2 truncate">
+                                    <FiGrid className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                     <span className="truncate">All Sectors</span>
                                 </div>
+                                <span className="text-micro font-mono tabular-nums text-fg-subtle">24</span>
                             </button>
 
                             {[...ALL_SECTORS].sort(sortIndices).map((secKey) => {
                                 const isSelected = selectedIndex === secKey;
                                 const clean = cleanSymbol(secKey);
+                                const qName = sectorQuadrantMap.get(secKey);
+                                const qCfg = qName ? QUADRANT_CONFIG[qName] : null;
                                 return (
                                     <button
                                         key={secKey}
                                         type="button"
                                         onClick={() => setSelectedIndex(secKey)}
-                                        className={`w-full flex items-center py-2 px-3 text-left text-xs transition-colors cursor-pointer border-l-[3px] ${
+                                        onMouseEnter={() => selectedIndex === null && setHoveredSymbol(secKey)}
+                                        onMouseLeave={() => setHoveredSymbol(null)}
+                                        className={`w-full flex items-center justify-between py-2 px-3 text-left text-xs transition-colors cursor-pointer border-l-[3px] ${
                                             isSelected
-                                                ? "bg-blue-50/80 dark:bg-blue-950/40 border-l-blue-600 text-blue-600 dark:text-blue-400 font-bold"
-                                                : "hover:bg-gray-50 dark:hover:bg-white/5 border-l-transparent text-gray-700 dark:text-gray-300 font-semibold"
+                                                ? "bg-emerald-50 dark:bg-emerald-950/50 border-l-emerald-600 text-emerald-700 dark:text-emerald-300 font-bold"
+                                                : "hover:bg-surface-hover border-l-transparent text-fg font-semibold"
                                         }`}
                                     >
-                                        <div className="flex items-center gap-2.5 truncate">
+                                        <div className="flex items-center gap-2 truncate min-w-0">
                                             <SectorIcon name={secKey} className="w-4 h-4 shrink-0" />
                                             <span className="truncate">{clean}</span>
                                         </div>
+                                        {qCfg && selectedIndex === null && (
+                                            <span
+                                                className="w-2 h-2 rounded-full shrink-0 ml-1"
+                                                style={{ backgroundColor: qCfg.color }}
+                                                title={qName}
+                                            />
+                                        )}
                                     </button>
                                 );
                             })}
                         </div>
                     </aside>
 
-                    {/* Right Main Section: RRG Tool & Visualizer */}
-                    <main className="bg-white dark:bg-surface rounded-2xl border border-gray-200 dark:border-white/10 shadow-xs overflow-hidden flex flex-col min-w-0">
-                        {/* Section Header */}
-                        <div className="hidden lg:flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-gray-100 dark:border-white/10">
-                            <div className="flex items-center gap-2 min-w-0">
-                                <FiCompass size={18} className="text-purple-600 shrink-0" />
-                                <h2 className="text-sm font-bold text-gray-900 dark:text-white tracking-wide m-0 truncate">
-                                    Relative Rotation Graph
-                                    {selectedIndex && (
-                                        <span className="text-gray-400 font-normal ml-1">
-                                            — {cleanSymbol(selectedIndex)} ({snapshot.mode === "stocks" ? "Stocks" : "Sector"})
-                                        </span>
-                                    )}
-                                </h2>
-                                {lastUpdatedFormatted && (
-                                    <span className="flex-shrink-0 text-xs text-gray-400 whitespace-nowrap border-l border-gray-200 dark:border-white/10 pl-3 ml-1 font-mono tabular-nums">
-                                        Last updated: <strong className="text-gray-700 dark:text-gray-300 font-semibold">{lastUpdatedFormatted}</strong>
-                                    </span>
-                                )}
-                            </div>
-                        </div>
+                    {/* Right Main Column: Chart + Scrubber + Interactive Legend + Quadrant Cards */}
+                    <main
+                        className={`bg-surface rounded-2xl border border-line shadow-xs overflow-hidden flex flex-col min-w-0 ${
+                            isFullscreen ? "fixed inset-2 z-50 rounded-2xl shadow-2xl" : ""
+                        }`}
+                    >
+                        {/* Top Bar: Playback Scrubber + Current Date + Latest Reset */}
+                        <div className="px-3 sm:px-4 py-2 border-b border-line bg-surface-muted/60 flex items-center gap-2 sm:gap-3">
+                            <button
+                                type="button"
+                                onClick={togglePlay}
+                                className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition cursor-pointer"
+                                title={isPlaying ? "Pause playback" : "Play rotation history"}
+                            >
+                                {isPlaying ? <FiPause size={13} /> : <FiPlay size={13} className="ml-0.5" />}
+                            </button>
 
-                        {/* Interactive Playback Scrubber Bar */}
-                        <div className="px-3 lg:px-5 py-2 border-b border-gray-100 dark:border-white/10 bg-gray-50/50 dark:bg-surface-muted/50">
-                            <div className="flex items-center gap-2 lg:gap-3">
+                            <span className="hidden sm:inline text-micro font-mono tabular-nums font-bold text-fg-subtle whitespace-nowrap shrink-0">
+                                {formatPeriodDate(periods[0])}
+                            </span>
+
+                            <div className="flex-1 min-w-0">
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={maxFrameIndex}
+                                    value={safeFrameIndex}
+                                    onChange={(e) => {
+                                        setIsPlaying(false);
+                                        setFrameIndex(Number(e.target.value));
+                                    }}
+                                    aria-label="Timeline playback scrubber"
+                                    className="w-full accent-emerald-600 h-1.5 bg-surface-raised rounded-lg cursor-pointer"
+                                />
+                            </div>
+
+                            <div className="text-xs font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">
+                                {formatPeriodDate(periods[safeFrameIndex], "full")}
+                            </div>
+
+                            {safeFrameIndex < maxFrameIndex && (
                                 <button
                                     type="button"
-                                    onClick={togglePlay}
-                                    className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center bg-purple-600 hover:bg-purple-700 text-white shadow-xs transition cursor-pointer"
-                                    title={isPlaying ? "Pause playback" : "Play rotation history"}
+                                    onClick={() => {
+                                        setIsPlaying(false);
+                                        setFrameIndex(maxFrameIndex);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-micro font-bold text-fg hover:bg-surface-hover cursor-pointer shrink-0"
                                 >
-                                    {isPlaying ? <FiPause size={13} /> : <FiPlay size={13} className="ml-0.5" />}
+                                    <FiRotateCcw size={10} />
+                                    <span>Latest</span>
                                 </button>
-
-                                <span className="hidden lg:inline text-xs font-mono tabular-nums font-bold text-gray-400 whitespace-nowrap shrink-0">
-                                    {formatPeriodDate(periods[0])}
-                                </span>
-
-                                <div className="flex-1 min-w-0 relative">
-                                    <input
-                                        type="range"
-                                        min={0}
-                                        max={maxFrameIndex}
-                                        value={frameIndex}
-                                        onChange={(e) => {
-                                            setIsPlaying(false);
-                                            setFrameIndex(Number(e.target.value));
-                                        }}
-                                        className="w-full accent-purple-600 h-1.5 bg-gray-200 dark:bg-gray-700 rounded-lg cursor-pointer"
-                                    />
-                                </div>
-
-                                <span className="hidden lg:inline text-xs font-mono tabular-nums font-bold text-gray-400 whitespace-nowrap shrink-0">
-                                    {formatPeriodDate(periods[maxFrameIndex])}
-                                </span>
-
-                                <div className="text-xs font-mono tabular-nums font-bold text-purple-600 dark:text-purple-400 whitespace-nowrap shrink-0 min-w-[76px] text-right">
-                                    {formatPeriodDate(periods[frameIndex], "full")}
-                                </div>
-                            </div>
+                            )}
                         </div>
 
-                        {/* Sector Chips Legend Bar */}
-                        <div className="px-3 lg:px-5 py-2 border-b border-gray-100 dark:border-white/10 flex flex-col gap-1.5">
-                            <div className="flex items-center justify-between text-xs">
-                                <div className="flex items-center gap-2">
-                                    <span className="font-extrabold text-gray-900 dark:text-white">
-                                        {snapshot.mode === "stocks" ? "Stocks" : "Sectors"}
+                        {/* Interactive Sectors / Stocks Legend Bar */}
+                        <div className="px-3 sm:px-4 py-2 border-b border-line space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-bold text-fg">
+                                        {snapshot.mode === "stocks" ? `${cleanSymbol(selectedIndex)} Stocks` : "Sectors"}
                                     </span>
-                                    <span className="text-label text-gray-400">
-                                        ({activeSymbolsList.length - hiddenSymbols.size} visible)
+                                    <span className="text-micro font-mono tabular-nums text-fg-subtle">
+                                        ({activeSymbolsList.length - hiddenSymbols.size}/{activeSymbolsList.length} shown)
                                     </span>
+                                    {pinnedSymbol && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setPinnedSymbol(null)}
+                                            className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 text-micro font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 cursor-pointer"
+                                        >
+                                            <span>Focused: {cleanSymbol(pinnedSymbol)}</span>
+                                            <span>✕</span>
+                                        </button>
+                                    )}
+                                    {selectedIndex !== null && (
+                                        <span className="rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-500/25 px-2 py-0.5 text-micro font-semibold text-amber-700 dark:text-amber-300">
+                                            Illustrative Drilldown
+                                        </span>
+                                    )}
                                 </div>
-                                <div className="flex items-center gap-1.5">
-                                    <button
-                                        type="button"
-                                        onClick={showAll}
-                                        className="text-label font-bold text-purple-600 hover:underline cursor-pointer"
-                                    >
+
+                                <div className="flex items-center gap-2 text-micro font-bold">
+                                    <span className="hidden md:inline text-fg-subtle font-normal">Click chip to focus • Eye toggles visibility</span>
+                                    <button type="button" onClick={showAll} className="text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer">
                                         Show all
                                     </button>
-                                    <span className="text-gray-300 dark:text-gray-700">·</span>
-                                    <button
-                                        type="button"
-                                        onClick={hideAll}
-                                        className="text-label font-bold text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-pointer"
-                                    >
+                                    <span className="text-fg-subtle">·</span>
+                                    <button type="button" onClick={hideAll} className="text-fg-muted hover:text-fg cursor-pointer">
                                         Hide all
                                     </button>
                                 </div>
                             </div>
 
-                            <div className="flex flex-wrap gap-1 max-h-[3.8rem] overflow-y-auto lg:max-h-none lg:overflow-visible custom-scrollbar">
+                            <div className="flex flex-wrap gap-1 max-h-[4.4rem] overflow-y-auto lg:max-h-none lg:overflow-visible custom-scrollbar">
                                 {activeSymbolsList.map((sym) => {
                                     const meta = getSymbolMeta(sym, snapshot.mode);
                                     const isHidden = hiddenSymbols.has(sym);
+                                    const isPinned = pinnedSymbol === sym;
                                     return (
-                                        <button
+                                        <div
                                             key={sym}
-                                            type="button"
-                                            onClick={() => toggleSymbol(sym)}
-                                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                                                isHidden
-                                                    ? "opacity-40 text-gray-400 line-through bg-gray-100 dark:bg-white/5"
-                                                    : "text-gray-800 dark:text-gray-200 font-bold hover:bg-gray-100 dark:hover:bg-white/5"
+                                            onMouseEnter={() => !isHidden && setHoveredSymbol(sym)}
+                                            onMouseLeave={() => setHoveredSymbol(null)}
+                                            className={`inline-flex items-center rounded-lg border text-micro transition ${
+                                                isPinned
+                                                    ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-fg font-bold ring-1 ring-emerald-500/30"
+                                                    : isHidden
+                                                      ? "border-line/60 bg-surface-muted/40 text-fg-subtle opacity-45"
+                                                      : "border-line bg-surface-muted/60 text-fg font-semibold hover:bg-surface-hover"
                                             }`}
                                         >
-                                            <span
-                                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                                style={{
-                                                    backgroundColor: isHidden ? "transparent" : meta.color,
-                                                    boxShadow: isHidden ? `inset 0 0 0 1.5px ${meta.color}` : "none",
+                                            <button
+                                                type="button"
+                                                onClick={() => focusSymbol(sym)}
+                                                className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 cursor-pointer ${isHidden ? "line-through" : ""}`}
+                                                title={`Focus ${meta.label} on chart`}
+                                            >
+                                                <span
+                                                    className="w-2 h-2 rounded-full shrink-0"
+                                                    style={{
+                                                        backgroundColor: isHidden ? "transparent" : meta.color,
+                                                        boxShadow: isHidden ? `inset 0 0 0 1.5px ${meta.color}` : "none",
+                                                    }}
+                                                />
+                                                <span>{meta.short}</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    toggleSymbolVisibility(sym);
                                                 }}
-                                            />
-                                            <span>{meta.short}</span>
-                                        </button>
+                                                aria-label={isHidden ? `Show ${meta.label}` : `Hide ${meta.label}`}
+                                                className="pr-1.5 pl-0.5 py-0.5 text-fg-subtle hover:text-fg cursor-pointer"
+                                                title={isHidden ? "Show on chart" : "Hide from chart"}
+                                            >
+                                                {isHidden ? <FiEyeOff size={10} /> : <FiEye size={10} />}
+                                            </button>
+                                        </div>
                                     );
                                 })}
                             </div>
                         </div>
 
-                        {/* Interactive RRG SVG Quadrant Chart */}
+                        {/* Interactive RRG SVG Plot Canvas */}
                         <div
                             ref={chartContainerRef}
-                            className="aspect-[4/5] sm:aspect-[16/9] w-full min-h-[340px] max-h-[70vh] lg:max-h-[640px] relative select-none cursor-grab active:cursor-grabbing overflow-hidden bg-white dark:bg-surface-muted overscroll-contain"
+                            className={`w-full relative select-none cursor-grab active:cursor-grabbing overflow-hidden bg-surface overscroll-contain ${
+                                isFullscreen ? "flex-1 min-h-0" : "aspect-[4/4.2] sm:aspect-[16/9] min-h-[340px] max-h-[72vh] lg:max-h-[650px]"
+                            }`}
                             style={{ overscrollBehavior: "contain", touchAction: "none" }}
                             onMouseDown={onMouseDown}
                             onMouseMove={onMouseMove}
                             onMouseUp={onMouseUp}
                         >
-                            {/* Floating Zoom Controls Toolbar */}
-                            <div className="absolute top-3 right-3 z-20 flex flex-col gap-1 p-1 rounded-xl border border-gray-200 dark:border-white/10 bg-white/90 dark:bg-surface/90 backdrop-blur-sm shadow-md">
+                            {/* Top-Right Floating Chart Tools */}
+                            <div className="absolute top-3 right-3 z-20 flex flex-col gap-1 p-1 rounded-xl border border-line bg-surface/90 backdrop-blur-sm shadow-md">
                                 <button
                                     type="button"
                                     onClick={handleZoomIn}
-                                    className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300 font-bold text-sm cursor-pointer"
+                                    className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-surface-hover text-fg cursor-pointer"
                                     title="Zoom in"
                                 >
                                     <FiZoomIn size={14} />
@@ -998,7 +1158,7 @@ export default function SectorRotation() {
                                 <button
                                     type="button"
                                     onClick={handleZoomOut}
-                                    className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300 font-bold text-sm cursor-pointer"
+                                    className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-surface-hover text-fg cursor-pointer"
                                     title="Zoom out"
                                 >
                                     <FiZoomOut size={14} />
@@ -1006,23 +1166,64 @@ export default function SectorRotation() {
                                 <button
                                     type="button"
                                     onClick={handleZoomReset}
-                                    className={`w-7 h-7 flex items-center justify-center rounded-lg font-bold text-xs cursor-pointer ${
-                                        viewport ? "text-blue-600 bg-blue-50 dark:bg-blue-950/40" : "text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5"
+                                    className={`w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer ${
+                                        viewport ? "text-blue-600 dark:text-blue-400 bg-blue-500/10" : "text-fg-muted hover:bg-surface-hover"
                                     }`}
-                                    title="Reset zoom (Auto-fit)"
+                                    title="Auto-fit zoom"
                                 >
-                                    <FiMaximize2 size={13} />
+                                    <FiRotateCcw size={13} />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowLabels((v) => !v)}
+                                    className={`w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer ${
+                                        showLabels ? "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" : "text-fg-muted hover:bg-surface-hover"
+                                    }`}
+                                    title={showLabels ? "Hide labels" : "Show labels"}
+                                >
+                                    <FiTag size={13} />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsFullscreen((f) => !f)}
+                                    className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-surface-hover text-fg cursor-pointer"
+                                    title={isFullscreen ? "Exit fullscreen" : "Fullscreen chart"}
+                                >
+                                    {isFullscreen ? <FiMinimize2 size={13} /> : <FiMaximize2 size={13} />}
                                 </button>
                             </div>
 
-                            {/* SVG Chart Layer */}
+                            {/* Loading / Error State */}
+                            {selectedIndex === null && activeSymbolsList.length === 0 && (realLoading || realError) && (
+                                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-surface/85 backdrop-blur-xs p-4 text-center">
+                                    {realLoading ? (
+                                        <>
+                                            <FiRefreshCw size={22} className="animate-spin text-emerald-600" />
+                                            <p className="text-xs font-semibold text-fg">Loading real Upstox RRG trajectories…</p>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <p className="text-xs font-semibold text-down">Failed to load RRG data: {realError}</p>
+                                            <button
+                                                type="button"
+                                                onClick={() => setRrgReloadNonce((n) => n + 1)}
+                                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                                            >
+                                                Retry
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* RRG Vector Plot */}
                             <svg
                                 ref={chartSvgRef}
                                 viewBox={`0 0 ${W} ${H}`}
                                 className="w-full h-full"
                                 onClick={() => {
                                     setPinnedSymbol(null);
-                                    setTooltip({ open: false, sym: null, x: 0, y: 0 });
+                                    setTooltip({ open: false, sym: null, x: 0, y: 0, w: 600 });
                                 }}
                             >
                                 <defs>
@@ -1032,45 +1233,37 @@ export default function SectorRotation() {
                                 </defs>
 
                                 <g clipPath="url(#rrg-plot-clip)">
-                                    {/* 4 Colored Quadrant Background Rectangles */}
-                                    {/* Top-Left: Improving (Soft Blue) */}
+                                    {/* 4 Soft Quadrant Background Zones */}
                                     <rect
                                         x={padLeft}
                                         y={padTop}
                                         width={Math.max(0, midX - padLeft)}
                                         height={Math.max(0, midY - padTop)}
-                                        fill="#eff6ff"
-                                        className="dark:fill-blue-950/20"
+                                        className="fill-blue-50/75 dark:fill-blue-950/25"
                                     />
-                                    {/* Top-Right: Leading (Soft Green) */}
                                     <rect
                                         x={midX}
                                         y={padTop}
                                         width={Math.max(0, padLeft + innerW - midX)}
                                         height={Math.max(0, midY - padTop)}
-                                        fill="#f0fdf4"
-                                        className="dark:fill-emerald-950/20"
+                                        className="fill-emerald-50/80 dark:fill-emerald-950/25"
                                     />
-                                    {/* Bottom-Left: Lagging (Soft Red/Pink) */}
                                     <rect
                                         x={padLeft}
                                         y={midY}
                                         width={Math.max(0, midX - padLeft)}
                                         height={Math.max(0, padTop + innerH - midY)}
-                                        fill="#fef2f2"
-                                        className="dark:fill-rose-950/20"
+                                        className="fill-rose-50/75 dark:fill-rose-950/25"
                                     />
-                                    {/* Bottom-Right: Weakening (Soft Amber/Yellow) */}
                                     <rect
                                         x={midX}
                                         y={midY}
                                         width={Math.max(0, padLeft + innerW - midX)}
                                         height={Math.max(0, padTop + innerH - midY)}
-                                        fill="#fffbeb"
-                                        className="dark:fill-amber-950/20"
+                                        className="fill-amber-50/75 dark:fill-amber-950/25"
                                     />
 
-                                    {/* Vertical Integer Grid Lines */}
+                                    {/* Grid Lines */}
                                     {xTicks.map((val) => {
                                         const x = scaleX(val);
                                         const isCenter = val === 100;
@@ -1081,15 +1274,13 @@ export default function SectorRotation() {
                                                 x2={x}
                                                 y1={padTop}
                                                 y2={padTop + innerH}
-                                                stroke={isCenter ? "#64748b" : "#e2e8f0"}
-                                                strokeOpacity={isCenter ? 0.6 : 0.65}
-                                                strokeWidth={isCenter ? 1.4 : 0.75}
-                                                className={isCenter ? "dark:stroke-gray-500" : "dark:stroke-gray-800"}
+                                                strokeOpacity={isCenter ? 0.75 : 0.45}
+                                                strokeWidth={isCenter ? 1.6 : 0.75}
+                                                strokeDasharray={isCenter ? "5 4" : undefined}
+                                                className={isCenter ? "stroke-gray-500 dark:stroke-gray-400" : "stroke-gray-300 dark:stroke-gray-800"}
                                             />
                                         );
                                     })}
-
-                                    {/* Horizontal Integer Grid Lines */}
                                     {yTicks.map((val) => {
                                         const y = scaleY(val);
                                         const isCenter = val === 100;
@@ -1100,93 +1291,55 @@ export default function SectorRotation() {
                                                 x2={padLeft + innerW}
                                                 y1={y}
                                                 y2={y}
-                                                stroke={isCenter ? "#64748b" : "#e2e8f0"}
-                                                strokeOpacity={isCenter ? 0.6 : 0.65}
-                                                strokeWidth={isCenter ? 1.4 : 0.75}
-                                                className={isCenter ? "dark:stroke-gray-500" : "dark:stroke-gray-800"}
+                                                strokeOpacity={isCenter ? 0.75 : 0.45}
+                                                strokeWidth={isCenter ? 1.6 : 0.75}
+                                                strokeDasharray={isCenter ? "5 4" : undefined}
+                                                className={isCenter ? "stroke-gray-500 dark:stroke-gray-400" : "stroke-gray-300 dark:stroke-gray-800"}
                                             />
                                         );
                                     })}
 
-                                    {/* Quadrant Name Labels in Corners */}
-                                    <text
-                                        x={padLeft + 14}
-                                        y={padTop + 22}
-                                        fill={QUADRANT_CONFIG.Improving.color}
-                                        fontSize={12}
-                                        fontWeight={800}
-                                        opacity={0.85}
-                                    >
-                                        Improving
-                                    </text>
-                                    <text
-                                        x={padLeft + innerW - 14}
-                                        y={padTop + 22}
-                                        fill={QUADRANT_CONFIG.Leading.color}
-                                        fontSize={12}
-                                        fontWeight={800}
-                                        textAnchor="end"
-                                        opacity={0.85}
-                                    >
-                                        Leading
-                                    </text>
-                                    <text
-                                        x={padLeft + 14}
-                                        y={padTop + innerH - 12}
-                                        fill="#ef4444"
-                                        fontSize={12}
-                                        fontWeight={800}
-                                        opacity={0.9}
-                                    >
-                                        Lagging
-                                    </text>
-                                    <text
-                                        x={padLeft + innerW - 14}
-                                        y={padTop + innerH - 12}
-                                        fill="#d97706"
-                                        fontSize={12}
-                                        fontWeight={800}
-                                        textAnchor="end"
-                                        opacity={0.9}
-                                    >
-                                        Weakening
-                                    </text>
+                                    {/* Quadrant Corner Badge Pills */}
+                                    <g transform={`translate(${padLeft + 10}, ${padTop + 10})`}>
+                                        <rect width="98" height="22" rx="6" fill="var(--bs-surface)" fillOpacity="0.88" stroke="#3b82f6" strokeOpacity="0.35" />
+                                        <text x="49" y="15" textAnchor="middle" fill="#2563eb" fontSize="11" fontWeight="800">
+                                            Improving ({quadrantGroups.Improving.length})
+                                        </text>
+                                    </g>
+                                    <g transform={`translate(${padLeft + innerW - 152}, ${padTop + 10})`}>
+                                        <rect width="96" height="22" rx="6" fill="var(--bs-surface)" fillOpacity="0.88" stroke="#16a34a" strokeOpacity="0.35" />
+                                        <text x="48" y="15" textAnchor="middle" fill="#16a34a" fontSize="11" fontWeight="800">
+                                            Leading ({quadrantGroups.Leading.length})
+                                        </text>
+                                    </g>
+                                    <g transform={`translate(${padLeft + 10}, ${padTop + innerH - 32})`}>
+                                        <rect width="94" height="22" rx="6" fill="var(--bs-surface)" fillOpacity="0.88" stroke="#dc2626" strokeOpacity="0.35" />
+                                        <text x="47" y="15" textAnchor="middle" fill="#dc2626" fontSize="11" fontWeight="800">
+                                            Lagging ({quadrantGroups.Lagging.length})
+                                        </text>
+                                    </g>
+                                    <g transform={`translate(${padLeft + innerW - 116}, ${padTop + innerH - 32})`}>
+                                        <rect width="106" height="22" rx="6" fill="var(--bs-surface)" fillOpacity="0.88" stroke="#d97706" strokeOpacity="0.35" />
+                                        <text x="53" y="15" textAnchor="middle" fill="#d97706" fontSize="11" fontWeight="800">
+                                            Weakening ({quadrantGroups.Weakening.length})
+                                        </text>
+                                    </g>
 
-                                    {/* Trajectory Tails and Heads for Active Symbols */}
-                                    {activeSymbolsList.map((sym) => {
-                                        if (hiddenSymbols.has(sym)) return null;
-                                        const { rs_ratio, rs_momentum } = snapshot.symbols[sym];
-                                        const startIdx = Math.max(0, frameIndex - tailLength);
-                                        const pts = [];
-
-                                        for (let i = startIdx; i <= frameIndex; i++) {
-                                            const rx = rs_ratio[i];
-                                            const my = rs_momentum[i];
-                                            if (Number.isFinite(rx) && Number.isFinite(my)) {
-                                                pts.push({
-                                                    cx: scaleX(rx),
-                                                    cy: scaleY(my),
-                                                    idx: i,
-                                                });
-                                            }
-                                        }
-
-                                        if (pts.length === 0) return null;
-                                        const head = pts[pts.length - 1];
-                                        const meta = getSymbolMeta(sym, snapshot.mode);
-                                        const isDimmed = pinnedSymbol !== null && pinnedSymbol !== sym;
-                                        const isPinned = pinnedSymbol === sym;
+                                    {/* Trajectory Curves + Directional Arrowheads */}
+                                    {chartSeries.map(({ sym, pts, head, prevPt, meta, angleDeg, short }) => {
+                                        const isFocused = activeFocusSymbol === sym;
+                                        const isDimmed = activeFocusSymbol !== null && activeFocusSymbol !== sym;
                                         const gradId = `tail-grad-${sym.replace(/[^a-zA-Z0-9]/g, "")}`;
+                                        const pillBox = labelLayout.get(sym);
 
                                         return (
                                             <g
                                                 key={sym}
                                                 style={{
-                                                    opacity: isDimmed ? RRG_CONFIG.PINNED_DIMMED_ALPHA : 1,
-                                                    transition: "opacity 200ms ease-out",
+                                                    opacity: isDimmed ? 0.16 : 1,
+                                                    transition: "opacity 160ms ease-out",
                                                 }}
                                             >
-                                                {/* Gradient for Tail */}
                                                 {pts.length >= 2 && (
                                                     <defs>
                                                         <linearGradient
@@ -1197,76 +1350,84 @@ export default function SectorRotation() {
                                                             y2={head.cy}
                                                             gradientUnits="userSpaceOnUse"
                                                         >
-                                                            <stop offset="0%" stopColor={meta.color} stopOpacity={RRG_CONFIG.TAIL_OLDEST_ALPHA} />
-                                                            <stop offset="100%" stopColor={meta.color} stopOpacity={RRG_CONFIG.TAIL_HEAD_ALPHA} />
+                                                            <stop offset="0%" stopColor={meta.color} stopOpacity={0.18} />
+                                                            <stop offset="100%" stopColor={meta.color} stopOpacity={1} />
                                                         </linearGradient>
                                                     </defs>
                                                 )}
 
-                                                {/* Tail Path (Silky-smooth Catmull-Rom spline curve) */}
                                                 {pts.length >= 2 && (
                                                     <path
                                                         d={getCatmullRomSplinePath(pts, 1.0)}
                                                         fill="none"
                                                         stroke={`url(#${gradId})`}
-                                                        strokeWidth={isPinned ? 2.5 : 2}
+                                                        strokeWidth={isFocused ? 3.2 : 2.1}
                                                         strokeLinecap="round"
                                                         strokeLinejoin="round"
                                                     />
                                                 )}
 
-                                                {/* Milestone Dots along Tail */}
                                                 {pts.slice(0, -1).map((p, pIdx) => {
-                                                    const alpha =
-                                                        RRG_CONFIG.TAIL_OLDEST_ALPHA +
-                                                        (RRG_CONFIG.TAIL_HEAD_ALPHA - RRG_CONFIG.TAIL_OLDEST_ALPHA) *
-                                                            ((pIdx + 1) / Math.max(1, pts.length - 1));
+                                                    const alpha = 0.22 + 0.68 * ((pIdx + 1) / Math.max(1, pts.length - 1));
                                                     return (
                                                         <circle
                                                             key={p.idx}
                                                             cx={p.cx}
                                                             cy={p.cy}
-                                                            r={2.2}
+                                                            r={isFocused ? 2.8 : 2}
                                                             fill={meta.color}
                                                             fillOpacity={alpha}
                                                         />
                                                     );
                                                 })}
 
-                                                {/* Head Circle & Label */}
-                                                <g transform={`translate(${head.cx}, ${head.cy})`}>
-                                                    <circle
-                                                        cx={0}
-                                                        cy={0}
-                                                        r={isPinned ? 8 : 6.5}
-                                                        fill={meta.color}
-                                                        stroke="#fff"
-                                                        strokeWidth={1.5}
-                                                    />
-                                                    <text
-                                                        x={10}
-                                                        y={4}
-                                                        fill={meta.color}
-                                                        fontSize={11.5}
-                                                        fontWeight={800}
+                                                {/* Leader stem if label nudged */}
+                                                {pillBox && pillBox.dist > 20 && (
+                                                    <line
+                                                        x1={head.cx}
+                                                        y1={head.cy}
+                                                        x2={pillBox.cx}
+                                                        y2={pillBox.cy}
+                                                        stroke={meta.color}
+                                                        strokeWidth={0.9}
+                                                        strokeOpacity={0.55}
+                                                        strokeDasharray="2 2"
                                                         pointerEvents="none"
-                                                        className="font-sans drop-shadow-xs"
-                                                    >
-                                                        {meta.short}
-                                                    </text>
+                                                    />
+                                                )}
 
-                                                    {/* Invisible larger hit target */}
+                                                {/* Directional Head Marker */}
+                                                <g transform={`translate(${head.cx}, ${head.cy})`}>
+                                                    {isFocused && (
+                                                        <circle cx={0} cy={0} r={11} fill={meta.color} fillOpacity={0.2} />
+                                                    )}
                                                     <circle
                                                         cx={0}
                                                         cy={0}
-                                                        r={16}
+                                                        r={isFocused ? 6.8 : 5.5}
+                                                        fill={meta.color}
+                                                        stroke="var(--bs-surface)"
+                                                        strokeWidth={1.6}
+                                                    />
+                                                    {prevPt && (
+                                                        <g transform={`rotate(${angleDeg}) translate(${isFocused ? 8 : 6.8}, 0)`}>
+                                                            <polygon points="0,-3.2 5.5,0 0,3.2" fill={meta.color} />
+                                                        </g>
+                                                    )}
+
+                                                    {/* Invisible generous hover/click target */}
+                                                    <circle
+                                                        cx={0}
+                                                        cy={0}
+                                                        r={15}
                                                         fill="transparent"
                                                         className="cursor-pointer"
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            setPinnedSymbol((prev) => (prev === sym ? null : sym));
+                                                            focusSymbol(sym);
                                                         }}
                                                         onMouseEnter={(e) => {
+                                                            setHoveredSymbol(sym);
                                                             const rect = chartContainerRef.current?.getBoundingClientRect();
                                                             if (rect) {
                                                                 setTooltip({
@@ -1274,80 +1435,111 @@ export default function SectorRotation() {
                                                                     sym,
                                                                     x: e.clientX - rect.left,
                                                                     y: e.clientY - rect.top,
+                                                                    w: rect.width,
                                                                 });
                                                             }
                                                         }}
                                                         onMouseMove={(e) => {
                                                             const rect = chartContainerRef.current?.getBoundingClientRect();
                                                             if (rect) {
-                                                                setTooltip((t) => ({
-                                                                    ...t,
+                                                                setTooltip({
                                                                     open: true,
                                                                     sym,
                                                                     x: e.clientX - rect.left,
                                                                     y: e.clientY - rect.top,
-                                                                }));
+                                                                    w: rect.width,
+                                                                });
                                                             }
                                                         }}
                                                         onMouseLeave={() => {
+                                                            setHoveredSymbol(null);
                                                             setTooltip((t) => ({ ...t, open: false }));
                                                         }}
                                                     />
                                                 </g>
+
+                                                {/* Crisp Non-Overlapping Pill Label */}
+                                                {showLabels && pillBox && (!isDimmed || isFocused) && (
+                                                    <g
+                                                        transform={`translate(${pillBox.cx}, ${pillBox.cy})`}
+                                                        className="cursor-pointer"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            focusSymbol(sym);
+                                                        }}
+                                                        onMouseEnter={() => setHoveredSymbol(sym)}
+                                                        onMouseLeave={() => setHoveredSymbol(null)}
+                                                    >
+                                                        <rect
+                                                            x={-pillBox.w / 2}
+                                                            y={-pillBox.h / 2}
+                                                            width={pillBox.w}
+                                                            height={pillBox.h}
+                                                            rx={5}
+                                                            fill="var(--bs-surface)"
+                                                            fillOpacity={isFocused ? 0.98 : 0.9}
+                                                            stroke={meta.color}
+                                                            strokeWidth={isFocused ? 1.4 : 0.85}
+                                                            strokeOpacity={isFocused ? 1 : 0.55}
+                                                        />
+                                                        <text
+                                                            x={0}
+                                                            y={3.6}
+                                                            textAnchor="middle"
+                                                            fill={meta.color}
+                                                            fontSize={isFocused ? 10.5 : 9.8}
+                                                            fontWeight={800}
+                                                            className="font-sans"
+                                                        >
+                                                            {short}
+                                                        </text>
+                                                    </g>
+                                                )}
                                             </g>
                                         );
                                     })}
                                 </g>
 
-                                {/* Bottom X-Axis (Trend) */}
-                                <g className="text-gray-500 dark:text-gray-400 font-mono tabular-nums text-micro">
-                                    <line
-                                        x1={padLeft}
-                                        x2={padLeft + innerW}
-                                        y1={padTop + innerH}
-                                        y2={padTop + innerH}
-                                        stroke="currentColor"
-                                        strokeOpacity={0.6}
-                                        strokeWidth={1}
-                                    />
-                                    {/* Integer X Ticks */}
+                                {/* Plot Frame Border */}
+                                <rect
+                                    x={padLeft}
+                                    y={padTop}
+                                    width={innerW}
+                                    height={innerH}
+                                    fill="none"
+                                    stroke="var(--bs-line)"
+                                    strokeWidth={1}
+                                />
+
+                                {/* Bottom X-Axis (RS-Ratio Trend) */}
+                                <g className="text-fg-muted font-mono tabular-nums text-micro">
                                     {xTicks.map((tickVal) => (
                                         <g key={`x-tick-${tickVal}`} transform={`translate(${scaleX(tickVal)}, ${padTop + innerH})`}>
                                             <line y2={4} stroke="currentColor" strokeOpacity={0.6} strokeWidth={1} />
-                                            <text y={15} textAnchor="middle" fill="currentColor">
+                                            <text y={15} textAnchor="middle" fill="currentColor" fontWeight={tickVal === 100 ? 800 : 500}>
                                                 {tickVal}
                                             </text>
                                         </g>
                                     ))}
                                     <text
                                         x={padLeft + innerW / 2}
-                                        y={padTop + innerH + 32}
+                                        y={padTop + innerH + 34}
                                         textAnchor="middle"
                                         fill="currentColor"
-                                        fontSize={12}
+                                        fontSize={11.5}
                                         fontWeight={700}
                                         className="font-sans"
                                     >
-                                        Trend
+                                        RS-Ratio (Relative Strength Trend) →
                                     </text>
                                 </g>
 
-                                {/* Left Y-Axis (Momentum) */}
-                                <g className="text-gray-500 dark:text-gray-400 font-mono tabular-nums text-micro">
-                                    <line
-                                        x1={padLeft}
-                                        x2={padLeft}
-                                        y1={padTop}
-                                        y2={padTop + innerH}
-                                        stroke="currentColor"
-                                        strokeOpacity={0.6}
-                                        strokeWidth={1}
-                                    />
-                                    {/* Integer Y Ticks */}
+                                {/* Left Y-Axis (RS-Momentum) */}
+                                <g className="text-fg-muted font-mono tabular-nums text-micro">
                                     {yTicks.map((tickVal) => (
                                         <g key={`y-tick-${tickVal}`} transform={`translate(${padLeft}, ${scaleY(tickVal)})`}>
                                             <line x2={-4} stroke="currentColor" strokeOpacity={0.6} strokeWidth={1} />
-                                            <text x={-6} y={3} textAnchor="end" fill="currentColor">
+                                            <text x={-7} y={3} textAnchor="end" fill="currentColor" fontWeight={tickVal === 100 ? 800 : 500}>
                                                 {tickVal}
                                             </text>
                                         </g>
@@ -1358,35 +1550,35 @@ export default function SectorRotation() {
                                         transform="rotate(-90)"
                                         textAnchor="middle"
                                         fill="currentColor"
-                                        fontSize={12}
+                                        fontSize={11.5}
                                         fontWeight={700}
                                         className="font-sans"
                                     >
-                                        Momentum
+                                        RS-Momentum (Rate of Change) ↑
                                     </text>
                                 </g>
                             </svg>
 
-                            {/* Rich Floating Tooltip Card */}
+                            {/* Floating Inspection Tooltip */}
                             {tooltip.open && hoveredData && (
                                 <div
-                                    className="absolute z-30 pointer-events-none rounded-xl border border-gray-200 dark:border-white/10 bg-white/95 dark:bg-surface/95 backdrop-blur-md px-3.5 py-2.5 shadow-xl text-xs min-w-[170px]"
+                                    className="absolute z-30 pointer-events-none rounded-xl border border-line bg-surface/95 backdrop-blur-md px-3.5 py-2.5 shadow-xl text-xs min-w-[180px]"
                                     style={{
-                                        left: Math.min(tooltip.x + 12, (chartContainerRef.current?.clientWidth || 300) - 180),
-                                        top: Math.max(8, tooltip.y - 45),
+                                        left: Math.min(tooltip.x + 14, (tooltip.w || 320) - 195),
+                                        top: Math.max(8, tooltip.y - 48),
                                     }}
                                 >
-                                    <div className="flex items-center gap-2 mb-1.5 border-b border-gray-100 dark:border-white/10 pb-1">
+                                    <div className="flex items-center gap-2 mb-1.5 border-b border-line pb-1">
                                         <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: hoveredData.color }} />
-                                        <span className="font-extrabold text-gray-900 dark:text-white">{hoveredData.label}</span>
+                                        <span className="font-bold text-fg">{hoveredData.label}</span>
                                     </div>
-                                    <div className="text-label text-gray-400 mb-1 font-mono tabular-nums">{hoveredData.date}</div>
-                                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono tabular-nums text-label">
-                                        <span className="text-gray-400">RS-Ratio:</span>
-                                        <strong className="text-gray-900 dark:text-white text-right">{hoveredData.rsRatio}</strong>
-                                        <span className="text-gray-400">RS-Momentum:</span>
-                                        <strong className="text-gray-900 dark:text-white text-right">{hoveredData.rsMomentum}</strong>
-                                        <span className="text-gray-400">Quadrant:</span>
+                                    <div className="text-micro text-fg-subtle mb-1 font-mono tabular-nums">{hoveredData.date}</div>
+                                    <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-mono tabular-nums text-label">
+                                        <span className="text-fg-muted">RS-Ratio:</span>
+                                        <strong className="text-fg text-right">{hoveredData.rsRatio}</strong>
+                                        <span className="text-fg-muted">RS-Mom:</span>
+                                        <strong className="text-fg text-right">{hoveredData.rsMomentum}</strong>
+                                        <span className="text-fg-muted">Zone:</span>
                                         <strong
                                             className="text-right font-sans font-bold"
                                             style={{ color: QUADRANT_CONFIG[hoveredData.quadrant]?.color || "inherit" }}
@@ -1398,43 +1590,51 @@ export default function SectorRotation() {
                             )}
                         </div>
 
-                        {/* Quadrant Summary Cards (4 Cards Grid below chart) */}
-                        <div className="px-3 sm:px-4 py-3 border-t border-gray-100 dark:border-white/10 bg-gray-50/50 dark:bg-surface-muted/50">
-                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                        {/* 4 Clean Quadrant Summary Cards */}
+                        <div className="p-3 sm:p-4 border-t border-line bg-surface-muted/50">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
                                 {QUADRANT_DISPLAY_ORDER.map((q) => {
                                     const list = quadrantGroups[q.key] || [];
                                     return (
-                                        <div
-                                            key={q.key}
-                                            className="rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-surface overflow-hidden shadow-2xs"
-                                        >
-                                            <div className={`flex items-center justify-between px-3 py-2 border-b border-gray-100 dark:border-white/10 ${q.headerBg}`}>
-                                                <h3 className={`text-xs font-bold tracking-wide ${q.title}`}>
-                                                    {q.label}
-                                                </h3>
-                                                <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${q.badge}`}>
+                                        <div key={q.key} className="rounded-xl border border-line bg-surface overflow-hidden shadow-2xs">
+                                            <div className={`flex items-center justify-between px-3 py-2 border-b border-line ${q.headerBg}`}>
+                                                <div>
+                                                    <h3 className={`text-xs font-bold ${q.title}`}>{q.label}</h3>
+                                                    <p className="text-micro text-fg-muted">{q.desc}</p>
+                                                </div>
+                                                <span className={`text-micro font-mono tabular-nums px-2 py-0.5 rounded-md ${q.badge}`}>
                                                     {list.length}
                                                 </span>
                                             </div>
 
-                                            <div className="p-2.5 flex flex-col gap-1 max-h-[160px] overflow-y-auto custom-scrollbar">
+                                            <div className="p-2 flex flex-col gap-0.5 max-h-[190px] overflow-y-auto custom-scrollbar">
                                                 {list.length === 0 ? (
-                                                    <span className="text-xs text-gray-400 italic py-2 text-center">No symbols</span>
+                                                    <span className="text-xs text-fg-subtle italic py-3 text-center">No sectors</span>
                                                 ) : (
                                                     list.map((item) => {
                                                         const meta = getSymbolMeta(item.sym, snapshot.mode);
+                                                        const isPinned = pinnedSymbol === item.sym;
+                                                        const movingUp = item.dR + item.dM >= 0;
                                                         return (
-                                                            <button
+                                                            <div
                                                                 key={item.sym}
-                                                                type="button"
-                                                                onClick={() => toggleSymbol(item.sym)}
-                                                                className={`flex items-center justify-between px-1.5 py-1 rounded-lg text-left text-xs transition cursor-pointer ${
-                                                                    item.isHidden
-                                                                        ? "opacity-40 text-gray-400 line-through bg-gray-50 dark:bg-white/5"
-                                                                        : "hover:bg-gray-100 dark:hover:bg-white/5 text-gray-800 dark:text-gray-200 font-bold"
+                                                                onMouseEnter={() => !item.isHidden && setHoveredSymbol(item.sym)}
+                                                                onMouseLeave={() => setHoveredSymbol(null)}
+                                                                className={`flex items-center justify-between px-2 py-1 rounded-lg text-xs transition ${
+                                                                    isPinned
+                                                                        ? "bg-emerald-50 dark:bg-emerald-950/50 ring-1 ring-emerald-500/35 text-fg font-bold"
+                                                                        : item.isHidden
+                                                                          ? "opacity-40 text-fg-subtle"
+                                                                          : "hover:bg-surface-hover text-fg font-semibold"
                                                                 }`}
                                                             >
-                                                                <div className="flex items-center gap-1.5 truncate">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => focusSymbol(item.sym)}
+                                                                    className={`flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer ${
+                                                                        item.isHidden ? "line-through" : ""
+                                                                    }`}
+                                                                >
                                                                     <span
                                                                         className="w-2 h-2 rounded-full shrink-0"
                                                                         style={{
@@ -1443,11 +1643,23 @@ export default function SectorRotation() {
                                                                         }}
                                                                     />
                                                                     <span className="truncate">{meta.label}</span>
+                                                                </button>
+
+                                                                <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums text-micro">
+                                                                    <span className={movingUp ? "text-up" : "text-down"} title="Latest shift">
+                                                                        {movingUp ? "↗" : "↘"}
+                                                                    </span>
+                                                                    <span className="text-fg-muted">{item.rsRatio.toFixed(1)}</span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => toggleSymbolVisibility(item.sym)}
+                                                                        aria-label={item.isHidden ? `Show ${meta.label}` : `Hide ${meta.label}`}
+                                                                        className="p-0.5 text-fg-subtle hover:text-fg cursor-pointer"
+                                                                    >
+                                                                        {item.isHidden ? <FiEyeOff size={11} /> : <FiEye size={11} />}
+                                                                    </button>
                                                                 </div>
-                                                                <span className="font-mono tabular-nums text-label text-gray-400 ml-1">
-                                                                    {item.rsRatio.toFixed(1)}
-                                                                </span>
-                                                            </button>
+                                                            </div>
                                                         );
                                                     })
                                                 )}
@@ -1460,156 +1672,53 @@ export default function SectorRotation() {
                     </main>
                 </div>
 
-                {/* StockMojo Content Sections: About RRG, FAQ, Guide */}
-                <div className="mt-6 space-y-4">
-                    {/* About RRG Section */}
-                    <section className="bg-white dark:bg-surface rounded-2xl border border-gray-200 dark:border-white/10 p-5 sm:p-7 shadow-xs space-y-3">
-                        <div className="flex items-center gap-2">
-                            <span className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 font-bold">
-                                📊
-                            </span>
-                            <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
-                                About the Sector Rotation Graph (RRG)
-                            </h2>
+                {/* Compact Clockwise Rotation Cheat-Sheet */}
+                <div className="rounded-xl border border-line bg-surface p-3.5 shadow-xs">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-micro text-fg-muted">
+                        <div className="rounded-lg bg-surface-muted p-2.5 border border-line">
+                            <span className="font-bold text-up block mb-0.5">1. Leading (Top-Right)</span>
+                            RS-Ratio &gt; 100 &amp; Momentum &gt; 100 — active outperformance.
                         </div>
-                        <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
-                            Sector rotation is one of the most reliable structural signals an Indian equity investor can read. Money does not flow into every sector at the same time — it cycles, and most of the cycle is visible weeks before it shows up in price headlines.
-                        </p>
-                        <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
-                            The Sector Rotation Graph plots all 19 NSE sectoral indices against Nifty 50 on a single quadrant chart, with a fading tail behind each sector showing the last several sessions of motion. The result is a single picture of where money has come from, where it is concentrated now, and where it is headed next.
-                        </p>
-
-                        <div className="pt-2 border-t border-gray-100 dark:border-white/10">
-                            <h3 className="text-xs sm:text-sm font-extrabold text-gray-900 dark:text-white mb-1">
-                                Daily versus weekly
-                            </h3>
-                            <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                                The weekly timeframe smooths out day-to-day noise and is best for positional rotation and multi-week swing positioning. The daily timeframe reveals fast turns earlier and is suited for tactical entry/exit timing and short-term traders.
-                            </p>
+                        <div className="rounded-lg bg-surface-muted p-2.5 border border-line">
+                            <span className="font-bold text-amber-600 dark:text-amber-400 block mb-0.5">2. Weakening (Bottom-Right)</span>
+                            RS-Ratio &gt; 100, Momentum &lt; 100 — leaders losing steam.
                         </div>
-                    </section>
-
-                    {/* How to Use RRG Guide */}
-                    <section className="bg-white dark:bg-surface rounded-2xl border border-gray-200 dark:border-white/10 p-5 sm:p-7 shadow-xs space-y-4">
-                        <div className="flex items-center gap-2">
-                            <span className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 font-bold">
-                                🧭
-                            </span>
-                            <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
-                                How to use the Sector Rotation Graph
-                            </h2>
+                        <div className="rounded-lg bg-surface-muted p-2.5 border border-line">
+                            <span className="font-bold text-down block mb-0.5">3. Lagging (Bottom-Left)</span>
+                            Both below 100 — underperforming benchmark.
                         </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm">
-                            <div className="p-3.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-surface-muted/60 space-y-1">
-                                <div className="font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
-                                    <span className="w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center text-micro font-bold">1</span>
-                                    <span>Pick your timeframe</span>
-                                </div>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">
-                                    Start in Weekly to see structural sector rotation; switch to Daily once you've identified the leaders for shorter-term timing.
-                                </p>
-                            </div>
-
-                            <div className="p-3.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-surface-muted/60 space-y-1">
-                                <div className="font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
-                                    <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-micro font-bold">2</span>
-                                    <span>Identify Leading sectors</span>
-                                </div>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">
-                                    Look at the top-right (green) quadrant. Sectors with dots deep in that quadrant and tails pointing further into it are the active outperformers.
-                                </p>
-                            </div>
-
-                            <div className="p-3.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-surface-muted/60 space-y-1">
-                                <div className="font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
-                                    <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-micro font-bold">3</span>
-                                    <span>Catch Improving turnarounds</span>
-                                </div>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">
-                                    The top-left (blue) Improving quadrant flags sectors that are still in a lagging trend relative to Nifty, but whose momentum has turned up. These are early candidate leaders.
-                                </p>
-                            </div>
-
-                            <div className="p-3.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-surface-muted/60 space-y-1">
-                                <div className="font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
-                                    <span className="w-5 h-5 rounded-full bg-amber-600 text-white flex items-center justify-center text-micro font-bold">4</span>
-                                    <span>Read the tail direction</span>
-                                </div>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">
-                                    A tail that moves persistently in one direction (no hooks, no reversals) means the rotation is durable. A hooking or reversing tail signals an impending shift.
-                                </p>
-                            </div>
+                        <div className="rounded-lg bg-surface-muted p-2.5 border border-line">
+                            <span className="font-bold text-blue-600 dark:text-blue-400 block mb-0.5">4. Improving (Top-Left)</span>
+                            Momentum &gt; 100 — early turnaround candidates.
                         </div>
-                    </section>
-
-                    {/* Frequently Asked Questions */}
-                    <section className="bg-white dark:bg-surface rounded-2xl border border-gray-200 dark:border-white/10 p-5 sm:p-7 shadow-xs space-y-4">
-                        <div className="flex items-center gap-2">
-                            <span className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 font-bold">
-                                ❓
-                            </span>
-                            <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
-                                Frequently Asked Questions
-                            </h2>
-                        </div>
-
-                        <div className="divide-y divide-gray-100 dark:divide-white/5 text-xs sm:text-sm">
-                            <div className="py-3.5 space-y-1">
-                                <h4 className="font-bold text-gray-900 dark:text-white">
-                                    What is a Sector Rotation Graph (RRG)?
-                                </h4>
-                                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                                    RRG is a 2-D chart that plots each sector's strength (RS-Ratio) against its momentum (RS-Momentum), measured against a benchmark — Nifty 50. Each sector becomes a single point that moves clockwise through four quadrants over time. The tail behind each point shows where that sector has come from over the last several sessions.
-                                </p>
-                            </div>
-
-                            <div className="py-3.5 space-y-1">
-                                <h4 className="font-bold text-gray-900 dark:text-white">
-                                    What do the four quadrants mean?
-                                </h4>
-                                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                                    <strong>Leading (green)</strong>: Strong relative strength and positive momentum — actively outperforming the benchmark.
-                                    <br />
-                                    <strong>Weakening (yellow)</strong>: Strong relative strength, but momentum is slowing — outperformance is fading.
-                                    <br />
-                                    <strong>Lagging (red)</strong>: Weak relative strength and negative momentum — actively underperforming the benchmark.
-                                    <br />
-                                    <strong>Improving (blue)</strong>: Weak relative strength, but momentum has turned up — recovering and potentially heading towards leadership.
-                                </p>
-                            </div>
-
-                            <div className="py-3.5 space-y-1">
-                                <h4 className="font-bold text-gray-900 dark:text-white">
-                                    Can I drill down into individual stocks inside a sector?
-                                </h4>
-                                <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                                    Yes! Click any sector index (like BANKNIFTY or IT) in the left sidebar Index list. The graph immediately pivots to show the top constituent stocks of that sector rotating against the sector index itself.
-                                </p>
-                            </div>
-                        </div>
-                    </section>
+                    </div>
                 </div>
 
-                {/* Mobile Drawer for Index Selection (< lg) */}
+                {/* Mobile Index Picker Drawer (< lg) */}
                 {mobileDrawerOpen && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-                        <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-surface border border-gray-200 dark:border-white/10 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
-                            <div className="flex items-center justify-between p-3.5 border-b border-gray-100 dark:border-white/10">
-                                <h3 className="font-bold text-sm text-gray-900 dark:text-white flex items-center gap-2">
-                                    <FiCompass className="text-purple-600" />
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+                        onClick={() => setMobileDrawerOpen(false)}
+                    >
+                        <div
+                            className="w-full max-w-sm rounded-2xl bg-surface border border-line shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="flex items-center justify-between p-3.5 border-b border-line">
+                                <h3 className="font-bold text-sm text-fg flex items-center gap-2">
+                                    <FiCompass className="text-emerald-600 dark:text-emerald-400" />
                                     <span>Select Index</span>
                                 </h3>
                                 <button
                                     type="button"
                                     onClick={() => setMobileDrawerOpen(false)}
-                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer font-bold"
+                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-surface-hover cursor-pointer font-bold"
                                 >
                                     ✕
                                 </button>
                             </div>
 
-                            <div className="custom-scrollbar overflow-y-auto flex-1 divide-y divide-gray-100/60 dark:divide-white/5 p-1">
+                            <div className="custom-scrollbar overflow-y-auto flex-1 divide-y divide-line/60 p-1.5">
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -1618,12 +1727,12 @@ export default function SectorRotation() {
                                     }}
                                     className={`w-full flex items-center py-2.5 px-3 text-left text-xs transition cursor-pointer rounded-xl ${
                                         selectedIndex === null
-                                            ? "bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 font-extrabold"
-                                            : "hover:bg-gray-50 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300 font-semibold"
+                                            ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold"
+                                            : "hover:bg-surface-hover text-fg font-semibold"
                                     }`}
                                 >
                                     <div className="flex items-center gap-2">
-                                        <FiGrid className="w-4 h-4 text-purple-600 shrink-0" />
+                                        <FiGrid className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                                         <span>All Sectors</span>
                                     </div>
                                 </button>
@@ -1641,8 +1750,8 @@ export default function SectorRotation() {
                                             }}
                                             className={`w-full flex items-center py-2.5 px-3 text-left text-xs transition cursor-pointer rounded-xl ${
                                                 isSelected
-                                                    ? "bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 font-extrabold"
-                                                    : "hover:bg-gray-50 dark:hover:bg-white/5 text-gray-700 dark:text-gray-300 font-semibold"
+                                                    ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold"
+                                                    : "hover:bg-surface-hover text-fg font-semibold"
                                             }`}
                                         >
                                             <div className="flex items-center gap-2">

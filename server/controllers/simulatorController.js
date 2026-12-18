@@ -25,6 +25,28 @@ const { parityForward, spotFromForwardCurve, yearsBetween } = require("../utils/
 const { impliedVolatility, greeks, RISK_FREE_RATE } = require("../utils/blackScholes");
 const liveDayChain = require("../services/liveDayChain");
 const marketCache = require("../services/marketCache");
+const nseHolidayService = require("../services/nseHolidayService");
+
+// GET /api/simulator/holidays?years=2023,2026 — {date: holidayName} map for
+// the requested years, used by the calendar popover's holiday tooltip/color.
+// Years not seeded in `nse_holidays` (see that table's comment in
+// schema.sql) simply come back with no entries for that year — the
+// frontend's generic "Exchange Holiday" fallback (grey dot, no name) still
+// covers those days, it just can't show which festival it was.
+async function getHolidays(req, res) {
+    try {
+        const years = String(req.query.years || "")
+            .split(",")
+            .map((y) => parseInt(y, 10))
+            .filter((y) => Number.isFinite(y));
+        if (!years.length) return res.json({ holidays: {} });
+        const holidays = await nseHolidayService.getHolidaysForYears(years);
+        res.json({ holidays });
+    } catch (err) {
+        console.error("[simulator/holidays]", err);
+        res.status(500).json({ error: err.message });
+    }
+}
 
 // listDates scans every (trade_date, trade_time) pair for a symbol (NIFTY
 // alone is 6M+ rows after Phase 7's backfills) to compute a per-date
@@ -357,6 +379,54 @@ async function getFuturesAt(symbol, date, time) {
         return { futPrice: nearest[0].close != null ? Number(nearest[0].close) : null, futExpiry: nearest[0].expiry };
     }
     return { futPrice: null, futExpiry: null };
+}
+
+// GET /api/simulator/futures/:symbol?date=&time= — every stored future
+// contract (not just the nearest) for that historical instant, powering the
+// Simulator header's FUT dropdown (Expiry | LTP | Lots table, same shape as
+// Strategy Builder's live FUT picker). Same exact-then-nearest-snapshot
+// fallback as getFuturesAt, just grouped per expiry instead of LIMIT 1.
+async function getFuturesList(req, res) {
+    const symbol = resolveSymbol(req, res);
+    if (!symbol) return;
+    const { date, time } = req.query;
+    if (!date || !time) {
+        return res.status(400).json({ error: "date and time are required" });
+    }
+    try {
+        const [exact] = await pool.query(
+            `SELECT expiry, close, oi FROM futures_history
+             WHERE symbol = ? AND trade_date = ? AND trade_time = ?
+             ORDER BY expiry ASC`,
+            [symbol, date, time]
+        );
+        let rows = exact;
+        if (!rows.length) {
+            const [nearest] = await pool.query(
+                `SELECT f.expiry, f.close, f.oi FROM futures_history f
+                 INNER JOIN (
+                   SELECT expiry, MAX(trade_time) AS trade_time
+                   FROM futures_history
+                   WHERE symbol = ? AND trade_date = ? AND trade_time <= ?
+                   GROUP BY expiry
+                 ) latest ON latest.expiry = f.expiry AND latest.trade_time = f.trade_time
+                 WHERE f.symbol = ? AND f.trade_date = ?
+                 ORDER BY f.expiry ASC`,
+                [symbol, date, time, symbol, date]
+            );
+            rows = nearest;
+        }
+        res.json({
+            futures: rows.map((r) => ({
+                expiry: r.expiry,
+                ltp: r.close != null ? Number(r.close) : null,
+                oi: r.oi != null ? Number(r.oi) : null,
+            })),
+        });
+    } catch (err) {
+        console.error("[simulator/futures] failed:", err.message);
+        res.status(500).json({ error: "Failed to load futures list" });
+    }
 }
 
 // India VIX — same exact-then-nearest-snapshot pattern as getFuturesAt above,
@@ -1012,4 +1082,4 @@ async function getCandles(req, res) {
     }
 }
 
-module.exports = { listDates, getChainAtTime, replay, getCandles, warmDatesCache, invalidateDatesCache };
+module.exports = { listDates, getChainAtTime, replay, getCandles, getFuturesList, getHolidays, warmDatesCache, invalidateDatesCache };

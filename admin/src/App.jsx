@@ -26,6 +26,7 @@ import GoogleDriveArchive from "./pages/GoogleDriveArchive";
 import BitcoinDownloader from "./pages/BitcoinDownloader";
 import SampleDataImporter from "./pages/SampleDataImporter";
 import AdminSecurity from "./pages/AdminSecurity";
+import DayTraderAccess from "./pages/DayTraderAccess";
 
 export default function App() {
     return (
@@ -37,6 +38,7 @@ export default function App() {
                 <Route path="/payments" element={<Payments />} />
                 <Route path="/positions" element={<Positions />} />
                 <Route path="/strategies" element={<Strategies />} />
+                <Route path="/day-trader-access" element={<DayTraderAccess />} />
                 <Route path="/admin-security" element={<AdminSecurity />} />
                 <Route path="/home-page" element={<HomePage />} />
                 <Route path="/institute-access" element={<InstituteAccess />} />

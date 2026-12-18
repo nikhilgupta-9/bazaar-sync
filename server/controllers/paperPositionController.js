@@ -13,14 +13,15 @@ async function getWalletResponse(userId) {
 async function openPosition(req, res) {
     try {
         const { symbol, expiry, strike, optRight, opt_right, option_type, type, lots, side, strategyName, strategy_name, price, ltp, entry_price } = req.body;
-        const right = optRight || opt_right || option_type || type;
-        if (!symbol || !expiry || strike == null || !right || lots == null) {
-            return res.status(400).json({ error: "symbol, expiry, strike, optRight and lots are required" });
+        const right = String(optRight || opt_right || option_type || type || "").toUpperCase();
+        const isFuture = right === "FUT";
+        if (!symbol || !expiry || (!isFuture && strike == null) || !right || lots == null) {
+            return res.status(400).json({ error: "symbol, expiry, optRight, lots (and strike, unless optRight is FUT) are required" });
         }
         const position = await paperPositionService.openPosition(req.user.sub, {
             symbol,
             expiry,
-            strike,
+            strike: isFuture ? 0 : strike,
             optRight: right,
             lots: Number(lots),
             side: side || "long",
@@ -61,8 +62,10 @@ async function openStrategy(req, res) {
 
 async function closePosition(req, res) {
     try {
-        const { price, ltp } = req.body || {};
-        const position = await paperPositionService.closePosition(req.user.sub, req.params.id, "manual", price || ltp || null);
+        const { price, ltp, exitReason } = req.body || {};
+        const allowedReasons = ["manual", "stop_loss", "target"];
+        const reason = allowedReasons.includes(exitReason) ? exitReason : "manual";
+        const position = await paperPositionService.closePosition(req.user.sub, req.params.id, reason, price || ltp || null);
         const wallet = await getWalletResponse(req.user.sub);
         res.json({ position, wallet });
     } catch (err) {
@@ -104,7 +107,8 @@ async function placeOrder(req, res) {
             lots, stopLossPrice, stop_loss_price, targetPrice, target_price,
             trailingSl, trailing_sl, strategyName, strategy_name,
         } = req.body;
-        const right = optRight || opt_right || option_type || type;
+        const right = String(optRight || opt_right || option_type || type || "").toUpperCase();
+        const isFuture = right === "FUT";
         const oType = orderType || order_type || "LIMIT";
         const ordSide = side || "buy";
         const sl = stopLossPrice != null ? stopLossPrice : stop_loss_price;
@@ -112,14 +116,14 @@ async function placeOrder(req, res) {
         const tsl = trailingSl != null ? trailingSl : trailing_sl;
         const trig = triggerPrice != null ? triggerPrice : trigger_price;
 
-        if (!symbol || !expiry || strike == null || !right || lots == null) {
-            return res.status(400).json({ error: "symbol, expiry, strike, optRight and lots are required" });
+        if (!symbol || !expiry || (!isFuture && strike == null) || !right || lots == null) {
+            return res.status(400).json({ error: "symbol, expiry, optRight, lots (and strike, unless optRight is FUT) are required" });
         }
 
         const order = await paperPositionService.placeOrder(req.user.sub, {
             symbol,
             expiry,
-            strike,
+            strike: isFuture ? 0 : strike,
             optRight: right,
             side: ordSide,
             orderType: oType,

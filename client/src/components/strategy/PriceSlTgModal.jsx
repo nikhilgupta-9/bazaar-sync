@@ -6,55 +6,66 @@
 // "Alert + Square Off" automatically squares off the leg at market price.
 // "Alert Only" raises a toast notification while keeping the position open.
 import React, { useState, useEffect } from "react";
-import { FiX } from "react-icons/fi";
+import { FiX, FiOctagon, FiTarget } from "react-icons/fi";
 import { formatPrice } from "../../utils/format";
 import { legMultiplier } from "../../utils/payoff";
 import { SLTG_MODES } from "./sltgModes";
 
 export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
-    if (!leg) return null;
-
-    const isSell = leg.action === "sell";
-    const entry = Number(leg.premium) || 0;
+    // Hooks must run unconditionally on every render (Rules of Hooks) — the
+    // `!leg` bail-out used to sit BEFORE these useState calls, so if this
+    // component were ever kept mounted across a leg going null -> non-null
+    // (or vice versa) React would see a different number/order of hooks
+    // between renders, a real (if latent) bug fixed 2026-11-09 while this
+    // file was already being touched for the points-default/radius/mobile
+    // changes. `safeLeg` stands in for `leg` in every hook initializer below;
+    // the actual `if (!leg) return null` now happens after all hooks run.
+    const safeLeg = leg || {};
+    const isSell = safeLeg.action === "sell";
+    const entry = Number(safeLeg.premium) || 0;
     const currentLtp = ltp != null ? Number(ltp) : entry;
-    const mult = legMultiplier(leg);
+    const mult = legMultiplier(safeLeg);
 
-    // Initial mode: default to percent (StockMojo style), unless leg explicitly has absolute price only
+    // Initial mode: Points by default (2026-11-09 request) — unless the leg
+    // already has an SL/TG saved as a %, in which case re-opening it keeps
+    // showing the % tab rather than silently converting it to points.
     const [inputMode, setInputMode] = useState(
-        leg.slPrice != null && leg.slPercent == null && leg.tgPercent == null ? "price" : "percent"
+        safeLeg.slPercent != null || safeLeg.tgPercent != null ? "percent" : "points"
     );
 
     // Initial values
     const [slPercent, setSlPercent] = useState(
-        leg.slPercent != null
-            ? String(leg.slPercent)
-            : leg.slPrice != null && entry > 0
-            ? String(Math.abs(Math.round(((leg.slPrice - entry) / entry) * 100)))
+        safeLeg.slPercent != null
+            ? String(safeLeg.slPercent)
+            : safeLeg.slPrice != null && entry > 0
+            ? String(Math.abs(Math.round(((safeLeg.slPrice - entry) / entry) * 100)))
             : ""
     );
     const [tgPercent, setTgPercent] = useState(
-        leg.tgPercent != null
-            ? String(leg.tgPercent)
-            : leg.tgPrice != null && entry > 0
-            ? String(Math.abs(Math.round(((entry - leg.tgPrice) / entry) * 100)))
+        safeLeg.tgPercent != null
+            ? String(safeLeg.tgPercent)
+            : safeLeg.tgPrice != null && entry > 0
+            ? String(Math.abs(Math.round(((entry - safeLeg.tgPrice) / entry) * 100)))
             : ""
     );
 
     const [slPoints, setSlPoints] = useState(
-        leg.slPrice != null && entry > 0
-            ? String(Math.abs(Math.round((leg.slPrice - entry) * 100) / 100))
+        safeLeg.slPrice != null && entry > 0
+            ? String(Math.abs(Math.round((safeLeg.slPrice - entry) * 100) / 100))
             : ""
     );
     const [tgPoints, setTgPoints] = useState(
-        leg.tgPrice != null && entry > 0
-            ? String(Math.abs(Math.round((entry - leg.tgPrice) * 100) / 100))
+        safeLeg.tgPrice != null && entry > 0
+            ? String(Math.abs(Math.round((entry - safeLeg.tgPrice) * 100) / 100))
             : ""
     );
 
-    const [slPriceStr, setSlPriceStr] = useState(leg.slPrice != null ? String(leg.slPrice) : "");
-    const [tgPriceStr, setTgPriceStr] = useState(leg.tgPrice != null ? String(leg.tgPrice) : "");
+    const [slPriceStr, setSlPriceStr] = useState(safeLeg.slPrice != null ? String(safeLeg.slPrice) : "");
+    const [tgPriceStr, setTgPriceStr] = useState(safeLeg.tgPrice != null ? String(safeLeg.tgPrice) : "");
 
-    const [mode, setMode] = useState(leg.sltgMode || SLTG_MODES.SQUARE_OFF);
+    const [mode, setMode] = useState(safeLeg.sltgMode || SLTG_MODES.SQUARE_OFF);
+
+    if (!leg) return null;
 
     // Compute active target price and stop loss price based on current inputMode
     let activeSlPrice = null;
@@ -154,16 +165,16 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-xs" onClick={onClose}>
-            <div className="w-full max-w-md rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] p-5 shadow-2xl animate-in fade-in zoom-in-95 duration-150" onClick={(e) => e.stopPropagation()}>
+            <div className="w-full max-w-md rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] shadow-2xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
                 {/* Header */}
-                <div className="mb-4 flex items-start justify-between gap-3 border-b border-gray-100 dark:border-white/10 pb-3">
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <span className="text-base font-black text-gray-900 dark:text-white">
+                <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-gray-100 dark:border-white/10 bg-white/95 dark:bg-[#0b1420]/95 backdrop-blur-sm px-4 sm:px-5 py-3.5">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="text-sm sm:text-base font-black text-gray-900 dark:text-white">
                                 {leg.strike} {leg.type}
                             </span>
                             <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
                                     isSell
                                         ? "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200/60 dark:border-rose-900/40"
                                         : "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-900/40"
@@ -172,72 +183,80 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                 {isSell ? "SELL" : "BUY"}
                             </span>
                             <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                                ({leg.qty} {leg.qty === 1 ? "lot" : "lots"} · {mult} qty)
+                                {leg.qty} {leg.qty === 1 ? "lot" : "lots"} · {mult} qty
                             </span>
                         </div>
-                        <div className="mt-1 flex items-center gap-3 text-xs">
+                        <div className="mt-1 flex items-center gap-2 text-xs">
                             <span className="text-gray-500 dark:text-gray-400">
-                                Entry: <b className="font-mono text-gray-900 dark:text-white font-bold">{formatPrice(entry)}</b>
+                                Entry <b className="font-mono text-gray-900 dark:text-white font-bold">{formatPrice(entry)}</b>
                             </span>
-                            <span className="text-gray-300 dark:text-gray-600">|</span>
+                            <span className="text-gray-300 dark:text-gray-600">·</span>
                             <span className="text-gray-500 dark:text-gray-400">
-                                LTP: <b className="font-mono text-gray-900 dark:text-white font-bold">{formatPrice(currentLtp)}</b>
+                                LTP <b className="font-mono text-gray-900 dark:text-white font-bold">{formatPrice(currentLtp)}</b>
                             </span>
                         </div>
                     </div>
-                    <button onClick={onClose} className="rounded-lg p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 transition" aria-label="Close">
+                    <button onClick={onClose} className="shrink-0 rounded-full p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 transition" aria-label="Close">
                         <FiX size={18} />
                     </button>
                 </div>
 
+                <div className="px-4 sm:px-5 py-4">
+
                 {/* Input Mode Selector Tabs */}
-                <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-gray-100 dark:bg-[#070e17] p-1 text-xs font-bold">
+                <div className="mb-4 grid grid-cols-3 gap-1 rounded-lg bg-gray-100 dark:bg-[#070e17] p-1 text-[11px] sm:text-xs font-bold">
                     <button
                         type="button"
                         onClick={() => setInputMode("percent")}
-                        className={`rounded-lg py-1.5 transition ${
+                        className={`rounded-[5px] py-1.5 px-0.5 transition truncate ${
                             inputMode === "percent"
                                 ? "bg-white dark:bg-gray-800 text-[#1677ff] dark:text-blue-400 shadow-xs"
                                 : "text-gray-500 hover:text-gray-900 dark:hover:text-gray-200"
                         }`}
                     >
-                        % Percentage
+                        <span className="sm:hidden">%</span>
+                        <span className="hidden sm:inline">% Percentage</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setInputMode("points")}
-                        className={`rounded-lg py-1.5 transition ${
+                        className={`rounded-[5px] py-1.5 px-0.5 transition truncate ${
                             inputMode === "points"
                                 ? "bg-white dark:bg-gray-800 text-[#1677ff] dark:text-blue-400 shadow-xs"
                                 : "text-gray-500 hover:text-gray-900 dark:hover:text-gray-200"
                         }`}
                     >
-                        Points (pts)
+                        <span className="sm:hidden">Points</span>
+                        <span className="hidden sm:inline">Points (pts)</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => setInputMode("price")}
-                        className={`rounded-lg py-1.5 transition ${
+                        className={`rounded-[5px] py-1.5 px-0.5 transition truncate ${
                             inputMode === "price"
                                 ? "bg-white dark:bg-gray-800 text-[#1677ff] dark:text-blue-400 shadow-xs"
                                 : "text-gray-500 hover:text-gray-900 dark:hover:text-gray-200"
                         }`}
                     >
-                        Price (₹)
+                        <span className="sm:hidden">Price</span>
+                        <span className="hidden sm:inline">Price (₹)</span>
                     </button>
                 </div>
 
                 {/* Fields */}
-                <div className="space-y-4 mb-4">
+                <div className="space-y-3 mb-4">
                     {/* Stop Loss Section */}
-                    <div className="rounded-xl border border-rose-200/70 dark:border-rose-900/30 bg-rose-50/30 dark:bg-rose-950/10 p-3">
-                        <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-xs font-bold text-rose-700 dark:text-rose-400">
-                                🛑 Stop Loss {inputMode === "percent" ? "(%)" : inputMode === "points" ? "(Points)" : "(Price)"}
+                    <div className="rounded-lg border border-rose-200/70 dark:border-rose-900/30 bg-rose-50/40 dark:bg-rose-950/10 p-3">
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="flex items-center gap-1.5 text-xs font-bold text-rose-700 dark:text-rose-400">
+                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-100 dark:bg-rose-900/40">
+                                    <FiOctagon size={11} />
+                                </span>
+                                Stop Loss {inputMode === "percent" ? "(%)" : inputMode === "points" ? "(Points)" : "(Price)"}
                             </span>
                             {activeSlPrice != null && (
-                                <span className="text-xs font-bold font-mono text-gray-800 dark:text-gray-200">
-                                    Trigger @ ₹{activeSlPrice.toFixed(2)}
+                                <span className="rounded-full bg-white dark:bg-[#0b1420] border border-rose-200 dark:border-rose-900/40 px-2 py-0.5 text-[11px] font-bold font-mono text-gray-800 dark:text-gray-200">
+                                    @ ₹{activeSlPrice.toFixed(2)}
                                 </span>
                             )}
                         </div>
@@ -262,7 +281,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                             ? "e.g. 15"
                                             : `e.g. ${isSell ? Math.round(entry * 1.2) : Math.round(entry * 0.8)}`
                                     }
-                                    className="w-full rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-[#070e17] px-3 py-1.5 text-xs font-mono font-bold tabular-nums text-gray-900 dark:text-white outline-none focus:border-rose-500"
+                                    className="w-full rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-[#070e17] px-3 py-1.5 text-xs font-mono font-bold tabular-nums text-gray-900 dark:text-white outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/15 transition-shadow"
                                 />
                                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 pointer-events-none">
                                     {inputMode === "percent" ? "%" : inputMode === "points" ? "pts" : "₹"}
@@ -278,7 +297,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                         key={p}
                                         type="button"
                                         onClick={() => setSlPercent(String(p))}
-                                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition ${
                                             slPercent === String(p)
                                                 ? "bg-rose-600 text-white shadow-xs"
                                                 : "bg-white dark:bg-[#070e17] border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-rose-400"
@@ -297,7 +316,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                         key={pts}
                                         type="button"
                                         onClick={() => setSlPoints(String(pts))}
-                                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition ${
                                             slPoints === String(pts)
                                                 ? "bg-rose-600 text-white shadow-xs"
                                                 : "bg-white dark:bg-[#070e17] border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-rose-400"
@@ -321,14 +340,17 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                     </div>
 
                     {/* Target Section */}
-                    <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/30 bg-emerald-50/30 dark:bg-emerald-950/10 p-3">
-                        <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                                🎯 Target {inputMode === "percent" ? "(%)" : inputMode === "points" ? "(Points)" : "(Price)"}
+                    <div className="rounded-lg border border-emerald-200/70 dark:border-emerald-900/30 bg-emerald-50/40 dark:bg-emerald-950/10 p-3">
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40">
+                                    <FiTarget size={11} />
+                                </span>
+                                Target {inputMode === "percent" ? "(%)" : inputMode === "points" ? "(Points)" : "(Price)"}
                             </span>
                             {activeTgPrice != null && (
-                                <span className="text-xs font-bold font-mono text-gray-800 dark:text-gray-200">
-                                    Trigger @ ₹{activeTgPrice.toFixed(2)}
+                                <span className="rounded-full bg-white dark:bg-[#0b1420] border border-emerald-200 dark:border-emerald-900/40 px-2 py-0.5 text-[11px] font-bold font-mono text-gray-800 dark:text-gray-200">
+                                    @ ₹{activeTgPrice.toFixed(2)}
                                 </span>
                             )}
                         </div>
@@ -353,7 +375,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                             ? "e.g. 25"
                                             : `e.g. ${isSell ? Math.round(entry * 0.7) : Math.round(entry * 1.3)}`
                                     }
-                                    className="w-full rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-[#070e17] px-3 py-1.5 text-xs font-mono font-bold tabular-nums text-gray-900 dark:text-white outline-none focus:border-emerald-500"
+                                    className="w-full rounded-lg border border-gray-300 dark:border-white/10 bg-white dark:bg-[#070e17] px-3 py-1.5 text-xs font-mono font-bold tabular-nums text-gray-900 dark:text-white outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition-shadow"
                                 />
                                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 pointer-events-none">
                                     {inputMode === "percent" ? "%" : inputMode === "points" ? "pts" : "₹"}
@@ -369,7 +391,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                         key={p}
                                         type="button"
                                         onClick={() => setTgPercent(String(p))}
-                                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition ${
                                             tgPercent === String(p)
                                                 ? "bg-emerald-600 text-white shadow-xs"
                                                 : "bg-white dark:bg-[#070e17] border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-emerald-400"
@@ -388,7 +410,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                         key={pts}
                                         type="button"
                                         onClick={() => setTgPoints(String(pts))}
-                                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition ${
                                             tgPoints === String(pts)
                                                 ? "bg-emerald-600 text-white shadow-xs"
                                                 : "bg-white dark:bg-[#070e17] border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-emerald-400"
@@ -413,10 +435,10 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                 </div>
 
                 {/* SLTG Mode Option: StockMojo Parity */}
-                <div className="mb-4 rounded-xl bg-gray-50 dark:bg-[#070e17] p-2.5 border border-gray-100 dark:border-white/5">
+                <div className="mb-4 rounded-lg bg-gray-50 dark:bg-[#070e17] p-2.5 border border-gray-100 dark:border-white/5">
                     <div className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Execution Mode</div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                        <label className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition ${mode === SLTG_MODES.SQUARE_OFF ? "bg-blue-50/60 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-bold" : "border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400"}`}>
+                        <label className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition ${mode === SLTG_MODES.SQUARE_OFF ? "bg-blue-50/60 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-bold" : "border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-white/20"}`}>
                             <input
                                 type="radio"
                                 name="sltg-mode"
@@ -426,7 +448,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                             />
                             <span>Alert + Square Off</span>
                         </label>
-                        <label className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition ${mode === SLTG_MODES.ALERT ? "bg-blue-50/60 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-bold" : "border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400"}`}>
+                        <label className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition ${mode === SLTG_MODES.ALERT ? "bg-blue-50/60 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-bold" : "border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-white/20"}`}>
                             <input
                                 type="radio"
                                 name="sltg-mode"
@@ -444,7 +466,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                     <button
                         type="button"
                         onClick={onClose}
-                        className="rounded-xl border border-gray-200 dark:border-white/10 py-2.5 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 transition"
+                        className="rounded-lg border border-gray-200 dark:border-white/10 py-2.5 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 transition"
                     >
                         Cancel
                     </button>
@@ -452,7 +474,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                         type="button"
                         onClick={handleSave}
                         disabled={!canSave}
-                        className="rounded-xl bg-[#1677ff] hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition"
+                        className="rounded-lg bg-[#1677ff] hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition"
                     >
                         Save SL / Target
                     </button>
@@ -467,6 +489,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                         Remove Existing SL / Target
                     </button>
                 )}
+                </div>
             </div>
         </div>
     );

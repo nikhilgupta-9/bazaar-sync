@@ -20,6 +20,7 @@
 // upstox) — angelone/kotak are "recent window" / "one snapshot" modes with
 // no year/month range, so "clean this month" has no meaning for them.
 const { pool } = require("../config/db");
+const { guardDeleteSql } = require("../config/protectedDataWindow");
 
 const YEAR_MODE_SOURCES = new Set(["icici_breeze", "bhavcopy", "upstox"]);
 
@@ -69,18 +70,26 @@ async function cleanBeforeFetch({ source, dataType, symbolList, year, fromMonth,
                 lines.push(`${symbol}: Dhan will check credentials and fetch only missing dates`);
                 continue;
             }
-            const [r1] = await pool.query(`DELETE FROM option_chain_history WHERE symbol = ? AND trade_date BETWEEN ? AND ?`, [symbol, start, end]);
-            const [r2] = await pool.query(`DELETE FROM option_chain_coverage_summary WHERE symbol = ? AND trade_date BETWEEN ? AND ?`, [symbol, start, end]);
+            // Never delete the client's protected demo window (see
+            // config/protectedDataWindow.js) even if an admin explicitly asks
+            // to re-clean a month that overlaps it.
+            const g1 = guardDeleteSql(`DELETE FROM option_chain_history WHERE symbol = ? AND trade_date BETWEEN ? AND ?`, [symbol, start, end]);
+            const g2 = guardDeleteSql(`DELETE FROM option_chain_coverage_summary WHERE symbol = ? AND trade_date BETWEEN ? AND ?`, [symbol, start, end]);
+            const [r1] = await pool.query(g1.sql, g1.params);
+            const [r2] = await pool.query(g2.sql, g2.params);
             lines.push(`${symbol}: removed ${r1.affectedRows} option_chain_history row(s), ${r2.affectedRows} coverage-summary row(s)`);
         }
     } else if (dataType === "futures") {
         for (const symbol of symbolList) {
-            const [r1] = await pool.query(`DELETE FROM futures_history WHERE symbol = ? AND trade_date BETWEEN ? AND ?`, [symbol, start, end]);
+            const g1 = guardDeleteSql(`DELETE FROM futures_history WHERE symbol = ? AND trade_date BETWEEN ? AND ?`, [symbol, start, end]);
+            const [r1] = await pool.query(g1.sql, g1.params);
             lines.push(`${symbol}: removed ${r1.affectedRows} futures_history row(s)`);
         }
     } else if (dataType === "vix") {
-        const [r1] = await pool.query(`DELETE FROM ohlcv_data WHERE symbol = 'INDIAVIX' AND trade_date BETWEEN ? AND ?`, [start, end]);
-        const [r2] = await pool.query(`DELETE FROM ohlcv_coverage_summary WHERE symbol = 'INDIAVIX' AND trade_date BETWEEN ? AND ?`, [start, end]);
+        const g1 = guardDeleteSql(`DELETE FROM ohlcv_data WHERE symbol = 'INDIAVIX' AND trade_date BETWEEN ? AND ?`, [start, end]);
+        const g2 = guardDeleteSql(`DELETE FROM ohlcv_coverage_summary WHERE symbol = 'INDIAVIX' AND trade_date BETWEEN ? AND ?`, [start, end]);
+        const [r1] = await pool.query(g1.sql, g1.params);
+        const [r2] = await pool.query(g2.sql, g2.params);
         lines.push(`INDIAVIX: removed ${r1.affectedRows} ohlcv_data row(s), ${r2.affectedRows} coverage-summary row(s)`);
     } else {
         return null;
