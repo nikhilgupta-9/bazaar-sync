@@ -626,8 +626,12 @@ async function load52WStats() {
     if (cached52WStats && now - cached52WStatsTimestamp < CACHE_52W_STATS_TTL_MS) return cached52WStats;
     const latestDateRes = await db.query("SELECT MAX(trade_date) as max_date FROM ohlcv_data").catch(() => []);
     const maxTradeDate = latestDateRes[0]?.max_date || "2026-09-27";
+    // COUNT(DISTINCT trade_date), not COUNT(*) — ohlcv_data can hold multiple
+    // intraday rows per trade_date for some symbols (see CLAUDE.md), so a
+    // plain row count overstates how many real trading days are covered.
     const dbStats = await db.query(`
-        SELECT symbol, MIN(low) as year_low, MAX(high) as year_high, AVG(volume) as avg_vol
+        SELECT symbol, MIN(low) as year_low, MAX(high) as year_high, AVG(volume) as avg_vol,
+               COUNT(DISTINCT trade_date) as trading_days
         FROM ohlcv_data
         WHERE trade_date >= DATE_SUB(?, INTERVAL 365 DAY)
         GROUP BY symbol
@@ -724,26 +728,40 @@ async function compute52WScan() {
         const stat = statMap.get(sym);
 
         const currentPrice = Number(q.price || 0);
-        
-        // Real 52-week High and Low from historical candles
-        let yearHigh = stat ? Number(stat.year_high || 0) : (currentPrice > 0 ? currentPrice * 1.35 : 0);
-        let yearLow = stat ? Number(stat.year_low || 0) : (currentPrice > 0 ? currentPrice * 0.70 : 0);
+
+        // A real 52-week range needs real history. Most of the universe is
+        // still mid-backfill (see CLAUDE.md) and has only days/weeks of
+        // ohlcv_data, not a year — MIN_52W_TRADING_DAYS (~80% of a trading
+        // year) is the bar for calling a range genuinely "52-week". Below
+        // that bar there is NO fallback formula here on purpose: a value
+        // like `price * 1.35` would be fabricated, not real data, and this
+        // project's convention (see CLAUDE.md, trading-engine.md) is to show
+        // nothing rather than invent a number. hasFullHistory=false rows are
+        // filtered out of the scanner entirely below, not displayed as 0/—.
+        const MIN_52W_TRADING_DAYS = 200;
+        const hasFullHistory = !!stat && Number(stat.trading_days || 0) >= MIN_52W_TRADING_DAYS;
+
+        let yearHigh = hasFullHistory ? Number(stat.year_high || 0) : 0;
+        let yearLow = hasFullHistory ? Number(stat.year_low || 0) : 0;
 
         // If today's live intraday price makes a new high/low
-        if (q.high && Number(q.high) > yearHigh) {
-            yearHigh = Number(q.high);
-        }
-        if (q.low && Number(q.low) > 0 && (yearLow === 0 || Number(q.low) < yearLow)) {
-            yearLow = Number(q.low);
+        if (hasFullHistory) {
+            if (q.high && Number(q.high) > yearHigh) {
+                yearHigh = Number(q.high);
+            }
+            if (q.low && Number(q.low) > 0 && (yearLow === 0 || Number(q.low) < yearLow)) {
+                yearLow = Number(q.low);
+            }
         }
 
-        const distFromHigh = yearHigh > 0 && currentPrice > 0 ? ((yearHigh - currentPrice) / yearHigh) * 100 : 0;
-        const distFromLow = yearLow > 0 && currentPrice > 0 ? ((currentPrice - yearLow) / yearLow) * 100 : 0;
+        const distFromHigh = hasFullHistory && yearHigh > 0 && currentPrice > 0 ? ((yearHigh - currentPrice) / yearHigh) * 100 : 0;
+        const distFromLow = hasFullHistory && yearLow > 0 && currentPrice > 0 ? ((currentPrice - yearLow) / yearLow) * 100 : 0;
 
-        const isNewHighToday = stat && q.high && Number(q.high) >= Number(stat.year_high || 0) - 0.05 && Number(q.high) > 0;
-        const isNewLowToday = stat && q.low && Number(q.low) <= Number(stat.year_low || 0) + 0.05 && Number(q.low) > 0;
+        const isNewHighToday = hasFullHistory && q.high && Number(q.high) >= Number(stat.year_high || 0) - 0.05 && Number(q.high) > 0;
+        const isNewLowToday = hasFullHistory && q.low && Number(q.low) <= Number(stat.year_low || 0) + 0.05 && Number(q.low) > 0;
 
         return {
+            hasFullHistory,
             symbol: sym,
             name: isIndex ? idxMeta.name : (q.name && q.name !== "NA" ? q.name : sym),
             type: isIndex ? "index" : "stock",
@@ -766,8 +784,10 @@ async function compute52WScan() {
         };
     });
 
-    // Filter valid price items
-    const activeRecords = records.filter((r) => r.price > 0 || r.yearHigh > 0);
+    // Only symbols with a genuine 52-week range (hasFullHistory) belong in
+    // THIS scanner — a stock with a live price but no real year of history
+    // has nothing honest to show here (see hasFullHistory's comment above).
+    const activeRecords = records.filter((r) => r.hasFullHistory && (r.price > 0 || r.yearHigh > 0));
 
     const near52WHigh = activeRecords.filter((r) => r.distFromHigh <= 5.0 && r.price > 0).sort((a, b) => a.distFromHigh - b.distFromHigh);
     const near52WLow = activeRecords.filter((r) => r.distFromLow <= 5.0 && r.price > 0).sort((a, b) => a.distFromLow - b.distFromLow);
