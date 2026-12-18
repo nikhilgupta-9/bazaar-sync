@@ -1,7 +1,25 @@
 const db = require("../config/db");
 const upstoxQuotes = require("../services/upstoxQuoteService");
 const upstoxInstruments = require("../services/upstoxInstrumentMaster");
-const dhanMaster = require("../../data-downloader/dhan/instrumentMaster");
+// The server is deployed on its own (rootDirectory=server), so ../../data-downloader
+// does not exist there. Prefer the monorepo copy, fall back to the bundled one.
+let dhanMaster;
+try {
+    dhanMaster = require("../../data-downloader/dhan/instrumentMaster");
+} catch (_) {
+    dhanMaster = require("../services/dhanInstrumentMaster");
+}
+const rrgService = require("../services/rrgService");
+const profitHunterService = require("../services/profitHunterService");
+const candlestickScanner = require("../services/candlestickScannerService");
+const futureHeatmapService = require("../services/futureHeatmapService");
+const moneyFlowService = require("../services/moneyFlowService");
+const {
+    parseTimeframeSpec,
+    computeMultiTimeframeLevels,
+    aggregateOhlcvCandles,
+    computeSmcProOverlays,
+} = require("../utils/smcProMath");
 
 // 7 Major Benchmark & Sectoral Indices
 const MAJOR_INDICES = [
@@ -783,10 +801,57 @@ async function compute52WScan() {
     return responsePayload;
 }
 
+// Stale-while-revalidate cache, same pattern as the 52W scan: a cached
+// (even expired) payload returns instantly (~ms), a background refresh is
+// kicked off, and a failed refresh never clears the last good cache — it
+// just gets retried on the next hit instead of taking the page down.
+let cachedIndustryMomentum = null;
+let cachedIndustryMomentumTimestamp = 0;
+let inflightIndustryMomentum = null;
+const CACHE_INDUSTRY_MOMENTUM_TTL_MS = 10000; // 10s freshness for live prices
+
+function refreshIndustryMomentum() {
+    if (!inflightIndustryMomentum) {
+        inflightIndustryMomentum = computeIndustryMomentum()
+            .then((payload) => {
+                cachedIndustryMomentum = payload;
+                cachedIndustryMomentumTimestamp = Date.now();
+                return payload;
+            })
+            .finally(() => {
+                inflightIndustryMomentum = null;
+            });
+    }
+    return inflightIndustryMomentum;
+}
+
 /**
  * Get Industry Momentum Ranking
  */
 async function getIndustryMomentum(req, res) {
+    try {
+        let payload = cachedIndustryMomentum;
+        if (!payload) {
+            try {
+                payload = await refreshIndustryMomentum();
+            } catch (firstErr) {
+                // Cold start with no cache yet to fall back on — retry once
+                // immediately instead of surfacing a transient upstream
+                // failure (e.g. a dropped Upstox batch call) as a 500.
+                console.warn("[EquityController] industry momentum cold-start fetch failed, retrying once:", firstErr.message);
+                payload = await refreshIndustryMomentum();
+            }
+        } else if (Date.now() - cachedIndustryMomentumTimestamp >= CACHE_INDUSTRY_MOMENTUM_TTL_MS) {
+            refreshIndustryMomentum().catch((err) => console.error("[EquityController] industry momentum background refresh error:", err.message));
+        }
+        res.json(payload);
+    } catch (err) {
+        console.error("[EquityController] getIndustryMomentum error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+async function computeIndustryMomentum() {
     try {
         const symbolList = Object.keys(STOCK_METADATA);
         const quotes = await upstoxQuotes.getQuotesForSymbols(symbolList);
@@ -840,14 +905,14 @@ async function getIndustryMomentum(req, res) {
             };
         }).sort((a, b) => b.avgMomentum - a.avgMomentum);
 
-        res.json({
+        return {
             status: "success",
             timestamp: new Date().toISOString(),
             industries,
-        });
+        };
     } catch (err) {
-        console.error("[EquityController] getIndustryMomentum error:", err);
-        res.status(500).json({ error: err.message });
+        console.error("[EquityController] computeIndustryMomentum error:", err);
+        throw err;
     }
 }
 
@@ -984,12 +1049,652 @@ async function getSectorIndices(req, res) {
     }
 }
 
+/**
+ * Real Relative Rotation Graph snapshot — see services/rrgService.js header
+ * comment. Replaces the client's former 100%-synthetic buildRrgSnapshot.
+ */
+async function getRrgSnapshot(req, res) {
+    try {
+        const timeframe = req.query.timeframe === "daily" ? "daily" : "weekly";
+        const benchmark = typeof req.query.benchmark === "string" && req.query.benchmark ? req.query.benchmark : "NIFTY-INDEX";
+        const snapshot = await rrgService.buildRealRrgSnapshot({ timeframe, benchmark });
+        res.json({ status: "success", timestamp: new Date().toISOString(), ...snapshot });
+    } catch (err) {
+        console.error("[EquityController] getRrgSnapshot error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+// A body smaller than this % of the day's full high-low range counts as a
+// doji — real/body is tiny relative to the wicks on both sides. 10% is the
+// usual screener threshold for this pattern (no universal standard exists).
+const DOJI_BODY_THRESHOLD_PCT = 10;
+
+// Stale-while-revalidate cache, same pattern as the other scanners above —
+// the day's OHLC aggregate only changes once a day, live price/pChange on
+// top of it is cheap to refresh more often.
+let cachedDojiScan = null;
+let cachedDojiScanTimestamp = 0;
+let inflightDojiScan = null;
+const CACHE_DOJI_TTL_MS = 30000; // 30s freshness for the live price overlay
+
+function refreshDojiScan() {
+    if (!inflightDojiScan) {
+        inflightDojiScan = computeDojiScan()
+            .then((payload) => {
+                cachedDojiScan = payload;
+                cachedDojiScanTimestamp = Date.now();
+                return payload;
+            })
+            .finally(() => {
+                inflightDojiScan = null;
+            });
+    }
+    return inflightDojiScan;
+}
+
+/**
+ * Classify a single day's OHLC candle as a doji variant, or null when the
+ * body is too large (not a doji) or the candle has no real range to judge
+ * (open/high/low/close all missing or equal to 0 — no honest classification
+ * is possible, so this returns null rather than guessing).
+ */
+function classifyDoji(open, high, low, close) {
+    if (!(high > 0) || !(low > 0) || !(open > 0) || !(close > 0) || high < low) return null;
+    const range = high - low;
+    if (range <= 0) return null;
+
+    const body = Math.abs(close - open);
+    const bodyPct = Number(((body / range) * 100).toFixed(2));
+    if (bodyPct > DOJI_BODY_THRESHOLD_PCT) return null;
+
+    const bodyTop = Math.max(open, close);
+    const bodyBottom = Math.min(open, close);
+    const upperWick = high - bodyTop;
+    const lowerWick = bodyBottom - low;
+
+    // Variant thresholds are relative to the day's own range, not an
+    // absolute price, so they hold across a ₹20 stock and a ₹25,000 index.
+    let subtype = "standard";
+    if (upperWick <= range * 0.08 && lowerWick >= range * 0.6) {
+        subtype = "dragonfly"; // open/close near the high, long lower wick
+    } else if (lowerWick <= range * 0.08 && upperWick >= range * 0.6) {
+        subtype = "gravestone"; // open/close near the low, long upper wick
+    } else if (upperWick >= range * 0.35 && lowerWick >= range * 0.35) {
+        subtype = "long_legged"; // tiny body, long wicks on both sides
+    }
+
+    return { bodyPct, subtype, upperWick, lowerWick, range };
+}
+
+async function computeDojiScan() {
+    // 1. Universe: same F&O + major-index set the other scanners already use.
+    let fnoSet = new Set();
+    try {
+        const fnoList = await dhanMaster.listFnoStockSymbols();
+        fnoSet = new Set(fnoList.map((s) => s.toUpperCase()));
+    } catch (e) {
+        console.warn("[EquityController] Doji scan: Dhan F&O scrip master load error:", e.message);
+        fnoSet = new Set(Object.keys(FNO_SECTOR_MAP));
+    }
+    const indexMetaMap = new Map(MAJOR_INDICES.map((i) => [i.symbol.toUpperCase(), i]));
+    const universe = new Set([...fnoSet, ...indexMetaMap.keys(), ...Object.keys(STOCK_METADATA)]);
+
+    // 2. Each symbol's OWN latest stored trading day's full OHLC — NOT one
+    // global MAX(trade_date) across the whole table. Index symbols (fed
+    // live daily) and F&O stocks (backfilled in batches, lagging by weeks)
+    // do not share a common latest date in this DB, confirmed against real
+    // rows: NIFTY reaches 2026-12-08 while most stocks stop around
+    // 2026-10-30. A single global date would silently scan only the
+    // handful of symbols that happen to reach it (just the indices) and
+    // report every stock as having "no data", which looks identical to a
+    // genuinely quiet day — so each symbol gets its own latest date here.
+    // Day open = the candle at that day's earliest trade_time, day close =
+    // the candle at its latest, day high/low = MAX/MIN across every row
+    // that day (mirrors the MIN/MAX aggregate load52WStats already does).
+    const rows = await db.query(
+        `
+        SELECT t.symbol, t.trade_date, t.day_high, t.day_low, o_first.open AS day_open, o_last.close AS day_close
+        FROM (
+            SELECT symbol, trade_date, MAX(high) AS day_high, MIN(low) AS day_low,
+                   MIN(trade_time) AS first_time, MAX(trade_time) AS last_time
+            FROM ohlcv_data
+            WHERE trade_date = (SELECT MAX(d2.trade_date) FROM ohlcv_data d2 WHERE d2.symbol = ohlcv_data.symbol)
+            GROUP BY symbol, trade_date
+        ) t
+        JOIN ohlcv_data o_first ON o_first.symbol = t.symbol AND o_first.trade_date = t.trade_date AND o_first.trade_time = t.first_time
+        JOIN ohlcv_data o_last ON o_last.symbol = t.symbol AND o_last.trade_date = t.trade_date AND o_last.trade_time = t.last_time
+        `
+    ).catch(() => []);
+    const candleMap = new Map(rows.map((r) => [r.symbol.toUpperCase(), r]));
+
+    const symbolList = Array.from(universe);
+    const quotes = await upstoxQuotes.getQuotesForSymbols(symbolList).catch(() => ({}));
+
+    const results = [];
+    symbolList.forEach((sym) => {
+        const candle = candleMap.get(sym);
+        if (!candle) return; // no stored candle for this symbol at all — nothing to classify
+
+        const open = Number(candle.day_open);
+        const high = Number(candle.day_high);
+        const low = Number(candle.day_low);
+        const close = Number(candle.day_close);
+        const doji = classifyDoji(open, high, low, close);
+        if (!doji) return;
+
+        const isIndex = indexMetaMap.has(sym);
+        const idxMeta = indexMetaMap.get(sym);
+        const meta = STOCK_METADATA[sym] || {};
+        const q = quotes[sym] || { price: close, change: 0, pChange: 0, volume: 0, source: "offline" };
+
+        results.push({
+            symbol: sym,
+            name: isIndex ? idxMeta.name : (q.name && q.name !== "NA" ? q.name : sym),
+            type: isIndex ? "index" : "stock",
+            sector: isIndex ? idxMeta.sector : (meta.sector || "Equities"),
+            industry: isIndex ? idxMeta.industry : (meta.industry || "General"),
+            tradeDate: candle.trade_date,
+            open: Number(open.toFixed(2)),
+            high: Number(high.toFixed(2)),
+            low: Number(low.toFixed(2)),
+            close: Number(close.toFixed(2)),
+            bodyPct: doji.bodyPct,
+            subtype: doji.subtype,
+            price: Number(q.price || close),
+            change: Number(Number(q.change || 0).toFixed(2)),
+            pChange: Number(Number(q.pChange || 0).toFixed(2)),
+            volume: Number(q.volume || 0),
+            source: q.source || "offline",
+        });
+    });
+
+    // Most perfect doji (smallest body relative to range) first.
+    results.sort((a, b) => a.bodyPct - b.bodyPct);
+
+    const bySubtype = {
+        standard: results.filter((r) => r.subtype === "standard").length,
+        long_legged: results.filter((r) => r.subtype === "long_legged").length,
+        dragonfly: results.filter((r) => r.subtype === "dragonfly").length,
+        gravestone: results.filter((r) => r.subtype === "gravestone").length,
+    };
+
+    // No single "as of" date applies to every row — index symbols and F&O
+    // stocks are backfilled on different cadences in this DB (see the
+    // comment above), so each result carries its own tradeDate instead.
+    // latestDate is just the newest one seen, for a rough header caption.
+    const latestDate = rows.reduce((max, r) => (r.trade_date > max ? r.trade_date : max), rows[0]?.trade_date || null);
+
+    return {
+        status: "success",
+        timestamp: new Date().toISOString(),
+        latestDate,
+        bodyThresholdPct: DOJI_BODY_THRESHOLD_PCT,
+        summary: {
+            totalScanned: symbolList.length,
+            totalDoji: results.length,
+            indices: results.filter((r) => r.type === "index").length,
+            stocks: results.filter((r) => r.type === "stock").length,
+            ...bySubtype,
+        },
+        results,
+    };
+}
+
+/**
+ * Get Doji Candlestick Scanner: every symbol in the F&O + major-index
+ * universe whose latest stored daily candle classifies as a doji (open and
+ * close nearly equal, signalling indecision), with the live price overlaid.
+ */
+async function getCandlestickScanner(req, res) {
+    try {
+        const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+        const payload = await candlestickScanner.getCandlestickScan({ forceRefresh });
+        res.json(payload);
+    } catch (err) {
+        console.error("[EquityController] getCandlestickScanner error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+async function getDojiScanner(req, res) {
+    return getCandlestickScanner(req, res);
+}
+
+// Prev Day High/Low scan — same "each symbol's own latest stored full day"
+// cache-refresh shape as the Doji scanner above (see its header comment for
+// why a single global MAX(trade_date) can't be used across this DB).
+let cachedPdhPdlScan = null;
+let cachedPdhPdlScanTimestamp = 0;
+let inflightPdhPdlScan = null;
+const CACHE_PDHPDL_TTL_MS = 30000; // 30s freshness for the live price overlay
+
+function refreshPdhPdlScan() {
+    if (!inflightPdhPdlScan) {
+        inflightPdhPdlScan = computePrevDayHighLow()
+            .then((payload) => {
+                cachedPdhPdlScan = payload;
+                cachedPdhPdlScanTimestamp = Date.now();
+                return payload;
+            })
+            .finally(() => {
+                inflightPdhPdlScan = null;
+            });
+    }
+    return inflightPdhPdlScan;
+}
+
+/**
+ * Previous Day High / Low scanner for the Indian F&O + major-index
+ * universe: each symbol's latest fully-stored trading day's high/low (its
+ * "previous day" candle — see the Doji scanner's comment on why this can't
+ * assume one shared date across the whole universe) compared against the
+ * live quote, flagging anything trading above PDH, below PDL, or within a
+ * configurable proximity band of either.
+ */
+async function computePrevDayHighLow() {
+    let fnoSet = new Set();
+    try {
+        const fnoList = await dhanMaster.listFnoStockSymbols();
+        fnoSet = new Set(fnoList.map((s) => s.toUpperCase()));
+    } catch (e) {
+        console.warn("[EquityController] PDH/PDL scan: Dhan F&O scrip master load error:", e.message);
+        fnoSet = new Set(Object.keys(STOCK_METADATA));
+    }
+    const indexMetaMap = new Map(MAJOR_INDICES.map((i) => [i.symbol.toUpperCase(), i]));
+    const universe = new Set([...fnoSet, ...indexMetaMap.keys(), ...Object.keys(STOCK_METADATA)]);
+
+    const [rows, dailyHistoryRows] = await Promise.all([
+        db.query(
+            `
+            SELECT t.symbol, t.trade_date, t.last_time, t.day_high, t.day_low, o_last.close AS day_close
+            FROM (
+                SELECT symbol, trade_date, MAX(high) AS day_high, MIN(low) AS day_low, MAX(trade_time) AS last_time
+                FROM ohlcv_data
+                WHERE trade_date = (SELECT MAX(d2.trade_date) FROM ohlcv_data d2 WHERE d2.symbol = ohlcv_data.symbol)
+                GROUP BY symbol, trade_date
+            ) t
+            JOIN ohlcv_data o_last ON o_last.symbol = t.symbol AND o_last.trade_date = t.trade_date AND o_last.trade_time = t.last_time
+            `
+        ).catch(() => []),
+        db.query(
+            `
+            SELECT o.symbol, o.trade_date, MAX(o.high) AS high, MIN(o.low) AS low, MAX(o.trade_time) AS last_time
+            FROM ohlcv_data o
+            JOIN (
+                SELECT symbol, MAX(trade_date) AS mx
+                FROM ohlcv_data
+                GROUP BY symbol
+            ) m ON o.symbol = m.symbol AND o.trade_date >= DATE_SUB(m.mx, INTERVAL 65 DAY)
+            GROUP BY o.symbol, o.trade_date
+            ORDER BY o.symbol ASC, o.trade_date ASC
+            `
+        ).catch(() => []),
+    ]);
+    const candleMap = new Map(rows.map((r) => [r.symbol.toUpperCase(), r]));
+    const historyBySym = new Map();
+    for (const r of dailyHistoryRows) {
+        const symKey = r.symbol.toUpperCase();
+        if (!historyBySym.has(symKey)) historyBySym.set(symKey, []);
+        historyBySym.get(symKey).push({ ...r, close: r.high });
+    }
+
+    const symbolList = Array.from(universe);
+    const quotes = await upstoxQuotes.getQuotesForSymbols(symbolList).catch(() => ({}));
+
+    const results = [];
+    symbolList.forEach((sym) => {
+        const candle = candleMap.get(sym);
+        if (!candle) return;
+
+        const pdh = Number(candle.day_high);
+        const pdl = Number(candle.day_low);
+        if (!(pdh > 0) || !(pdl > 0)) return;
+
+        const isIndex = indexMetaMap.has(sym);
+        const idxMeta = indexMetaMap.get(sym);
+        const meta = STOCK_METADATA[sym] || {};
+        const q = quotes[sym] || { price: Number(candle.day_close), change: 0, pChange: 0, volume: 0, source: "offline" };
+        const price = Number(q.price || candle.day_close);
+        const prevTimeStr = String(candle.last_time || "15:30:00").slice(0, 8);
+        const fallbackQuoteIso = new Date(`${candle.trade_date}T${prevTimeStr}+05:30`).toISOString();
+
+        const mtf = computeMultiTimeframeLevels(historyBySym.get(sym) || []);
+        const pwh = mtf.prevWeek?.pwh ?? pdh;
+        const pwl = mtf.prevWeek?.pwl ?? pdl;
+        const pmh = mtf.prevMonth?.pmh ?? pwh;
+        const pml = mtf.prevMonth?.pml ?? pwl;
+
+        const calcHighDist = (lvl) => (lvl > 0 ? Number((((lvl - price) / lvl) * 100).toFixed(2)) : 0);
+        const calcLowDist = (lvl) => (lvl > 0 ? Number((((price - lvl) / lvl) * 100).toFixed(2)) : 0);
+
+        results.push({
+            symbol: sym,
+            name: isIndex ? idxMeta.name : (q.name && q.name !== "NA" ? q.name : sym),
+            type: isIndex ? "index" : "stock",
+            sector: isIndex ? idxMeta.sector : (meta.sector || "Equities"),
+            industry: isIndex ? idxMeta.industry : (meta.industry || "General"),
+            mcapTier: isIndex ? idxMeta.mcapTier : (meta.mcapTier || "—"),
+            isFno: !isIndex && fnoSet.has(sym),
+            prevTradeDate: candle.trade_date,
+            prevTradeTime: prevTimeStr,
+            lastTradeTime: q.lastTradeTime || fallbackQuoteIso,
+            todayOpen: q.open != null ? Number(Number(q.open).toFixed(2)) : null,
+            todayHigh: q.high != null ? Number(Number(q.high).toFixed(2)) : null,
+            todayLow: q.low != null ? Number(Number(q.low).toFixed(2)) : null,
+            pdh: Number(pdh.toFixed(2)),
+            pdl: Number(pdl.toFixed(2)),
+            distFromPdh: calcHighDist(pdh),
+            distFromPdl: calcLowDist(pdl),
+            crossedAbovePdh: price > pdh,
+            crossedBelowPdl: price < pdl,
+            pwh: Number(pwh.toFixed(2)),
+            pwl: Number(pwl.toFixed(2)),
+            prevWeekLabel: mtf.prevWeek?.label || null,
+            distFromPwh: calcHighDist(pwh),
+            distFromPwl: calcLowDist(pwl),
+            crossedAbovePwh: price > pwh,
+            crossedBelowPwl: price < pwl,
+            pmh: Number(pmh.toFixed(2)),
+            pml: Number(pml.toFixed(2)),
+            prevMonthLabel: mtf.prevMonth?.label || null,
+            distFromPmh: calcHighDist(pmh),
+            distFromPml: calcLowDist(pml),
+            crossedAbovePmh: price > pmh,
+            crossedBelowPml: price < pml,
+            price: Number(price.toFixed(2)),
+            change: Number(Number(q.change || 0).toFixed(2)),
+            pChange: Number(Number(q.pChange || 0).toFixed(2)),
+            volume: Number(q.volume || 0),
+            source: q.source || "offline",
+        });
+    });
+
+    const latestDate = rows.reduce((max, r) => (r.trade_date > max ? r.trade_date : max), rows[0]?.trade_date || null);
+    const latestQuoteTime = results.reduce((max, r) => {
+        if (!r.lastTradeTime) return max;
+        return !max || r.lastTradeTime > max ? r.lastTradeTime : max;
+    }, null);
+
+    return {
+        status: "success",
+        timestamp: new Date().toISOString(),
+        latestDate,
+        latestQuoteTime,
+        summary: {
+            totalScanned: results.length,
+            aboveHigh: results.filter((r) => r.crossedAbovePdh).length,
+            belowLow: results.filter((r) => r.crossedBelowPdl).length,
+        },
+        results,
+    };
+}
+
+async function getPrevDayHighLow(req, res) {
+    try {
+        let payload = cachedPdhPdlScan;
+        if (!payload) {
+            try {
+                payload = await refreshPdhPdlScan();
+            } catch (firstErr) {
+                console.warn("[EquityController] PDH/PDL scan cold-start fetch failed, retrying once:", firstErr.message);
+                payload = await refreshPdhPdlScan();
+            }
+        } else if (Date.now() - cachedPdhPdlScanTimestamp >= CACHE_PDHPDL_TTL_MS) {
+            refreshPdhPdlScan().catch((err) => console.error("[EquityController] PDH/PDL scan background refresh error:", err.message));
+        }
+        res.json(payload);
+    } catch (err) {
+        console.error("[EquityController] getPrevDayHighLow error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+// --- Futures Heatmap -------------------------------------------------
+/**
+ * GET /api/equity/future-heatmap?expiry=YYYY-MM-DD
+ * Real NSE F&O stock futures heatmap powered by live Upstox futures quotes +
+ * prior-day futures OI history (falling back cleanly to MySQL futures_history).
+ */
+async function getFutureHeatmap(req, res) {
+    try {
+        const expiry = String(req.query.expiry || "").trim();
+        const payload = await futureHeatmapService.getFutureHeatmapPayload({
+            expiry,
+            sectorMap: FNO_SECTOR_MAP,
+            metadataMap: STOCK_METADATA,
+        });
+        res.json(payload);
+    } catch (err) {
+        console.error("[EquityController] getFutureHeatmap error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+/**
+ * GET /api/equity/smc-chart/:symbol?tf=15m|1h|1d
+ * Powers the interactive SMC Pro v3 chart with Day (PDH/PDL), Week (PWH/PWL),
+ * Month (PMH/PML) levels and Smart Money structure overlays.
+ */
+async function getSmcChart(req, res) {
+    try {
+        const rawSym = String(req.params.symbol || "NIFTY");
+        const sym = rawSym.toUpperCase();
+        const spec = parseTimeframeSpec(req.query.tf || "15m");
+        const tf = spec.raw;
+
+        // Option / Futures contract support (e.g. NIFTY_20261215_25950_CE or "NIFTY 25950 CE")
+        const tvDatafeed = require("../routes/tvDatafeed");
+        const opt = await tvDatafeed.resolveHumanOptionInput(rawSym).catch(() => null);
+        if (opt) {
+            const toDate = new Date().toISOString().slice(0, 10);
+            const fromDate = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
+            const rawOpt = opt.right === "FUT"
+                ? await tvDatafeed.futureMinuteRows(opt, fromDate, toDate)
+                : await tvDatafeed.optionMinuteRows(opt, fromDate, toDate);
+            const istOffsetSec = 5.5 * 3600;
+            let bars;
+            if (spec.isIntraday) {
+                const step = Math.max(1, Number(spec.totalMinutes) || 15) * 60;
+                const anchorSec = 9 * 3600 + 15 * 60;
+                bars = tvDatafeed.bucketize(rawOpt, (t) => {
+                    const dayBase = Math.floor(t / 86400) * 86400;
+                    const sinceOpen = Math.max(0, t - dayBase - anchorSec);
+                    return dayBase + anchorSec + Math.floor(sinceOpen / step) * step;
+                }).map((b) => ({ ...b, time: b.time - istOffsetSec }));
+            } else {
+                bars = tvDatafeed.bucketize(rawOpt.map((r) => ({ ...r, t: r.tday })), (t) => t);
+            }
+            const candles = bars.slice(-(spec.isIntraday ? 260 : 300)).map((b) => ({
+                time: b.time,
+                open: Number(Number(b.open).toFixed(2)),
+                high: Number(Number(b.high).toFixed(2)),
+                low: Number(Number(b.low).toFixed(2)),
+                close: Number(Number(b.close).toFixed(2)),
+                volume: Math.round(b.volume || 0),
+            }));
+            const dailyMap = new Map();
+            for (const r of rawOpt) {
+                const dKey = new Date(r.tday * 1000).toISOString().slice(0, 10);
+                const cur = dailyMap.get(dKey) || { trade_date: dKey, high: r.h, low: r.l, close: r.c };
+                cur.high = Math.max(cur.high, r.h);
+                cur.low = Math.min(cur.low, r.l);
+                cur.close = r.c;
+                dailyMap.set(dKey, cur);
+            }
+            const mtfLevels = computeMultiTimeframeLevels([...dailyMap.values()]);
+            const smc = computeSmcProOverlays(candles);
+            const last = candles[candles.length - 1] || {};
+            const firstClose = candles[0]?.open || last.close || 0;
+            const chg = firstClose ? Number((last.close - firstClose).toFixed(2)) : 0;
+            const pChg = firstClose ? Number(((chg / firstClose) * 100).toFixed(2)) : 0;
+            return res.json({
+                status: "success",
+                symbol: opt.ticker,
+                displayLabel: opt.label,
+                timeframe: tf,
+                currentLtp: Number(last.close || 0),
+                change: chg,
+                pChange: pChg,
+                lastTradeTime: null,
+                source: "option_chain_history",
+                candles,
+                mtfLevels,
+                smc,
+            });
+        }
+
+        // Sector index slugs (e.g. NIFTY_IT, NIFTY_INFRA, NIFTY_50) -> Upstox live + MTF sector chart
+        const sectorMeta = sym !== "NIFTY" && sym !== "BANKNIFTY" && sym !== "FINNIFTY"
+            ? profitHunterService.resolveSectorMeta(rawSym)
+            : null;
+        if (sectorMeta) {
+            const sectorPayload = await profitHunterService.getSectorSmcChart(sectorMeta.id, tf);
+            if (sectorPayload) return res.json(sectorPayload);
+        }
+
+        const maxRow = await db.query(
+            `SELECT MAX(trade_date) AS mx FROM ohlcv_data WHERE symbol = ?`,
+            [sym]
+        );
+        const mxDate = maxRow[0]?.mx;
+        const staleDays = mxDate ? (Date.now() - Date.parse(`${mxDate}T00:00:00Z`)) / 86400000 : Infinity;
+        // Use Upstox multi-year daily/1m history when stock isn't in DB, is stale, or for D/W/M views
+        if (!mxDate || staleDays > 5 || !spec.isIntraday) {
+            const upstoxStockChart = await profitHunterService.getStockSmcChart(sym, tf).catch(() => null);
+            if (upstoxStockChart && upstoxStockChart.candles?.length) {
+                return res.json(upstoxStockChart);
+            }
+        }
+        if (!mxDate) {
+            return res.status(404).json({ error: `No OHLCV history stored for ${sym}` });
+        }
+
+        const lookbackDays = !spec.isIntraday ? 365 : (spec.totalMinutes || 15) >= 60 ? 45 : 22;
+        const [rawBars, dailyHistoryRows, quotes, indexTickRows] = await Promise.all([
+            db.query(
+                `SELECT trade_date, trade_time, open, high, low, close, volume
+                 FROM ohlcv_data
+                 WHERE symbol = ? AND trade_date >= DATE_SUB(?, INTERVAL ? DAY)
+                 ORDER BY trade_date ASC, trade_time ASC`,
+                [sym, mxDate, lookbackDays]
+            ),
+            db.query(
+                `SELECT trade_date, MAX(high) AS high, MIN(low) AS low, MAX(trade_time) AS last_time
+                 FROM ohlcv_data
+                 WHERE symbol = ? AND trade_date >= DATE_SUB(?, INTERVAL 70 DAY)
+                 GROUP BY trade_date
+                 ORDER BY trade_date ASC`,
+                [sym, mxDate]
+            ),
+            upstoxQuotes.getQuotesForSymbols([sym]).catch(() => ({})),
+            db.query(
+                `SELECT tick_date AS trade_date, tick_time AS trade_time, ltp AS open, ltp AS high, ltp AS low, ltp AS close
+                 FROM live_index_ticks
+                 WHERE symbol = ? AND tick_date > ?
+                 ORDER BY tick_date ASC, tick_time ASC
+                 LIMIT 4000`,
+                [sym, mxDate]
+            ).catch(() => []),
+        ]);
+
+        const combinedBars = indexTickRows.length ? [...rawBars, ...indexTickRows] : rawBars;
+        const maxBars = spec.isIntraday ? 260 : 300;
+        const candles = aggregateOhlcvCandles(combinedBars, spec, maxBars);
+
+        const dailyForMtf = dailyHistoryRows.map((d) => ({ ...d, close: d.high }));
+        const mtfLevels = computeMultiTimeframeLevels(dailyForMtf);
+        const smc = computeSmcProOverlays(candles);
+        const q = quotes[sym] || {};
+        const lastCandle = candles[candles.length - 1];
+
+        res.json({
+            status: "success",
+            symbol: sym,
+            timeframe: tf,
+            subMinuteNote: spec.isSubMinute
+                ? "Upstox REST history starts at 1m — showing finest available 1m resolution for sub-minute selection."
+                : null,
+            currentLtp: Number(q.price || lastCandle?.close || 0),
+            change: Number(q.change || 0),
+            pChange: Number(q.pChange || 0),
+            lastTradeTime: q.lastTradeTime || null,
+            source: q.source || "database",
+            candles,
+            mtfLevels,
+            smc,
+        });
+    } catch (err) {
+        console.error("[EquityController] getSmcChart error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+async function getSectorPerformance(req, res) {
+    try {
+        const mode = req.query.mode === "historical" ? "historical" : "live";
+        const date = typeof req.query.date === "string" && req.query.date.trim() ? req.query.date.trim() : null;
+        const payload = await profitHunterService.getSectorPerformanceSnapshot({ mode, date });
+        res.json(payload);
+    } catch (err) {
+        console.error("[EquityController] getSectorPerformance error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+async function getProfitHunter(req, res) {
+    try {
+        const payload = await profitHunterService.getProfitHunterSnapshot({
+            stockRows: cachedPdhPdlScan?.results || [],
+        });
+        res.json(payload);
+    } catch (err) {
+        console.error("[EquityController] getProfitHunter error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+async function getProfitHunterSectorStocks(req, res) {
+    try {
+        const date = typeof req.query.date === "string" && req.query.date.trim() ? req.query.date.trim() : null;
+        const payload = await profitHunterService.getSectorStocks(req.params.sectorId, { date });
+        if (!payload) {
+            return res.status(404).json({ error: `Unknown sector: ${req.params.sectorId}` });
+        }
+        res.json(payload);
+    } catch (err) {
+        console.error("[EquityController] getProfitHunterSectorStocks error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
+async function getMoneyFlow(req, res) {
+    try {
+        const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+        const payload = await moneyFlowService.getMoneyFlow({ forceRefresh });
+        res.json(payload);
+    } catch (err) {
+        console.error("[EquityController] getMoneyFlow error:", err);
+        res.status(500).json({ error: err.message });
+    }
+}
+
 module.exports = {
     getMarketMap,
     get52WeekHighLow,
     refresh52WScan,
     getIndustryMomentum,
     getMostActive,
+    getMoneyFlow,
     getSectorIndices,
+    getSectorPerformance,
+    getRrgSnapshot,
+    getCandlestickScanner,
+    getDojiScanner,
+    getPrevDayHighLow,
+    getFutureHeatmap,
+    getSmcChart,
+    getProfitHunter,
+    getProfitHunterSectorStocks,
     STOCK_METADATA,
 };
