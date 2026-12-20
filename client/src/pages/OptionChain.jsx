@@ -654,15 +654,14 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     const effectiveAtmStrike = data?.atmStrike ?? null;
     const rawRows = useMemo(() => data?.rows || [], [data]);
 
-    // Compute max OI & max Volume for CE and PE across the active set
-    const { maxCeOi, maxPeOi, maxCeVol, maxPeVol, maxTotalVolStrike, filteredRows, totals } = useMemo(() => {
+    // Compute max OI & top-3 Call/Put Volume ranks (StockMojo-style graded green/red shades)
+    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, filteredRows, totals } = useMemo(() => {
         if (!rawRows.length) {
             return {
                 maxCeOi: 1,
                 maxPeOi: 1,
-                maxCeVol: 0,
-                maxPeVol: 0,
-                maxTotalVolStrike: null,
+                ceVolRankMap: new Map(),
+                peVolRankMap: new Map(),
                 filteredRows: [],
                 totals: null,
             };
@@ -687,16 +686,14 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
 
         let maxCe = 0;
         let maxPe = 0;
-        let maxCeV = 0;
-        let maxPeV = 0;
-        let maxTotV = 0;
-        let maxTotVStrike = null;
         let totCeOi = 0;
         let totPeOi = 0;
         let totCeOiChg = 0;
         let totPeOiChg = 0;
         let totCeVol = 0;
         let totPeVol = 0;
+        const ceVols = [];
+        const peVols = [];
 
         for (const r of rows) {
             const ceOi = Number(r.ce?.oi) || 0;
@@ -705,16 +702,11 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             const peOiChg = Number(r.pe?.oiChange) || 0;
             const ceVol = Number(r.ce?.volume) || 0;
             const peVol = Number(r.pe?.volume) || 0;
-            const totalVol = ceVol + peVol;
 
             if (ceOi > maxCe) maxCe = ceOi;
             if (peOi > maxPe) maxPe = peOi;
-            if (ceVol > maxCeV) maxCeV = ceVol;
-            if (peVol > maxPeV) maxPeV = peVol;
-            if (totalVol > maxTotV) {
-                maxTotV = totalVol;
-                maxTotVStrike = r.strike;
-            }
+            if (ceVol > 0) ceVols.push({ strike: r.strike, vol: ceVol });
+            if (peVol > 0) peVols.push({ strike: r.strike, vol: peVol });
 
             totCeOi += ceOi;
             totPeOi += peOi;
@@ -724,14 +716,22 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             totPeVol += peVol;
         }
 
+        const buildTop3Map = (list) => {
+            const map = new Map();
+            list
+                .sort((a, b) => b.vol - a.vol)
+                .slice(0, 3)
+                .forEach((item, idx) => map.set(item.strike, idx + 1));
+            return map;
+        };
+
         const calculatedPcr = totCeOi > 0 ? (totPeOi / totCeOi).toFixed(2) : "-";
 
         return {
             maxCeOi: maxCe || 1,
             maxPeOi: maxPe || 1,
-            maxCeVol: maxCeV,
-            maxPeVol: maxPeV,
-            maxTotalVolStrike: maxTotV > 0 ? maxTotVStrike : null,
+            ceVolRankMap: buildTop3Map(ceVols),
+            peVolRankMap: buildTop3Map(peVols),
             filteredRows: rows,
             totals: {
                 ceOi: totCeOi,
@@ -1736,12 +1736,29 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     const atmOffset = effectiveAtmStrike != null ? strike - effectiveAtmStrike : 0;
                                     const atmPct = effectiveAtmStrike ? ((atmOffset / effectiveAtmStrike) * 100).toFixed(1) : 0;
 
-                                    // Highest volume highlights (row & side-specific cells)
-                                    const ceVolNum = Number(row.ce?.volume) || 0;
-                                    const peVolNum = Number(row.pe?.volume) || 0;
-                                    const isMaxCeVol = maxCeVol > 0 && ceVolNum === maxCeVol;
-                                    const isMaxPeVol = maxPeVol > 0 && peVolNum === maxPeVol;
-                                    const isMaxTotalVolRow = maxTotalVolStrike != null && strike === maxTotalVolStrike;
+                                    // Top-3 Call (green) & Put (red) volume shade ranks (StockMojo-style)
+                                    const ceVolRank = ceVolRankMap.get(strike) || 0;
+                                    const peVolRank = peVolRankMap.get(strike) || 0;
+                                    const ceVolShade =
+                                        ceVolRank === 1
+                                            ? "bg-emerald-600/35 dark:bg-emerald-500/40 text-emerald-950 dark:text-emerald-50 font-black ring-1 ring-inset ring-emerald-500/55"
+                                            : ceVolRank === 2
+                                            ? "bg-emerald-500/22 dark:bg-emerald-500/25 text-emerald-900 dark:text-emerald-200 font-bold"
+                                            : ceVolRank === 3
+                                            ? "bg-emerald-500/12 dark:bg-emerald-500/14 text-emerald-800 dark:text-emerald-300 font-bold"
+                                            : ceItm
+                                            ? "font-bold text-fg-muted bg-amber-500/[0.045] dark:bg-amber-400/[0.06]"
+                                            : "font-bold text-fg-muted";
+                                    const peVolShade =
+                                        peVolRank === 1
+                                            ? "bg-rose-600/35 dark:bg-rose-500/40 text-rose-950 dark:text-rose-50 font-black ring-1 ring-inset ring-rose-500/55"
+                                            : peVolRank === 2
+                                            ? "bg-rose-500/22 dark:bg-rose-500/25 text-rose-900 dark:text-rose-200 font-bold"
+                                            : peVolRank === 3
+                                            ? "bg-rose-500/12 dark:bg-rose-500/14 text-rose-800 dark:text-rose-300 font-bold"
+                                            : peItm
+                                            ? "font-bold text-fg-muted bg-amber-500/[0.045] dark:bg-amber-400/[0.06]"
+                                            : "font-bold text-fg-muted";
 
                                     return (
                                         <tr
@@ -1750,8 +1767,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             className={`group ${
                                                 isAtm
                                                     ? "oc-atm-row bg-emerald-500/12 dark:bg-emerald-500/18 font-semibold border-y-2 border-emerald-500/75"
-                                                    : isMaxTotalVolRow
-                                                    ? "bg-slate-900/[0.11] dark:bg-black/55 font-semibold"
                                                     : isEpmLower || isEpmUpper
                                                     ? "border-y border-dashed border-purple-400/70 dark:border-purple-500/60"
                                                     : ""
@@ -1817,14 +1832,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.volume && (
                                                         <td
-                                                            title={isMaxCeVol ? "Highest Call Volume strike" : undefined}
-                                                            className={`px-2.5 py-2 text-right whitespace-nowrap ${
-                                                                isMaxCeVol
-                                                                    ? "bg-slate-900/20 dark:bg-black/75 font-black text-fg ring-1 ring-inset ring-emerald-500/50"
-                                                                    : ceItm
-                                                                    ? "font-bold text-fg-muted bg-amber-500/[0.045] dark:bg-amber-400/[0.06]"
-                                                                    : "font-bold text-fg-muted"
-                                                            }`}
+                                                            title={ceVolRank ? `#${ceVolRank} Highest Call Volume` : undefined}
+                                                            className={`px-2.5 py-2 text-right whitespace-nowrap ${ceVolShade}`}
                                                         >
                                                             {row.ce?.volume != null ? fmtQty(row.ce.volume) : "-"}
                                                         </td>
@@ -2067,14 +2076,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.volume && (
                                                         <td
-                                                            title={isMaxPeVol ? "Highest Put Volume strike" : undefined}
-                                                            className={`px-2.5 py-2 text-left whitespace-nowrap ${
-                                                                isMaxPeVol
-                                                                    ? "bg-slate-900/20 dark:bg-black/75 font-black text-fg ring-1 ring-inset ring-rose-500/50"
-                                                                    : peItm
-                                                                    ? "font-bold text-fg-muted bg-amber-500/[0.045] dark:bg-amber-400/[0.06]"
-                                                                    : "font-bold text-fg-muted"
-                                                            }`}
+                                                            title={peVolRank ? `#${peVolRank} Highest Put Volume` : undefined}
+                                                            className={`px-2.5 py-2 text-left whitespace-nowrap ${peVolShade}`}
                                                         >
                                                             {row.pe?.volume != null ? fmtQty(row.pe.volume) : "-"}
                                                         </td>
