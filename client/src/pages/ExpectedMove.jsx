@@ -16,6 +16,7 @@ import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
 import { formatPrice } from "../utils/format";
 import { daysUntilExpiry } from "../utils/blackScholes";
 import ThemeSelect from "../components/ThemeSelect";
+import SymbolPickerDropdown from "../components/SymbolPickerDropdown";
 
 const QUICK_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
 const HORIZON_OPTIONS = [
@@ -228,16 +229,6 @@ export default function ExpectedMove() {
         return list;
     }, [epmData?.strikes, sortState, calibrated]);
 
-    const otherIndices = useMemo(() => {
-        const quickSet = new Set(QUICK_SYMBOLS);
-        return (symbolList.indices || []).filter((s) => !quickSet.has(s));
-    }, [symbolList.indices]);
-    const mcxSymbols = useMemo(
-        () => (symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS),
-        [symbolList.mcx]
-    );
-    const stockSymbols = useMemo(() => symbolList.stocks || [], [symbolList.stocks]);
-
     return (
         <div className="min-h-screen bg-page text-fg transition-colors duration-200">
             <div className="w-full px-[20px] py-4 sm:py-6 flex flex-col gap-4">
@@ -268,79 +259,13 @@ export default function ExpectedMove() {
                             </div>
                         </div>
 
-                        {/* Symbol Pills (Indices + MCX) + Refresh */}
+                        {/* Symbol Picker (Index / MCX / Stocks tabs — same dropdown as Option Chain) + Refresh */}
                         <div className="flex flex-wrap items-center gap-1.5">
-                            {QUICK_SYMBOLS.map((sym) => {
-                                const isActive = symbol === sym;
-                                return (
-                                    <button
-                                        key={sym}
-                                        type="button"
-                                        onClick={() => handleSymbolChange(sym)}
-                                        aria-pressed={isActive}
-                                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                            isActive
-                                                ? "bg-sky-600 text-white shadow-sm"
-                                                : "bg-surface-muted text-fg-muted hover:text-fg hover:bg-surface-raised border border-line"
-                                        }`}
-                                    >
-                                        {sym}
-                                    </button>
-                                );
-                            })}
-
-                            {mcxSymbols.length > 0 && (
-                                <span className="w-px self-stretch bg-line mx-0.5" aria-hidden="true" />
-                            )}
-
-                            {mcxSymbols.map((sym) => {
-                                const isActive = symbol === sym;
-                                return (
-                                    <button
-                                        key={sym}
-                                        type="button"
-                                        onClick={() => handleSymbolChange(sym)}
-                                        aria-pressed={isActive}
-                                        title={`${sym} (MCX)`}
-                                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                            isActive
-                                                ? "bg-amber-600 text-white shadow-sm"
-                                                : "bg-surface-muted text-fg-muted hover:text-fg hover:bg-surface-raised border border-line"
-                                        }`}
-                                    >
-                                        {sym}
-                                    </button>
-                                );
-                            })}
-
-                            {(otherIndices.length > 0 || stockSymbols.length > 0) && (
-                                <ThemeSelect
-                                    aria-label="Select index or equity symbol"
-                                    value={QUICK_SYMBOLS.includes(symbol) || mcxSymbols.includes(symbol) ? "" : symbol}
-                                    onChange={(e) => e.target.value && handleSymbolChange(e.target.value)}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface-muted border border-line text-fg max-w-[160px]"
-                                >
-                                    <option value="">F&O Stocks...</option>
-                                    {otherIndices.length > 0 && (
-                                        <optgroup label="Indices">
-                                            {otherIndices.map((s) => (
-                                                <option key={s} value={s}>
-                                                    {s}
-                                                </option>
-                                            ))}
-                                        </optgroup>
-                                    )}
-                                    {stockSymbols.length > 0 && (
-                                        <optgroup label="F&O Stocks">
-                                            {stockSymbols.map((s) => (
-                                                <option key={s} value={s}>
-                                                    {s}
-                                                </option>
-                                            ))}
-                                        </optgroup>
-                                    )}
-                                </ThemeSelect>
-                            )}
+                            <SymbolPickerDropdown
+                                symbol={symbol}
+                                symbolList={symbolList}
+                                onSelect={handleSymbolChange}
+                            />
 
                             <button
                                 type="button"
