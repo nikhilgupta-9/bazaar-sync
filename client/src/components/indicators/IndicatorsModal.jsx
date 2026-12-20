@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import { FiSearch, FiX, FiCheck, FiSliders, FiLayers } from "react-icons/fi";
+import { useTheme } from "../../context/ThemeContext";
+import OrderFlowBadge from "../OrderFlowBadge";
 import { INDICATOR_CATEGORIES, INDICATORS, INDICATOR_TEMPLATES } from "./indicatorLibrary";
 
 // TradingView + VolumeLens-styled Indicators dialog for TradingViewChart.jsx.
@@ -16,6 +18,7 @@ export default function IndicatorsModal({
     onApplyTemplate,
     onClearAll,
 }) {
+    const { isDark } = useTheme();
     const [query, setQuery] = useState("");
     const [activeCategory, setActiveCategory] = useState("all");
 
@@ -213,29 +216,34 @@ export default function IndicatorsModal({
                                                 }`}
                                                 onClick={() => (isOn ? onRemove(ind.id) : onAdd(ind))}
                                             >
-                                                <div className="min-w-0">
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span className="text-sm font-normal leading-5">{ind.label}</span>
-                                                        {ind.custom && (
-                                                            <span
-                                                                className="rounded-[3px] px-1.5 py-0.5 text-micro font-medium uppercase leading-none tracking-[0.4px]"
-                                                                style={{
-                                                                    backgroundColor: "var(--tv-tb-active-bg)",
-                                                                    color: "var(--tv-tb-active-text)",
-                                                                }}
-                                                            >
-                                                                AI
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div
-                                                        className="truncate text-xs font-normal leading-4"
-                                                        style={{
-                                                            color: isOn ? "currentColor" : "var(--tv-tb-text-muted)",
-                                                            opacity: isOn ? 0.85 : 1,
-                                                        }}
-                                                    >
-                                                        {ind.description}
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    {ind.category === "order_flow" && (
+                                                        <OrderFlowBadge id={ind.id} active={isOn} isDark={isDark} />
+                                                    )}
+                                                    <div className="min-w-0">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className="text-sm font-normal leading-5">{ind.label}</span>
+                                                            {ind.custom && (
+                                                                <span
+                                                                    className="rounded-[3px] px-1.5 py-0.5 text-micro font-medium uppercase leading-none tracking-[0.4px]"
+                                                                    style={{
+                                                                        backgroundColor: "var(--tv-tb-active-bg)",
+                                                                        color: "var(--tv-tb-active-text)",
+                                                                    }}
+                                                                >
+                                                                    AI
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div
+                                                            className="truncate text-xs font-normal leading-4"
+                                                            style={{
+                                                                color: isOn ? "currentColor" : "var(--tv-tb-text-muted)",
+                                                                opacity: isOn ? 0.85 : 1,
+                                                            }}
+                                                        >
+                                                            {ind.description}
+                                                        </div>
                                                     </div>
                                                 </div>
                                                 <div className="flex shrink-0 items-center gap-1.5">

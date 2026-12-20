@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { FiSettings, FiX, FiRotateCcw, FiZoomIn, FiZoomOut, FiRefreshCw } from "react-icons/fi";
+import { FiSettings, FiX, FiRotateCcw, FiZoomIn, FiZoomOut, FiRefreshCw, FiExternalLink, FiLayers } from "react-icons/fi";
 import { useTheme } from "../context/ThemeContext";
 import { formatReadableContract } from "../lib/tvDatafeed";
+import OrderFlowBadge from "./OrderFlowBadge";
+import { ORDER_FLOW_VISUALS, getOptionChainUrl } from "./orderFlowConfig";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
@@ -13,12 +15,13 @@ const DEFAULT_OF_SETTINGS = {
     showDelta: true,
     showCvd: true,
     showAbsorption: true,
+    viewMode: "clean", // "clean" (VolumeLens style) | "heatmap" (filled Bid×Ask matrix)
     bidColor: "#ff1744",
     askColor: "#00c853",
     bigBuyColor: "#00c853",
     bigSellColor: "#ff1744",
     pocColor: "#ffb300",
-    bgOpacity: 0.42,
+    bgOpacity: 0.44,
     imbalanceRatio: 2.0,
     bigTradeMult: 1.35,
 };
@@ -59,7 +62,7 @@ function istDateKey(sec) {
 }
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
-    const rr = Math.min(r, w / 2, h / 2);
+    const rr = Math.max(0, Math.min(r, w / 2, h / 2));
     ctx.beginPath();
     ctx.moveTo(x + rr, y);
     ctx.arcTo(x + w, y, x + w, y + h, rr);
@@ -67,6 +70,64 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
     ctx.arcTo(x, y + h, x, y, rr);
     ctx.arcTo(x, y, x + w, y, rr);
     ctx.closePath();
+}
+
+// Smart vertical merge so Bid×Ask rows NEVER overlap on any zoom level or screen size.
+function groupCellsForDisplay(cells, yOf, minRowPx, imbalanceRatio) {
+    if (!cells.length) return { rows: [], pocPrice: 0, maxTotal: 1 };
+    const sorted = [...cells].sort((a, b) => a.price - b.price);
+    const groups = [];
+    for (const c of sorted) {
+        const y = yOf(c.price);
+        const last = groups[groups.length - 1];
+        if (!last || Math.abs(last.anchorY - y) >= minRowPx) {
+            groups.push({
+                priceSum: c.price * Math.max(1, c.total),
+                weightSum: Math.max(1, c.total),
+                anchorY: y,
+                ySum: y,
+                count: 1,
+                bid: c.bid,
+                ask: c.ask,
+                total: c.total,
+                buyImb: c.buyImb,
+                sellImb: c.sellImb,
+            });
+        } else {
+            last.priceSum += c.price * Math.max(1, c.total);
+            last.weightSum += Math.max(1, c.total);
+            last.ySum += y;
+            last.count += 1;
+            last.bid += c.bid;
+            last.ask += c.ask;
+            last.total += c.total;
+            last.buyImb = last.buyImb || c.buyImb;
+            last.sellImb = last.sellImb || c.sellImb;
+        }
+    }
+    let pocRow = groups[0];
+    let maxTotal = 1;
+    const rows = groups.map((g, idx) => {
+        const row = {
+            price: g.priceSum / g.weightSum,
+            y: g.ySum / g.count,
+            bid: g.bid,
+            ask: g.ask,
+            total: g.total,
+            buyImb: g.buyImb,
+            sellImb: g.sellImb,
+        };
+        if (idx > 0 && row.ask > 0 && row.ask >= Math.max(1, groups[idx - 1].bid) * imbalanceRatio) {
+            row.buyImb = true;
+        }
+        if (idx < groups.length - 1 && row.bid > 0 && row.bid >= Math.max(1, groups[idx + 1].ask) * imbalanceRatio) {
+            row.sellImb = true;
+        }
+        if (!pocRow || row.total > pocRow.total) pocRow = row;
+        if (row.total > maxTotal) maxTotal = row.total;
+        return row;
+    });
+    return { rows, pocPrice: pocRow ? pocRow.price : 0, maxTotal };
 }
 
 // Compute OHLCV-estimated Bid (Seller) × Ask (Buyer) footprint cells per bar.
@@ -241,6 +302,7 @@ function computeProfile(visibleBars, rows = 28) {
 export default function OrderFlowFootprintChart({
     symbol = "NIFTY",
     resolution = "15",
+    optionChainUrl = null,
     layers = null,
     onToggleLayer = null,
     onClose,
@@ -248,6 +310,7 @@ export default function OrderFlowFootprintChart({
     const { isDark } = useTheme();
     const canvasRef = useRef(null);
     const wrapRef = useRef(null);
+    const autoFittedRef = useRef(false);
     const [rawBars, setRawBars] = useState([]);
     const [loading, setLoading] = useState(true);
     const [err, setErr] = useState("");
@@ -261,6 +324,18 @@ export default function OrderFlowFootprintChart({
     const wheelAccumYRef = useRef(0);
     const wheelAccumXRef = useRef(0);
     const lastZoomAtRef = useRef(0);
+    const ocUrl = optionChainUrl || getOptionChainUrl(symbol);
+
+    // Auto-fit bar count once on mount so big monitors show rich, crisp VolumeLens spacing.
+    useEffect(() => {
+        if (autoFittedRef.current || !wrapRef.current) return;
+        const w = wrapRef.current.getBoundingClientRect().width;
+        if (w >= 1760) setVisibleCount(13);
+        else if (w >= 1380) setVisibleCount(12);
+        else if (w >= 1100) setVisibleCount(11);
+        else setVisibleCount(8);
+        autoFittedRef.current = true;
+    }, []);
 
     const effective = useMemo(
         () => ({
@@ -360,7 +435,7 @@ export default function OrderFlowFootprintChart({
                 const zoomStep = wheelAccumYRef.current > 0 ? 1 : -1;
                 wheelAccumYRef.current = 0;
                 lastZoomAtRef.current = now;
-                setVisibleCount((prev) => Math.max(6, Math.min(36, prev + zoomStep)));
+                setVisibleCount((prev) => Math.max(5, Math.min(36, prev + zoomStep)));
             }
         };
         el.addEventListener("wheel", onWheel, { passive: false });
@@ -423,41 +498,52 @@ export default function OrderFlowFootprintChart({
             const rect = wrap.getBoundingClientRect();
             const width = Math.max(320, Math.floor(rect.width));
             const height = Math.max(320, Math.floor(rect.height));
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            canvas.width = width * dpr;
-            canvas.height = height * dpr;
+            const dpr = Math.min(window.devicePixelRatio || 1, 3);
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
             canvas.style.width = `${width}px`;
             canvas.style.height = `${height}px`;
 
             const ctx = canvas.getContext("2d");
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-            const bg = isDark ? "#0b1420" : "#ffffff";
-            const gridCol = isDark ? "rgba(255,255,255,0.045)" : "rgba(15,23,42,0.05)";
-            const mutedCol = isDark ? "#787b86" : "#64748b";
-            const sepCol = isDark ? "#1e293b" : "#e2e8f0";
-            const fontStack = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif';
+            const isWide = width >= 1360;
+            const isXL = width >= 1720;
+            const isClean = effective.viewMode === "clean";
+
+            const bg = isDark ? (isClean ? "#080c14" : "#0b1420") : "#ffffff";
+            const gridCol = isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.065)";
+            const vGridCol = isDark ? "rgba(255,255,255,0.032)" : "rgba(15,23,42,0.035)";
+            const mutedCol = isDark ? "#8b94a5" : "#475569";
+            const sepCol = isDark ? "#1e293b" : "#dbe3ef";
+            const fontStack = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, "Inter", sans-serif';
 
             ctx.fillStyle = bg;
             ctx.fillRect(0, 0, width, height);
 
             if (!visibleBars.length) return;
 
-            const rightAxisW = 74;
-            const profileW = effective.showProfile ? Math.min(120, width * 0.14) : 0;
-            const plotLeft = 10;
+            const rightAxisW = isXL ? 94 : isWide ? 84 : 76;
+            const profileW = effective.showProfile ? Math.round(Math.min(210, Math.max(100, width * 0.135))) : 0;
+            const plotLeft = 14;
             const plotRight = width - rightAxisW - profileW;
             const plotW = Math.max(120, plotRight - plotLeft);
 
-            const timeAxisH = 22;
-            const deltaH = effective.showDelta ? Math.round(height * 0.18) : 0;
-            const cvdH = effective.showCvd ? Math.round(height * 0.13) : 0;
-            const mainTop = 36;
+            const timeAxisH = isWide ? 26 : 22;
+            const deltaH = effective.showDelta ? Math.round(Math.min(180, height * 0.165)) : 0;
+            const cvdH = effective.showCvd ? Math.round(Math.min(145, height * 0.13)) : 0;
+            const mainTop = isWide ? 56 : 48;
             const mainBottom = height - timeAxisH - deltaH - cvdH - 12;
-            const mainH = Math.max(130, mainBottom - mainTop);
-            const volBandH = effective.showVolume ? Math.round(mainH * 0.20) : 0;
-            const candleBottom = mainBottom - volBandH - (volBandH ? 8 : 0);
-            const candleH = Math.max(100, candleBottom - mainTop);
+            const mainH = Math.max(150, mainBottom - mainTop);
+            const volBandH = effective.showVolume ? Math.round(Math.min(130, mainH * 0.21)) : 0;
+            const candleBottom = mainBottom - volBandH - (volBandH ? 10 : 0);
+            const candleH = Math.max(120, candleBottom - mainTop);
+
+            const axisFontPx = isXL ? 12 : isWide ? 11.5 : 10.5;
+            const slotW = plotW / visibleBars.length;
+            const numFontPx = slotW >= 145 ? 12.5 : slotW >= 112 ? 11.5 : slotW >= 82 ? 11 : slotW >= 60 ? 10 : 9;
+            const deltaFontPx = isXL ? 11.5 : isWide ? 11 : 10;
+            const volFontPx = slotW >= 115 ? 10.5 : slotW >= 78 ? 10 : 9;
 
             let minP = Infinity;
             let maxP = -Infinity;
@@ -465,15 +551,28 @@ export default function OrderFlowFootprintChart({
                 if (b.low < minP) minP = b.low;
                 if (b.high > maxP) maxP = b.high;
             }
-            const padP = Math.max(0.5, (maxP - minP) * 0.12);
+            const padP = Math.max(0.5, (maxP - minP) * 0.13);
             minP -= padP;
             maxP += padP;
             const pSpan = Math.max(0.01, maxP - minP);
             const yOf = (p) => mainTop + ((maxP - p) / pSpan) * candleH;
 
+            // Subtle vertical bar-slot guide lines (VolumeLens crisp alignment on big screens)
+            ctx.strokeStyle = vGridCol;
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= visibleBars.length; i++) {
+                const vx = Math.round(plotLeft + i * slotW) + 0.5;
+                ctx.beginPath();
+                ctx.moveTo(vx, mainTop - 8);
+                ctx.lineTo(vx, mainBottom);
+                ctx.stroke();
+            }
+
             // Horizontal price grid + axis
-            ctx.font = `500 10.5px ${fontStack}`;
-            const ticks = 6;
+            ctx.font = `600 ${axisFontPx}px ${fontStack}`;
+            const ticks = isXL ? 8 : isWide ? 7 : 6;
+            ctx.save();
+            ctx.setLineDash(isClean ? [3, 4] : []);
             for (let i = 0; i <= ticks; i++) {
                 const p = minP + (pSpan * i) / ticks;
                 const y = Math.round(yOf(p)) + 0.5;
@@ -487,7 +586,42 @@ export default function OrderFlowFootprintChart({
                 ctx.fillStyle = mutedCol;
                 ctx.textAlign = "left";
                 ctx.textBaseline = "middle";
-                ctx.fillText(fmtPrice(p), width - rightAxisW + 7, y);
+                ctx.fillText(fmtPrice(p), width - rightAxisW + 8, y);
+            }
+            ctx.restore();
+
+            // Subtle right-axis divider line
+            ctx.strokeStyle = sepCol;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(width - rightAxisW + 0.5, 0);
+            ctx.lineTo(width - rightAxisW + 0.5, height - timeAxisH);
+            ctx.stroke();
+
+            // VolumeLens-style colorful top-left active layer legend inside canvas
+            const legendItems = [
+                effective.showVolume && { label: "Volume", color: isDark ? "#00c853" : "#009940" },
+                effective.showDelta && { label: "Delta", color: isDark ? "#00e676" : "#059669" },
+                effective.showBigTrades && { label: "Big Trades", color: isDark ? "#00e5ff" : "#0284c7" },
+                effective.showFootprint && { label: "Footprint", color: isDark ? "#ffb300" : "#d97706" },
+                effective.showProfile && { label: "SVP", color: isDark ? "#818cf8" : "#4f46e5" },
+                effective.showCvd && { label: "CVD", color: "#2979ff" },
+                effective.showAbsorption && { label: "Absorb", color: isDark ? "#ff5252" : "#e11d48" },
+            ].filter(Boolean);
+            let lx = plotLeft + 2;
+            const ly = 11;
+            ctx.font = `700 ${isWide ? 11 : 10}px ${fontStack}`;
+            ctx.textBaseline = "middle";
+            ctx.textAlign = "left";
+            for (const item of legendItems) {
+                const lw = ctx.measureText(item.label).width;
+                if (lx + lw + 20 > plotRight) break;
+                ctx.fillStyle = item.color;
+                ctx.beginPath();
+                ctx.arc(lx + 3.5, ly, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillText(item.label, lx + 10, ly + 0.5);
+                lx += lw + 22;
             }
 
             // Session Volume Profile along right edge inside chart
@@ -537,15 +671,15 @@ export default function OrderFlowFootprintChart({
             }
 
             // Bars: Footprint Bid × Ask + Candles + Buyer/Seller pills + Big Trades + Absorption
-            const slotW = plotW / visibleBars.length;
             const showNumbers = effective.showFootprint && slotW >= 46;
             const visAvgVol =
                 visibleBars.reduce((acc, b) => acc + (b.vol || 0), 0) / Math.max(1, visibleBars.length);
             const effAvgVol = Math.min(avgVol || Infinity, visAvgVol) || visAvgVol;
+            const minRowPx = Math.max(14, numFontPx + 6);
 
             for (let i = 0; i < visibleBars.length; i++) {
                 const b = visibleBars[i];
-                const cx = plotLeft + (i + 0.5) * slotW;
+                const cx = Math.round(plotLeft + (i + 0.5) * slotW);
                 const yHigh = yOf(b.high);
                 const yLow = yOf(b.low);
                 const yOpen = yOf(b.open);
@@ -553,90 +687,164 @@ export default function OrderFlowFootprintChart({
 
                 // Hover column band
                 if (hoverIdx === i) {
-                    ctx.fillStyle = isDark ? "rgba(41, 98, 255, 0.08)" : "rgba(41, 98, 255, 0.05)";
-                    ctx.fillRect(plotLeft + i * slotW, mainTop - 6, slotW, height - mainTop + 6 - timeAxisH);
+                    ctx.fillStyle = isDark ? "rgba(41, 121, 255, 0.09)" : "rgba(41, 121, 255, 0.06)";
+                    ctx.fillRect(plotLeft + i * slotW, mainTop - 8, slotW, height - mainTop + 8 - timeAxisH);
                 }
 
-                // Candle spine (high-low wick + slim directional body)
+                // Candle spine (razor-sharp high-low wick + sleek directional body down center)
                 ctx.strokeStyle = b.isBull ? effective.askColor : effective.bidColor;
-                ctx.lineWidth = showNumbers ? 2 : 1.4;
+                ctx.lineWidth = showNumbers ? (isWide ? 2.5 : 2) : 1.6;
                 ctx.beginPath();
-                ctx.moveTo(cx, yHigh);
-                ctx.lineTo(cx, yLow);
+                ctx.moveTo(cx + 0.5, yHigh);
+                ctx.lineTo(cx + 0.5, yLow);
                 ctx.stroke();
 
-                const bodyW = showNumbers ? 5 : Math.max(5, Math.min(20, slotW * 0.55));
+                const bodyW = showNumbers ? (isXL ? 7 : isWide ? 6 : 5) : Math.max(5, Math.min(22, slotW * 0.52));
                 ctx.fillStyle = b.isBull ? effective.askColor : effective.bidColor;
                 const bodyTop = Math.min(yOpen, yClose);
-                const bodyH = Math.max(2, Math.abs(yClose - yOpen));
-                drawRoundedRect(ctx, cx - bodyW / 2, bodyTop, bodyW, bodyH, 1.5);
+                const bodyH = Math.max(3, Math.abs(yClose - yOpen));
+                drawRoundedRect(ctx, cx - Math.floor(bodyW / 2), bodyTop, bodyW, bodyH, 1.5);
                 ctx.fill();
 
-                // Footprint Bid (left / Seller) × Ask (right / Buyer) cells
-                if (effective.showFootprint && slotW >= 22) {
-                    const cellH = Math.max(12, Math.min(18, Math.max(14, yLow - yHigh) / Math.max(1, b.cells.length)));
-                    const cellW = Math.min(108, slotW * 0.90);
-                    const halfW = cellW / 2 - 2;
-                    for (const c of b.cells) {
-                        const cy = yOf(c.price);
-                        const intensity = Math.min(1, c.total / Math.max(1, b.pocVol));
-                        const isPocCell = Math.abs(c.price - b.pocPrice) < 1e-6;
+                // Footprint Bid (left / Seller) × Ask (right / Buyer) cells — zero vertical overlap!
+                if (effective.showFootprint && slotW >= 24) {
+                    const grouped = groupCellsForDisplay(b.cells, yOf, minRowPx, effective.imbalanceRatio);
+                    const cellW = Math.min(186, Math.max(46, slotW * 0.90));
+                    const halfW = cellW / 2 - (isWide ? 4 : 3);
+                    const gapMid = isWide ? 4 : 3;
+                    const rowH = Math.max(
+                        minRowPx - 1,
+                        Math.min(isXL ? 26 : isWide ? 23 : 20, Math.max(minRowPx, (yLow - yHigh) / Math.max(1, grouped.rows.length)))
+                    );
 
-                        // Left cell — Seller (Bid)
-                        ctx.globalAlpha = c.sellImb ? 0.98 : Math.min(0.86, effective.bgOpacity * (0.55 + intensity * 1.1));
-                        ctx.fillStyle = effective.bidColor;
-                        drawRoundedRect(ctx, cx - halfW - 2, cy - cellH / 2 + 1, halfW, cellH - 2, 2);
-                        ctx.fill();
+                    for (const c of grouped.rows) {
+                        const cy = Math.round(c.y);
+                        const intensity = Math.min(1, c.total / Math.max(1, grouped.maxTotal));
+                        const isPocCell = Math.abs(c.price - grouped.pocPrice) < 1e-6;
 
-                        // Right cell — Buyer (Ask)
-                        ctx.globalAlpha = c.buyImb ? 0.98 : Math.min(0.86, effective.bgOpacity * (0.55 + intensity * 1.1));
-                        ctx.fillStyle = effective.askColor;
-                        drawRoundedRect(ctx, cx + 2, cy - cellH / 2 + 1, halfW, cellH - 2, 2);
-                        ctx.fill();
-                        ctx.globalAlpha = 1;
+                        if (isClean) {
+                            // VolumeLens Clean mode: crisp amber POC glow strip + highlight only imbalances
+                            if (isPocCell) {
+                                ctx.fillStyle = isDark ? "rgba(255, 179, 0, 0.22)" : "rgba(255, 179, 0, 0.20)";
+                                drawRoundedRect(ctx, cx - halfW - gapMid, cy - rowH / 2 + 1, cellW, rowH - 2, 3);
+                                ctx.fill();
+                                ctx.strokeStyle = effective.pocColor;
+                                ctx.lineWidth = 1.4;
+                                ctx.stroke();
 
-                        // Amber POC box around highest-volume price row
-                        if (isPocCell) {
-                            ctx.strokeStyle = effective.pocColor;
-                            ctx.lineWidth = 1.7;
-                            drawRoundedRect(ctx, cx - halfW - 2.5, cy - cellH / 2 + 0.5, cellW + 1, cellH - 1, 2.5);
-                            ctx.stroke();
-                        }
+                                // Signature VolumeLens amber ▸ POC pointer on left
+                                ctx.fillStyle = effective.pocColor;
+                                const tx = cx - halfW - gapMid - 9;
+                                ctx.beginPath();
+                                ctx.moveTo(tx, cy - 4);
+                                ctx.lineTo(tx + 5.5, cy);
+                                ctx.lineTo(tx, cy + 4);
+                                ctx.closePath();
+                                ctx.fill();
+                            } else {
+                                if (c.sellImb) {
+                                    ctx.fillStyle = isDark ? "rgba(255, 23, 68, 0.34)" : "rgba(255, 23, 68, 0.18)";
+                                    drawRoundedRect(ctx, cx - halfW - gapMid, cy - rowH / 2 + 1.5, halfW, rowH - 3, 2.5);
+                                    ctx.fill();
+                                } else if (intensity > 0.55) {
+                                    ctx.fillStyle = isDark ? "rgba(255, 255, 255, 0.045)" : "rgba(15, 23, 42, 0.04)";
+                                    drawRoundedRect(ctx, cx - halfW - gapMid, cy - rowH / 2 + 1.5, halfW, rowH - 3, 2.5);
+                                    ctx.fill();
+                                }
+                                if (c.buyImb) {
+                                    ctx.fillStyle = isDark ? "rgba(0, 200, 83, 0.34)" : "rgba(0, 200, 83, 0.18)";
+                                    drawRoundedRect(ctx, cx + gapMid, cy - rowH / 2 + 1.5, halfW, rowH - 3, 2.5);
+                                    ctx.fill();
+                                } else if (intensity > 0.55) {
+                                    ctx.fillStyle = isDark ? "rgba(255, 255, 255, 0.045)" : "rgba(15, 23, 42, 0.04)";
+                                    drawRoundedRect(ctx, cx + gapMid, cy - rowH / 2 + 1.5, halfW, rowH - 3, 2.5);
+                                    ctx.fill();
+                                }
+                            }
 
-                        if (showNumbers && cellH >= 11) {
-                            // Seller (Bid) number on LEFT
-                            ctx.font = `700 10px ${fontStack}`;
-                            ctx.fillStyle = c.sellImb ? "#ffffff" : isDark ? "#ffd6dc" : "#880e4f";
-                            ctx.textAlign = "right";
-                            ctx.textBaseline = "middle";
-                            ctx.fillText(fmtVol(c.bid), cx - 5, cy + 0.5);
+                            if (showNumbers) {
+                                ctx.font = `700 ${numFontPx}px ${fontStack}`;
+                                ctx.textBaseline = "middle";
 
-                            // Buyer (Ask) number on RIGHT
-                            ctx.font = `700 10px ${fontStack}`;
-                            ctx.fillStyle = c.buyImb ? "#ffffff" : isDark ? "#b9f6ca" : "#005224";
-                            ctx.textAlign = "left";
-                            ctx.fillText(fmtVol(c.ask), cx + 5, cy + 0.5);
+                                // Seller (Bid) on LEFT — crisp white/high-contrast (VolumeLens look)
+                                ctx.textAlign = "right";
+                                ctx.fillStyle = c.sellImb
+                                    ? isDark ? "#ff8a80" : "#b91c1c"
+                                    : isPocCell
+                                      ? isDark ? "#ffe082" : "#92400e"
+                                      : isDark ? "#e2e8f0" : "#1e293b";
+                                ctx.fillText(fmtVol(c.bid), cx - gapMid - (isWide ? 4 : 2), cy + 0.5);
+
+                                // Buyer (Ask) on RIGHT
+                                ctx.textAlign = "left";
+                                ctx.fillStyle = c.buyImb
+                                    ? isDark ? "#69f0ae" : "#047857"
+                                    : isPocCell
+                                      ? isDark ? "#ffe082" : "#92400e"
+                                      : isDark ? "#e2e8f0" : "#1e293b";
+                                ctx.fillText(fmtVol(c.ask), cx + gapMid + (isWide ? 4 : 2), cy + 0.5);
+                            }
+                        } else {
+                            // Heatmap mode: vibrant filled Bid×Ask rounded matrix
+                            ctx.globalAlpha = c.sellImb ? 0.96 : Math.min(0.84, effective.bgOpacity * (0.50 + intensity * 1.05));
+                            ctx.fillStyle = effective.bidColor;
+                            drawRoundedRect(ctx, cx - halfW - gapMid, cy - rowH / 2 + 1, halfW, rowH - 2, 2.5);
+                            ctx.fill();
+
+                            ctx.globalAlpha = c.buyImb ? 0.96 : Math.min(0.84, effective.bgOpacity * (0.50 + intensity * 1.05));
+                            ctx.fillStyle = effective.askColor;
+                            drawRoundedRect(ctx, cx + gapMid, cy - rowH / 2 + 1, halfW, rowH - 2, 2.5);
+                            ctx.fill();
+                            ctx.globalAlpha = 1;
+
+                            if (isPocCell) {
+                                ctx.strokeStyle = effective.pocColor;
+                                ctx.lineWidth = 1.8;
+                                drawRoundedRect(ctx, cx - halfW - gapMid - 0.5, cy - rowH / 2 + 0.5, cellW + 1, rowH - 1, 3);
+                                ctx.stroke();
+
+                                ctx.fillStyle = effective.pocColor;
+                                const tx = cx - halfW - gapMid - 8;
+                                ctx.beginPath();
+                                ctx.moveTo(tx, cy - 3.5);
+                                ctx.lineTo(tx + 5, cy);
+                                ctx.lineTo(tx, cy + 3.5);
+                                ctx.closePath();
+                                ctx.fill();
+                            }
+
+                            if (showNumbers) {
+                                ctx.font = `700 ${numFontPx}px ${fontStack}`;
+                                ctx.textBaseline = "middle";
+                                ctx.fillStyle = c.sellImb ? "#ffffff" : isDark ? "#ffe4e6" : "#881337";
+                                ctx.textAlign = "right";
+                                ctx.fillText(fmtVol(c.bid), cx - gapMid - (isWide ? 4 : 2), cy + 0.5);
+
+                                ctx.fillStyle = c.buyImb ? "#ffffff" : isDark ? "#dcfce7" : "#064e3b";
+                                ctx.textAlign = "left";
+                                ctx.fillText(fmtVol(c.ask), cx + gapMid + (isWide ? 4 : 2), cy + 0.5);
+                            }
                         }
                     }
 
-                    // Top micro badge: Up/Down arrow + Δ delta pill (clean & readable!)
-                    if (slotW >= 42) {
-                        const labelText = `${b.isBull ? "▲" : "▼"} ${fmtSigned(b.delta)}`;
-                        const pillW = Math.min(slotW - 6, 62);
-                        const pillH = 15;
-                        const pillY = Math.max(4, yHigh - 22);
-                        drawRoundedRect(ctx, cx - pillW / 2, pillY, pillW, pillH, 3);
+                    // Top micro badge: Up/Down arrow + Δ delta pill (scaled crisp for big screens)
+                    if (slotW >= 44) {
+                        const labelText = `Δ ${fmtSigned(b.delta)}`;
+                        const pillH = isWide ? 19 : 16;
+                        const pillW = Math.min(slotW - 6, isXL ? 86 : isWide ? 78 : 64);
+                        const pillY = Math.max(mainTop - 26, yHigh - (isWide ? 28 : 24));
+                        drawRoundedRect(ctx, cx - pillW / 2, pillY, pillW, pillH, 4);
                         ctx.fillStyle = b.delta >= 0
-                            ? isDark ? "rgba(0, 200, 83, 0.32)" : "rgba(0, 200, 83, 0.20)"
-                            : isDark ? "rgba(255, 23, 68, 0.32)" : "rgba(255, 23, 68, 0.20)";
+                            ? isDark ? "rgba(0, 200, 83, 0.24)" : "rgba(0, 200, 83, 0.16)"
+                            : isDark ? "rgba(255, 23, 68, 0.24)" : "rgba(255, 23, 68, 0.16)";
                         ctx.fill();
                         ctx.strokeStyle = b.delta >= 0 ? effective.askColor : effective.bidColor;
-                        ctx.globalAlpha = 0.78;
+                        ctx.globalAlpha = 0.72;
                         ctx.lineWidth = 1;
                         ctx.stroke();
                         ctx.globalAlpha = 1;
 
-                        ctx.font = `700 9.5px ${fontStack}`;
+                        ctx.font = `700 ${deltaFontPx}px ${fontStack}`;
                         ctx.fillStyle = b.delta >= 0
                             ? isDark ? "#69f0ae" : "#00702e"
                             : isDark ? "#ff8a80" : "#c51162";
@@ -645,76 +853,83 @@ export default function OrderFlowFootprintChart({
                         ctx.fillText(labelText, cx, pillY + pillH / 2 + 0.5);
                     }
 
-                    // Bottom micro badge: Seller vs Buyer numbers + pressure bar (never overlaps cells!)
-                    if (slotW >= 54) {
-                        const barW = Math.min(slotW - 8, 72);
-                        const barY = Math.min(candleBottom - 14, yLow + 8);
-                        // Buyer / Seller split numbers
-                        ctx.font = `700 9px ${fontStack}`;
+                    // Bottom micro badge: Seller vs Buyer numbers + pressure bar (never overlaps cells or volume!)
+                    if (slotW >= 56) {
+                        const barW = Math.min(slotW - 10, isXL ? 108 : isWide ? 94 : 74);
+                        const barY = Math.min(candleBottom - 20, yLow + 10);
+                        const sellW = barW * ((100 - b.buyPct) / 100);
+                        ctx.fillStyle = effective.bidColor;
+                        drawRoundedRect(ctx, cx - barW / 2, barY, sellW, 3.5, 1.5);
+                        ctx.fill();
+                        ctx.fillStyle = effective.askColor;
+                        drawRoundedRect(ctx, cx - barW / 2 + sellW, barY, barW - sellW, 3.5, 1.5);
+                        ctx.fill();
+
+                        ctx.font = `700 ${volFontPx}px ${fontStack}`;
                         ctx.textBaseline = "top";
                         ctx.textAlign = "right";
                         ctx.fillStyle = isDark ? "#ff8a80" : "#c51162";
-                        ctx.fillText(fmtVol(b.sellVol), cx - 3, barY + 4.5);
+                        ctx.fillText(fmtVol(b.sellVol), cx - 4, barY + 6);
                         ctx.textAlign = "left";
                         ctx.fillStyle = isDark ? "#69f0ae" : "#00702e";
-                        ctx.fillText(fmtVol(b.buyVol), cx + 3, barY + 4.5);
-                        // Mini tug-of-war ratio bar
-                        const sellW = barW * ((100 - b.buyPct) / 100);
-                        ctx.fillStyle = effective.bidColor;
-                        ctx.fillRect(cx - barW / 2, barY, sellW, 3);
-                        ctx.fillStyle = effective.askColor;
-                        ctx.fillRect(cx - barW / 2 + sellW, barY, barW - sellW, 3);
+                        ctx.fillText(fmtVol(b.buyVol), cx + 4, barY + 6);
                     }
                 }
 
-                // Big Trades badge placed cleanly ABOVE the Δ pill (never covers Bid×Ask numbers!)
+                // Glowing circular Big Trades bubble placed cleanly ABOVE the Δ pill (never covers numbers!)
                 const isVisBig = b.isBig || (effAvgVol > 0 && b.vol >= effAvgVol * Math.max(1.15, effective.bigTradeMult * 0.92));
                 if (effective.showBigTrades && isVisBig) {
                     const bubCol = b.isBull ? effective.bigBuyColor : effective.bigSellColor;
-                    const by = Math.max(12, yHigh - (effective.showFootprint && slotW >= 42 ? 32 : 16));
-                    const bw = 38;
-                    const bh = 14;
+                    const by = Math.max(mainTop - 38, yHigh - (effective.showFootprint && slotW >= 44 ? (isWide ? 42 : 36) : 18));
+                    const bw = isWide ? 48 : 42;
+                    const bh = isWide ? 18 : 16;
                     ctx.save();
-                    drawRoundedRect(ctx, cx - bw / 2, by - bh / 2, bw, bh, 7);
+                    ctx.shadowColor = bubCol;
+                    ctx.shadowBlur = isDark ? 10 : 4;
+                    drawRoundedRect(ctx, cx - bw / 2, by - bh / 2, bw, bh, bh / 2);
                     ctx.fillStyle = bubCol;
                     ctx.fill();
-                    ctx.strokeStyle = isDark ? "#0b1420" : "#ffffff";
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = isDark ? "rgba(255,255,255,0.65)" : "#ffffff";
                     ctx.lineWidth = 1.2;
                     ctx.stroke();
                     ctx.fillStyle = "#ffffff";
-                    ctx.font = `700 8.5px ${fontStack}`;
+                    ctx.font = `800 ${isWide ? 9.5 : 8.5}px ${fontStack}`;
                     ctx.textAlign = "center";
                     ctx.textBaseline = "middle";
-                    ctx.fillText(`● ${fmtVol(b.vol)}`, cx, by + 0.5);
+                    ctx.fillText(fmtVol(b.vol), cx, by + 0.5);
                     ctx.restore();
                 }
 
-                // Absorption / Exhaustion diamond marker cleanly below mini bar
+                // Absorption / Exhaustion diamond marker cleanly below mini bar (never touches numbers)
                 const isVisAbsorb =
                     b.isAbsorption ||
                     (effAvgVol > 0 && b.vol >= effAvgVol * 1.1 && Math.abs(b.close - b.open) <= Math.max(0.01, b.high - b.low) * 0.45);
                 if (effective.showAbsorption && isVisAbsorb) {
-                    const ay = Math.min(candleBottom - 2, yLow + (effective.showFootprint && slotW >= 54 ? 26 : 12));
-                    ctx.save();
-                    ctx.fillStyle = b.isBull ? effective.bigBuyColor : effective.bigSellColor;
-                    ctx.beginPath();
-                    ctx.moveTo(cx, ay - 4.5);
-                    ctx.lineTo(cx + 4.5, ay);
-                    ctx.lineTo(cx, ay + 4.5);
-                    ctx.lineTo(cx - 4.5, ay);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.restore();
+                    const baseAy = yLow + (effective.showFootprint && slotW >= 56 ? 34 : 14);
+                    const ay = Math.min(candleBottom - 3, baseAy);
+                    if (ay > yLow + 22 || !effective.showFootprint) {
+                        ctx.save();
+                        ctx.fillStyle = b.isBull ? effective.bigBuyColor : effective.bigSellColor;
+                        ctx.beginPath();
+                        ctx.moveTo(cx, ay - 4.5);
+                        ctx.lineTo(cx + 4.5, ay);
+                        ctx.lineTo(cx, ay + 4.5);
+                        ctx.lineTo(cx - 4.5, ay);
+                        ctx.closePath();
+                        ctx.fill();
+                        ctx.restore();
+                    }
                 }
 
                 // Time axis ticks
-                const stepEvery = visibleBars.length > 20 ? 4 : visibleBars.length > 12 ? 2 : 1;
+                const stepEvery = visibleBars.length > 22 ? 4 : visibleBars.length > 15 ? 2 : 1;
                 if (i % stepEvery === 0) {
                     ctx.fillStyle = mutedCol;
                     ctx.textAlign = "center";
                     ctx.textBaseline = "top";
-                    ctx.font = `500 10px ${fontStack}`;
-                    ctx.fillText(fmtBarTime(b.time, isDaily), cx, height - timeAxisH + 5);
+                    ctx.font = `600 ${isWide ? 11 : 10}px ${fontStack}`;
+                    ctx.fillText(fmtBarTime(b.time, isDaily), cx, height - timeAxisH + 6);
                 }
             }
 
@@ -770,7 +985,7 @@ export default function OrderFlowFootprintChart({
 
                     // Volume + Delta label right on top of each bottom volume bar (VolumeLens style!)
                     if (slotW >= 40) {
-                        ctx.font = `700 9px ${fontStack}`;
+                        ctx.font = `700 ${volFontPx}px ${fontStack}`;
                         ctx.fillStyle = isPos
                             ? isDark ? "#69f0ae" : "#00702e"
                             : isDark ? "#ff8a80" : "#c51162";
@@ -778,12 +993,17 @@ export default function OrderFlowFootprintChart({
                         ctx.textBaseline = "bottom";
                         ctx.fillText(fmtSigned(b.delta), cx, volBaseY - vh - 2);
                     }
-                    if (slotW >= 54 && vh >= 16) {
-                        ctx.font = `600 8.5px ${fontStack}`;
-                        ctx.fillStyle = isDark ? "rgba(255,255,255,0.85)" : "rgba(15,23,42,0.82)";
+                    if (slotW >= 54 && vh >= 18) {
+                        const vLabel = fmtVol(b.vol);
+                        ctx.font = `700 ${volFontPx}px ${fontStack}`;
+                        const tw = ctx.measureText(vLabel).width;
+                        drawRoundedRect(ctx, cx - tw / 2 - 4, volBaseY - 15, tw + 8, 13, 3);
+                        ctx.fillStyle = isDark ? "rgba(8, 12, 20, 0.72)" : "rgba(255, 255, 255, 0.88)";
+                        ctx.fill();
+                        ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
                         ctx.textAlign = "center";
-                        ctx.textBaseline = "bottom";
-                        ctx.fillText(fmtVol(b.vol), cx, volBaseY - 2);
+                        ctx.textBaseline = "middle";
+                        ctx.fillText(vLabel, cx, volBaseY - 8.5);
                     }
                 }
             }
@@ -948,9 +1168,11 @@ export default function OrderFlowFootprintChart({
     const handlePointerMove = (e) => {
         const rect = wrapRef.current?.getBoundingClientRect();
         if (!rect || !visibleBars.length) return;
-        const rightAxisW = 74;
-        const profileW = effective.showProfile ? Math.min(120, rect.width * 0.14) : 0;
-        const plotW = Math.max(120, rect.width - rightAxisW - profileW - 10);
+        const isWide = rect.width >= 1360;
+        const isXL = rect.width >= 1720;
+        const rightAxisW = isXL ? 94 : isWide ? 84 : 76;
+        const profileW = effective.showProfile ? Math.round(Math.min(210, Math.max(100, rect.width * 0.135))) : 0;
+        const plotW = Math.max(120, rect.width - rightAxisW - profileW - 14);
         if (dragRef.current) {
             const dx = e.clientX - dragRef.current.x;
             const slotW = plotW / visibleBars.length;
@@ -958,7 +1180,7 @@ export default function OrderFlowFootprintChart({
             setPanOffset(Math.max(0, dragRef.current.startOffset + deltaBars));
             return;
         }
-        const x = e.clientX - rect.left - 10;
+        const x = e.clientX - rect.left - 14;
         const y = e.clientY - rect.top;
         if (x < 0 || x > plotW) {
             setHoverPos(null);
@@ -1048,30 +1270,70 @@ export default function OrderFlowFootprintChart({
                     </div>
                 </div>
 
-                {/* Quick Layer Toggles & Controls */}
-                <div className="flex items-center gap-1">
+                {/* Quick Colorful Layer Toggles & Controls */}
+                <div className="flex flex-wrap items-center gap-1">
                     {[
-                        { key: "showVolume", label: "Volume" },
-                        { key: "showFootprint", label: "Footprint" },
-                        { key: "showBigTrades", label: "Big Trades" },
-                        { key: "showProfile", label: "SVP" },
-                        { key: "showDelta", label: "Delta" },
-                        { key: "showCvd", label: "CVD" },
-                        { key: "showAbsorption", label: "Absorb" },
-                    ].map((tog) => (
-                        <button
-                            key={tog.key}
-                            type="button"
-                            onClick={() => toggleLayer(tog.key)}
-                            className={`tv-btn h-7 px-2 text-xs ${effective[tog.key] ? "tv-btn-active font-medium" : "font-normal"}`}
-                        >
-                            {tog.label}
-                        </button>
-                    ))}
+                        { key: "showVolume", visId: "volume_bars", label: "Volume" },
+                        { key: "showFootprint", visId: "of_footprint", label: "Footprint" },
+                        { key: "showBigTrades", visId: "of_big_trades", label: "Big Trades" },
+                        { key: "showProfile", visId: "of_session_vp", label: "SVP" },
+                        { key: "showDelta", visId: "of_delta", label: "Delta" },
+                        { key: "showCvd", visId: "of_cvd", label: "CVD" },
+                        { key: "showAbsorption", visId: "of_absorption", label: "Absorb" },
+                    ].map((tog) => {
+                        const on = effective[tog.key];
+                        const vis = ORDER_FLOW_VISUALS[tog.visId];
+                        return (
+                            <button
+                                key={tog.key}
+                                type="button"
+                                onClick={() => toggleLayer(tog.key)}
+                                className="inline-flex h-7 items-center gap-1.5 rounded-[5px] border px-2 text-xs transition-all cursor-pointer"
+                                style={{
+                                    backgroundColor: on ? vis?.bg : "transparent",
+                                    borderColor: on ? vis?.border : "var(--tv-tb-divider)",
+                                    color: on ? (isDark ? "#f8fafc" : "#0f172a") : "var(--tv-tb-text-muted)",
+                                    fontWeight: on ? 600 : 500,
+                                }}
+                            >
+                                <OrderFlowBadge id={tog.visId} active={on} isDark={isDark} size="sm" />
+                                <span>{tog.label}</span>
+                            </button>
+                        );
+                    })}
+                    <a
+                        href={ocUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open Option Chain"
+                        className="inline-flex h-7 items-center gap-1 rounded-[5px] border px-2 text-xs font-semibold transition-all hover:opacity-90"
+                        style={{
+                            backgroundColor: ORDER_FLOW_VISUALS.option_chain.bg,
+                            borderColor: ORDER_FLOW_VISUALS.option_chain.border,
+                            color: isDark ? "#e9d5ff" : "#6b21a8",
+                        }}
+                    >
+                        <OrderFlowBadge id="option_chain" isDark={isDark} size="sm" />
+                        <FiExternalLink size={11} />
+                    </a>
                     <span className="tv-sep !h-4" />
                     <button
                         type="button"
-                        onClick={() => setVisibleCount((c) => Math.max(6, c - 1))}
+                        onClick={() => setSettings((s) => ({ ...s, viewMode: s.viewMode === "clean" ? "heatmap" : "clean" }))}
+                        title="Switch between VolumeLens Clean and Heatmap cells"
+                        className="inline-flex h-7 items-center gap-1 rounded-[5px] border px-2 text-xs font-semibold cursor-pointer"
+                        style={{
+                            backgroundColor: settings.viewMode === "clean" ? "rgba(255,179,0,0.18)" : "rgba(41,121,255,0.18)",
+                            borderColor: settings.viewMode === "clean" ? "rgba(255,179,0,0.5)" : "rgba(41,121,255,0.5)",
+                            color: settings.viewMode === "clean" ? (isDark ? "#ffd54f" : "#b45309") : (isDark ? "#93c5fd" : "#1d4ed8"),
+                        }}
+                    >
+                        <FiLayers size={12} />
+                        <span>{settings.viewMode === "clean" ? "VL Clean" : "Heatmap"}</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setVisibleCount((c) => Math.max(5, c - 1))}
                         title="Zoom In"
                         className="tv-btn h-7 w-7"
                     >
