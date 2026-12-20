@@ -2,7 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const db = require("../config/db");
-const { getOptionChain, refreshOptionChain, listSymbols } = require("../controllers/optionChainController");
+const { getOptionChain, refreshOptionChain, listSymbols, getIndexQuotes } = require("../controllers/optionChainController");
 
 // ============================================
 // SPECIFIC ROUTES - MUST COME BEFORE /:symbol
@@ -13,6 +13,10 @@ router.post("/refresh", refreshOptionChain);
 
 // Every symbol with real data — powers the Select Asset dropdown
 router.get("/symbols/list", listSymbols);
+
+// All 7 NSE/BSE indices + India VIX in one lightweight call — powers the
+// navbar's scrolling ticker marquee (MarketTickerBar.jsx).
+router.get("/indices/quotes", getIndexQuotes);
 
 // Contract price history — powers the "view chart" hover action on LTP cells.
 // Reads option_chain_history (MySQL) only.

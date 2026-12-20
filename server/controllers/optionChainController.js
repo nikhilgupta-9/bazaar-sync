@@ -343,4 +343,51 @@ async function refreshOptionChain(req, res) {
     }
 }
 
-module.exports = { getOptionChain, refreshOptionChain, listSymbols };
+// The 7 NSE/BSE F&O indices (CLAUDE.md Phase 13's own list) + India VIX —
+// one lightweight quote per symbol for the navbar's ticker marquee. Reads
+// only marketCache (in-memory, no DB hit) when the worker is live, falling
+// back to optionChainService.getLatestAndPrevClose's merged timeline (see
+// its header comment for why that one function, not two independent
+// lookups) when it isn't — never the full option-chain payload, which would
+// mean 8 heavy option-row/ATM/max-pain computations just to show a spot
+// price and a %, on every ticker refresh.
+const INDEX_QUOTE_LIST = [
+    { symbol: "NIFTY", name: "NIFTY 50" },
+    { symbol: "BANKNIFTY", name: "BANK NIFTY" },
+    { symbol: "FINNIFTY", name: "FIN NIFTY" },
+    { symbol: "MIDCPNIFTY", name: "MIDCAP NIFTY" },
+    { symbol: "NIFTYNXT50", name: "NIFTY NEXT 50" },
+    { symbol: "SENSEX", name: "SENSEX" },
+    { symbol: "BANKEX", name: "BANKEX" },
+    { symbol: "INDIAVIX", name: "INDIA VIX" },
+];
+
+async function getIndexQuotes(req, res) {
+    try {
+        const results = await Promise.all(
+            INDEX_QUOTE_LIST.map(async ({ symbol, name }) => {
+                const live = symbol === "INDIAVIX" ? marketCache.getVix() : marketCache.getSpot(symbol);
+                let price = null;
+                let prevClose = null;
+                if (live && live.ltp != null) {
+                    price = Number(live.ltp);
+                    prevClose = live.close != null ? Number(live.close) : null;
+                }
+                if (price == null || prevClose == null) {
+                    const pair = await optionChainService.getLatestAndPrevClose(symbol);
+                    if (price == null) price = pair.value;
+                    if (prevClose == null) prevClose = pair.prevClose;
+                }
+                const change = price != null && prevClose != null ? Number((price - prevClose).toFixed(2)) : null;
+                const changePercent = optionChainService.pctChange(price, prevClose);
+                return { symbol, name, price, prevClose, change, changePercent };
+            })
+        );
+        res.json({ indices: results, timestamp: new Date().toISOString() });
+    } catch (err) {
+        console.error("[IndexQuotes Error]", err);
+        res.status(500).json({ error: err.message || "Failed to load index quotes" });
+    }
+}
+
+module.exports = { getOptionChain, refreshOptionChain, listSymbols, getIndexQuotes };

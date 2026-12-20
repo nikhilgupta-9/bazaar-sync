@@ -63,6 +63,19 @@ export async function fetchSymbolList() {
 }
 
 /**
+ * All 7 NSE/BSE F&O indices + India VIX in one lightweight call — powers
+ * the navbar's scrolling ticker marquee. See optionChainController.js's
+ * getIndexQuotes for why this exists instead of calling fetchOptionChain
+ * 8 times (that endpoint computes the full option chain/ATM/max-pain per
+ * call — far heavier than this needs).
+ */
+export async function fetchIndexQuotes() {
+    const res = await fetch(`${API_URL}/api/option-chain/indices/quotes`, { headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error(`Index quotes fetch failed (${res.status})`);
+    return res.json(); // { indices: [{ symbol, name, price, prevClose, change, changePercent }] }
+}
+
+/**
  * Force refresh and save snapshot
  */
 export async function refreshOptionChain(symbol, expiry = null) {
