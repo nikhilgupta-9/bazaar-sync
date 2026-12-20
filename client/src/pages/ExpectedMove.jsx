@@ -175,6 +175,16 @@ export default function ExpectedMove() {
 
     const [chartModalOpen, setChartModalOpen] = useState(false);
     const [chartTarget, setChartTarget] = useState(null); // { strike, right } — the contract the modal is waiting on
+    const [isNarrowViewport, setIsNarrowViewport] = useState(
+        () => typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches
+    );
+
+    useEffect(() => {
+        const mq = window.matchMedia("(max-width: 640px)");
+        const onChange = (e) => setIsNarrowViewport(e.matches);
+        mq.addEventListener("change", onChange);
+        return () => mq.removeEventListener("change", onChange);
+    }, []);
 
     useEffect(() => {
         if (!chartModalOpen) return;
@@ -530,15 +540,17 @@ export default function ExpectedMove() {
                                     return (
                                         <tr
                                             key={row.strike}
-                                            className={`transition-colors ${
-                                                row.isAtm ? "bg-gray-400/20 dark:bg-gray-400/15 font-semibold" : "hover:bg-surface-muted/40"
+                                            className={`group transition-colors ${
+                                                row.isAtm
+                                                    ? "bg-gray-400/20 dark:bg-gray-400/15 font-semibold hover:bg-gray-400/30 dark:hover:bg-gray-400/25"
+                                                    : "hover:bg-surface-muted/40"
                                             }`}
                                         >
                                             {(sideFilter === "BOTH" || sideFilter === "CE") && (
                                                 <>
                                                     <td
                                                         onClick={() => handleSelectContract(row.strike, "CE")}
-                                                        className={`group/epmce px-2.5 py-2 text-right cursor-pointer font-semibold ${
+                                                        className={`px-2.5 py-2 text-right cursor-pointer font-semibold ${
                                                             ceSelected ? "bg-up/15 text-up" : "text-up"
                                                         }`}
                                                     >
@@ -549,7 +561,7 @@ export default function ExpectedMove() {
                                                                     e.stopPropagation();
                                                                     openEpmChart(row.strike, "CE");
                                                                 }}
-                                                                className="opacity-0 group-hover/epmce:opacity-100 transition-opacity text-fg-muted hover:text-sky-500 cursor-pointer"
+                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-up/55 hover:text-up cursor-pointer"
                                                                 title="View EPM chart"
                                                                 aria-label={`View EPM chart for ${row.strike} CE`}
                                                             >
@@ -632,7 +644,7 @@ export default function ExpectedMove() {
                                                     </td>
                                                     <td
                                                         onClick={() => handleSelectContract(row.strike, "PE")}
-                                                        className={`group/epmpe px-2.5 py-2 text-right cursor-pointer font-semibold ${
+                                                        className={`px-2.5 py-2 text-right cursor-pointer font-semibold ${
                                                             peSelected ? "bg-down/15 text-down" : "text-down"
                                                         }`}
                                                     >
@@ -643,7 +655,7 @@ export default function ExpectedMove() {
                                                                     e.stopPropagation();
                                                                     openEpmChart(row.strike, "PE");
                                                                 }}
-                                                                className="opacity-0 group-hover/epmpe:opacity-100 transition-opacity text-fg-muted hover:text-sky-500 cursor-pointer"
+                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-down/55 hover:text-down cursor-pointer"
                                                                 title="View EPM chart"
                                                                 aria-label={`View EPM chart for ${row.strike} PE`}
                                                             >
@@ -681,22 +693,26 @@ export default function ExpectedMove() {
                                             )}
                                         </div>
                                         <span className="text-micro font-mono tabular-nums text-fg-muted">
-                                            Tap CE / PE to chart
+                                            Tap to select · chart icon to view
                                         </span>
                                     </div>
 
                                     <div className="grid grid-cols-2 gap-2 font-mono tabular-nums text-xs">
                                         {(sideFilter === "BOTH" || sideFilter === "CE") && (
-                                            <button
-                                                type="button"
+                                            <div
+                                                role="button"
+                                                tabIndex={0}
                                                 onClick={() => handleSelectContract(row.strike, "CE")}
-                                                className={`text-left rounded-lg p-2.5 border transition-colors cursor-pointer ${
+                                                onKeyDown={(e) => {
+                                                    if (e.key === "Enter" || e.key === " ") handleSelectContract(row.strike, "CE");
+                                                }}
+                                                className={`relative text-left rounded-lg p-2.5 border transition-colors cursor-pointer ${
                                                     ceSelected
                                                         ? "bg-up/15 border-up/40"
                                                         : "bg-surface-muted/40 border-line"
                                                 }`}
                                             >
-                                                <div className="flex items-center justify-between">
+                                                <div className="flex items-center justify-between pr-5">
                                                     <span className="font-bold text-up">CE</span>
                                                     <span className="text-fg font-semibold">₹{formatPrice(row.ce.ltp)}</span>
                                                 </div>
@@ -708,20 +724,35 @@ export default function ExpectedMove() {
                                                     {row.ce.iv != null ? row.ce.iv.toFixed(1) : "—"}% · Δ{" "}
                                                     {row.ce.delta != null ? row.ce.delta.toFixed(2) : "—"}
                                                 </div>
-                                            </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        openEpmChart(row.strike, "CE");
+                                                    }}
+                                                    className="absolute top-2 right-2 p-1 rounded text-up/70 active:text-up cursor-pointer"
+                                                    aria-label={`View EPM chart for ${row.strike} CE`}
+                                                >
+                                                    <FiBarChart2 className="w-3.5 h-3.5" />
+                                                </button>
+                                            </div>
                                         )}
 
                                         {(sideFilter === "BOTH" || sideFilter === "PE") && (
-                                            <button
-                                                type="button"
+                                            <div
+                                                role="button"
+                                                tabIndex={0}
                                                 onClick={() => handleSelectContract(row.strike, "PE")}
-                                                className={`text-left rounded-lg p-2.5 border transition-colors cursor-pointer ${
+                                                onKeyDown={(e) => {
+                                                    if (e.key === "Enter" || e.key === " ") handleSelectContract(row.strike, "PE");
+                                                }}
+                                                className={`relative text-left rounded-lg p-2.5 border transition-colors cursor-pointer ${
                                                     peSelected
                                                         ? "bg-down/15 border-down/40"
                                                         : "bg-surface-muted/40 border-line"
                                                 }`}
                                             >
-                                                <div className="flex items-center justify-between">
+                                                <div className="flex items-center justify-between pr-5">
                                                     <span className="font-bold text-down">PE</span>
                                                     <span className="text-fg font-semibold">₹{formatPrice(row.pe.ltp)}</span>
                                                 </div>
@@ -733,7 +764,18 @@ export default function ExpectedMove() {
                                                     {row.pe.iv != null ? row.pe.iv.toFixed(1) : "—"}% · Δ{" "}
                                                     {row.pe.delta != null ? row.pe.delta.toFixed(2) : "—"}
                                                 </div>
-                                            </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        openEpmChart(row.strike, "PE");
+                                                    }}
+                                                    className="absolute top-2 right-2 p-1 rounded text-down/70 active:text-down cursor-pointer"
+                                                    aria-label={`View EPM chart for ${row.strike} PE`}
+                                                >
+                                                    <FiBarChart2 className="w-3.5 h-3.5" />
+                                                </button>
+                                            </div>
                                         )}
                                     </div>
                                 </div>
@@ -831,27 +873,46 @@ export default function ExpectedMove() {
 
             {chartModalOpen && (
                 <div
-                    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-sm"
+                    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4"
                     onClick={() => setChartModalOpen(false)}
                 >
                     <div
-                        className="w-full sm:max-w-3xl sm:rounded-xl bg-surface border border-line shadow-2xl max-h-[90vh] overflow-y-auto"
+                        className="w-full sm:w-[min(96vw,64rem)] rounded-t-2xl sm:rounded-2xl bg-surface border border-line shadow-2xl max-h-[92vh] sm:max-h-[88vh] overflow-y-auto"
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="flex items-center justify-between px-4 py-3 border-b border-line">
-                            <div className="text-sm font-bold text-fg">
-                                {chartTarget ? `${symbol} ${chartTarget.strike} ${chartTarget.right}` : symbol} — EPM Chart
+                        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-line bg-surface/95 backdrop-blur">
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <FiBarChart2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                                    <span className="text-sm sm:text-base font-bold text-fg truncate">
+                                        {chartTarget ? `${symbol} ${chartTarget.strike}` : symbol}
+                                    </span>
+                                    {chartTarget && (
+                                        <span
+                                            className={`px-1.5 py-0.5 rounded text-micro font-bold ${
+                                                chartTarget.right === "CE"
+                                                    ? "bg-up/15 text-up"
+                                                    : "bg-down/15 text-down"
+                                            }`}
+                                        >
+                                            {chartTarget.right}
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-micro text-fg-muted mt-0.5">
+                                    5-minute premium candles with realized EPM bands
+                                </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setChartModalOpen(false)}
-                                className="text-fg-muted hover:text-fg cursor-pointer"
+                                className="shrink-0 p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-muted transition-colors cursor-pointer"
                                 aria-label="Close EPM chart"
                             >
                                 <FiX className="w-4 h-4" />
                             </button>
                         </div>
-                        <div className="p-3.5 sm:p-4">
+                        <div className="p-3.5 sm:p-5">
                             {contract && chartTarget && contract.strike === chartTarget.strike && contract.right === chartTarget.right ? (
                                 <EpmCandleBandChart
                                     candles={contract.candles || []}
@@ -860,10 +921,13 @@ export default function ExpectedMove() {
                                     lowerBand={calibrated ? contract.epm.lowerBand : contract.epm.rawLowerBand}
                                     calibrated={calibrated}
                                     contractLabel={`${symbol} ${contract.strike} ${contract.right}`}
-                                    height={340}
+                                    height={isNarrowViewport ? 320 : 460}
                                 />
                             ) : (
-                                <div className="h-[340px] flex items-center justify-center text-sm text-fg-muted">
+                                <div
+                                    className="flex items-center justify-center text-sm text-fg-muted"
+                                    style={{ height: isNarrowViewport ? 320 : 460 }}
+                                >
                                     <FiRefreshCw className="w-4 h-4 animate-spin mr-2" />
                                     Loading chart…
                                 </div>
