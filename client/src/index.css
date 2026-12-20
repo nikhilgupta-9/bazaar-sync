@@ -144,27 +144,27 @@ html {
     font-size: 17.5px;
   }
 }
-/* Large auditorium/classroom displays (e.g. a 150" projector or video wall at
-   institutes) run at 4K/8K pixel width but are viewed from much further away
-   than a desk monitor — pixel width alone understates how large text needs to
-   be to stay legible at that viewing distance, so these tiers scale further
-   than the desktop-monitor tiers above. */
+/* A plain desk monitor run at native 4K with no OS display scaling (a real,
+   common case — a 32" 4K monitor fullscreen in the browser) also reports a
+   3840px CSS width, the exact same number a 150" auditorium projector would.
+   These two cases need opposite treatment (a 32" monitor sits close, a 150"
+   screen is viewed from across a room) and a media query alone cannot tell
+   them apart. 28px/34px here (tuned only for the projector case) made a
+   32" 4K monitor look oversized/uneven instead of crisp — found 2026-12-20.
+   Kept conservative, close-viewing-distance values instead, since a desk
+   monitor at this width is the far more common real case; a dedicated
+   "projector/kiosk mode" toggle is the correct real fix for the auditorium
+   case, not a width-only media query. */
 @media (min-width: 3840px) {
   html {
-    font-size: 28px;
+    font-size: 18.5px;
   }
 }
 @media (min-width: 5500px) {
   html {
-    font-size: 34px;
+    font-size: 20px;
   }
 }
-/* A 150" projector/video-wall is almost always driven at native 4K
-   (3840x2160) regardless of its physical size — the 3840px tier above
-   already covers it by pixel width, but viewing distance in a 150"
-   auditorium setup is far greater than any desk/wall display this app
-   otherwise targets, so that tier's size was bumped up (22px -> 28px)
-   specifically for this case rather than added as a separate tier. */
 
 html.dark {
   background-color: #0b1420;
