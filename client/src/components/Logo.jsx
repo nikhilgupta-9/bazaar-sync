@@ -12,16 +12,16 @@ export default function Logo({ size = "md", showTagline = false }) {
     return (
         <div className="flex items-center gap-2.5 select-none">
             <span
-                className={`flex items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 text-white shadow-md shadow-emerald-500/20 ring-1 ring-emerald-400/30 shrink-0 ${isSm ? "h-7 w-7" : "h-9 w-9"}`}
+                className={`flex items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 text-white shadow-md shadow-emerald-500/20 ring-1 ring-emerald-400/30 shrink-0 ${isSm ? "h-8 w-8" : "h-11 w-11"}`}
             >
-                <svg viewBox="0 0 24 24" className={isSm ? "h-4 w-4" : "h-5 w-5"} fill="none">
+                <svg viewBox="0 0 24 24" className={isSm ? "h-[18px] w-[18px]" : "h-6 w-6"} fill="none">
                     <rect x="4" y="13" width="3.4" height="7" rx="0.8" fill="currentColor" opacity="0.75" />
                     <rect x="10.3" y="8" width="3.4" height="12" rx="0.8" fill="currentColor" opacity="0.9" />
                     <rect x="16.6" y="4" width="3.4" height="16" rx="0.8" fill="currentColor" />
                 </svg>
             </span>
             <div className="leading-tight">
-                <div className={`flex items-center gap-1 font-black tracking-tight ${isSm ? "text-base" : "text-xl"}`}>
+                <div className={`flex items-center gap-1 font-black tracking-tight ${isSm ? "text-lg" : "text-2xl sm:text-3xl"}`}>
                     <span className="text-emerald-600 dark:text-emerald-400">Bazaar</span>
                     <span className="text-gray-900 dark:text-white">Sync</span>
                 </div>

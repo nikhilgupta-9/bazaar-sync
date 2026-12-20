@@ -138,6 +138,21 @@ html {
     font-size: 17.5px;
   }
 }
+/* Large auditorium/classroom displays (e.g. a 150" projector or video wall at
+   institutes) run at 4K/8K pixel width but are viewed from much further away
+   than a desk monitor — pixel width alone understates how large text needs to
+   be to stay legible at that viewing distance, so these tiers scale further
+   than the desktop-monitor tiers above. */
+@media (min-width: 3840px) {
+  html {
+    font-size: 22px;
+  }
+}
+@media (min-width: 5500px) {
+  html {
+    font-size: 27px;
+  }
+}
 
 html.dark {
   background-color: #0b1420;
