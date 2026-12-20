@@ -219,44 +219,66 @@ class OptionChainService {
      */
     async getPreviousDayClose(displaySymbol, beforeDateStr) {
         try {
-            const [histRows, tickRows] = await Promise.all([
+            const [histDates, tickDates] = await Promise.all([
                 db.query(
-                    `SELECT trade_date AS d, close FROM ohlcv_data WHERE symbol = ? AND trade_date < ? AND trade_time <= '15:30:00'
-                     ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
+                    `SELECT DISTINCT trade_date AS d FROM ohlcv_data WHERE symbol = ? AND trade_date < ?
+                     ORDER BY trade_date DESC LIMIT 1`,
                     [displaySymbol, beforeDateStr]
                 ),
-                // live_index_ticks is index-only (worker-written, see Phase 6)
-                // and comes back empty for a stock symbol — harmless. It
-                // exists for any trading day the worker ran, even one the
-                // nightly ohlcv_data cron hasn't backfilled yet (a real gap
-                // seen 2026-11-11: ohlcv_data's latest NIFTY row was still
-                // 2026-11-03 while live_index_ticks already had the 4th-10th,
-                // which silently inflated spotChangePercent into a ~week's
-                // move instead of one day's).
-                //
-                // Reads `ltp`, NOT the tick's own `close` field — Angel One's
-                // WS `close` field is meant to be "previous day's close" but
-                // was observed stuck/stale across multiple different trading
-                // days in this feed (same 24986.40 on both 2026-11-09's and
-                // 2026-11-11's ticks). The last tick's `ltp` of the prior
-                // trading day IS that day's actual last traded price, and it
-                // matched NSE's real published previous close (25044.65,
-                // cross-checked via Investing.com on 2026-11-11) where the
-                // `close` field (24986.40) did not.
                 db.query(
-                    `SELECT tick_date AS d, ltp FROM live_index_ticks WHERE symbol = ? AND tick_date < ? AND tick_time <= '15:30:00'
-                     ORDER BY tick_date DESC, tick_time DESC LIMIT 1`,
+                    `SELECT DISTINCT tick_date AS d FROM live_index_ticks WHERE symbol = ? AND tick_date < ?
+                     ORDER BY tick_date DESC LIMIT 1`,
                     [displaySymbol, beforeDateStr]
                 ).catch(() => []),
             ]);
-            const hist = histRows?.[0];
-            const tick = tickRows?.[0];
-            // Freshest source wins — same "tickDate vs histDate" comparison
-            // getStoredChainForExpiry already uses for the option chain itself.
-            if (tick && (!hist || String(tick.d) > String(hist.d))) {
-                return tick.ltp != null ? Number(tick.ltp) : null;
-            }
-            return hist?.close != null ? Number(hist.close) : null;
+            const toYmd = (v) => {
+                if (!v) return null;
+                if (v instanceof Date) {
+                    const y = v.getFullYear();
+                    const m = String(v.getMonth() + 1).padStart(2, "0");
+                    const d = String(v.getDate()).padStart(2, "0");
+                    return `${y}-${m}-${d}`;
+                }
+                return String(v).slice(0, 10);
+            };
+            const hd = toYmd(histDates?.[0]?.d);
+            const td = toYmd(tickDates?.[0]?.d);
+            const targetDate = td && (!hd || td > hd) ? td : hd;
+            if (!targetDate) return null;
+
+            const [tickCap, histCap] = await Promise.all([
+                db.query(
+                    `SELECT ltp AS v FROM live_index_ticks
+                     WHERE symbol = ? AND tick_date = ? AND (tick_time IS NULL OR tick_time <= '15:30:00')
+                     ORDER BY tick_time DESC LIMIT 1`,
+                    [displaySymbol, targetDate]
+                ).catch(() => []),
+                db.query(
+                    `SELECT close AS v FROM ohlcv_data
+                     WHERE symbol = ? AND trade_date = ? AND (trade_time IS NULL OR trade_time <= '15:30:00')
+                     ORDER BY trade_time DESC LIMIT 1`,
+                    [displaySymbol, targetDate]
+                ).catch(() => []),
+            ]);
+            if (tickCap?.[0]?.v != null) return Number(tickCap[0].v);
+            if (histCap?.[0]?.v != null) return Number(histCap[0].v);
+
+            // Fallback: EOD rows stored with NULL or >15:30:00 trade_time (seen on prod NIFTYNXT50)
+            const [histAny, tickAny] = await Promise.all([
+                db.query(
+                    `SELECT close AS v FROM ohlcv_data WHERE symbol = ? AND trade_date = ?
+                     ORDER BY trade_time DESC LIMIT 1`,
+                    [displaySymbol, targetDate]
+                ).catch(() => []),
+                db.query(
+                    `SELECT ltp AS v FROM live_index_ticks WHERE symbol = ? AND tick_date = ?
+                     ORDER BY tick_time DESC LIMIT 1`,
+                    [displaySymbol, targetDate]
+                ).catch(() => []),
+            ]);
+            if (histAny?.[0]?.v != null) return Number(histAny[0].v);
+            if (tickAny?.[0]?.v != null) return Number(tickAny[0].v);
+            return null;
         } catch (err) {
             console.error("[PrevDayClose] Error:", err);
             return null;
@@ -310,8 +332,18 @@ class OptionChainService {
                 ).catch(() => []),
             ]);
 
+            const toYmd = (v) => {
+                if (!v) return null;
+                if (v instanceof Date) {
+                    const y = v.getFullYear();
+                    const m = String(v.getMonth() + 1).padStart(2, "0");
+                    const d = String(v.getDate()).padStart(2, "0");
+                    return `${y}-${m}-${d}`;
+                }
+                return String(v).slice(0, 10);
+            };
             const allDates = [
-                ...new Set([...(histDates || []), ...(tickDates || [])].map((r) => String(r.d)).filter(Boolean)),
+                ...new Set([...(histDates || []), ...(tickDates || [])].map((r) => toYmd(r.d)).filter(Boolean)),
             ].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
 
             const latestDate = allDates[0] ?? null;
@@ -321,12 +353,12 @@ class OptionChainService {
                 if (!d) return null;
                 const [tickRows, histRows] = await Promise.all([
                     db.query(
-                        `SELECT ltp AS v FROM live_index_ticks WHERE symbol = ? AND tick_date = ? AND tick_time <= '15:30:00'
+                        `SELECT ltp AS v FROM live_index_ticks WHERE symbol = ? AND tick_date = ? AND (tick_time IS NULL OR tick_time <= '15:30:00')
                          ORDER BY tick_time DESC LIMIT 1`,
                         [symbol, d]
                     ).catch(() => []),
                     db.query(
-                        `SELECT close AS v FROM ohlcv_data WHERE symbol = ? AND trade_date = ? AND trade_time <= '15:30:00'
+                        `SELECT close AS v FROM ohlcv_data WHERE symbol = ? AND trade_date = ? AND (trade_time IS NULL OR trade_time <= '15:30:00')
                          ORDER BY trade_time DESC LIMIT 1`,
                         [symbol, d]
                     ).catch(() => []),
@@ -334,14 +366,22 @@ class OptionChainService {
                 // Prefer <=15:30 close (avoids stray post-close auction/bad ticks like 16:08:11)
                 if (tickRows?.[0]?.v != null) return Number(tickRows[0].v);
                 if (histRows?.[0]?.v != null) return Number(histRows[0].v);
-                const anyTick = await db
-                    .query(
+                // Fallback: EOD rows stored with >15:30:00 trade_time (seen on prod NIFTYNXT50)
+                const [histAny, tickAny] = await Promise.all([
+                    db.query(
+                        `SELECT close AS v FROM ohlcv_data WHERE symbol = ? AND trade_date = ?
+                         ORDER BY trade_time DESC LIMIT 1`,
+                        [symbol, d]
+                    ).catch(() => []),
+                    db.query(
                         `SELECT ltp AS v FROM live_index_ticks WHERE symbol = ? AND tick_date = ?
                          ORDER BY tick_time DESC LIMIT 1`,
                         [symbol, d]
-                    )
-                    .catch(() => []);
-                return anyTick?.[0]?.v != null ? Number(anyTick[0].v) : null;
+                    ).catch(() => []),
+                ]);
+                if (histAny?.[0]?.v != null) return Number(histAny[0].v);
+                if (tickAny?.[0]?.v != null) return Number(tickAny[0].v);
+                return null;
             };
 
             const [value, prevClose] = await Promise.all([
