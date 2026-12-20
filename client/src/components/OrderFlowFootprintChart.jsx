@@ -635,32 +635,6 @@ export default function OrderFlowFootprintChart({
             ctx.lineTo(width - rightAxisW + 0.5, height - timeAxisH);
             ctx.stroke();
 
-            // VolumeLens-style colorful top-left active layer legend inside canvas
-            const legendItems = [
-                effective.showVolume && { label: "Volume", color: isDark ? "#00c853" : "#009940" },
-                effective.showDelta && { label: "Delta", color: isDark ? "#00e676" : "#059669" },
-                effective.showBigTrades && { label: "Big Trades", color: isDark ? "#00e5ff" : "#0284c7" },
-                effective.showFootprint && { label: "Footprint", color: isDark ? "#ffb300" : "#d97706" },
-                effective.showProfile && { label: "SVP", color: isDark ? "#818cf8" : "#4f46e5" },
-                effective.showCvd && { label: "CVD", color: "#2979ff" },
-                effective.showAbsorption && { label: "Absorb", color: isDark ? "#ff5252" : "#e11d48" },
-            ].filter(Boolean);
-            let lx = plotLeft + 2;
-            const ly = 11;
-            ctx.font = `700 ${isWide ? 11 : 10}px ${fontStack}`;
-            ctx.textBaseline = "middle";
-            ctx.textAlign = "left";
-            for (const item of legendItems) {
-                const lw = ctx.measureText(item.label).width;
-                if (lx + lw + 20 > plotRight) break;
-                ctx.fillStyle = item.color;
-                ctx.beginPath();
-                ctx.arc(lx + 3.5, ly, 3, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.fillText(item.label, lx + 10, ly + 0.5);
-                lx += lw + 22;
-            }
-
             // Session Volume Profile along right edge inside chart
             if (effective.showProfile && profile.bins.length) {
                 const profX = plotRight + 5;
@@ -1417,16 +1391,15 @@ export default function OrderFlowFootprintChart({
                                 key={tog.key}
                                 type="button"
                                 onClick={() => toggleLayer(tog.key)}
-                                className="inline-flex h-7 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[5px] border px-2 text-xs transition-all cursor-pointer"
+                                title={tog.label}
+                                aria-label={tog.label}
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border transition-all cursor-pointer"
                                 style={{
                                     backgroundColor: on ? vis?.bg : "transparent",
                                     borderColor: on ? vis?.border : "var(--tv-tb-divider)",
-                                    color: on ? (isDark ? "#f8fafc" : "#0f172a") : "var(--tv-tb-text-muted)",
-                                    fontWeight: on ? 600 : 500,
                                 }}
                             >
                                 <OrderFlowBadge id={tog.visId} active={on} isDark={isDark} size="sm" />
-                                <span>{tog.label}</span>
                             </button>
                         );
                     })}
@@ -1450,7 +1423,8 @@ export default function OrderFlowFootprintChart({
                         type="button"
                         onClick={() => setSettings((s) => ({ ...s, viewMode: s.viewMode === "clean" ? "heatmap" : "clean" }))}
                         title="Switch between VolumeLens Clean and Heatmap cells"
-                        className="inline-flex h-7 shrink-0 whitespace-nowrap items-center gap-1 rounded-[5px] border px-2 text-xs font-semibold cursor-pointer"
+                        aria-label="Switch between VolumeLens Clean and Heatmap cells"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border cursor-pointer"
                         style={{
                             backgroundColor: settings.viewMode === "clean" ? "rgba(255,179,0,0.18)" : "rgba(41,121,255,0.18)",
                             borderColor: settings.viewMode === "clean" ? "rgba(255,179,0,0.5)" : "rgba(41,121,255,0.5)",
@@ -1458,7 +1432,6 @@ export default function OrderFlowFootprintChart({
                         }}
                     >
                         <FiLayers size={12} />
-                        <span>{settings.viewMode === "clean" ? "VL Clean" : "Heatmap"}</span>
                     </button>
                     <button
                         type="button"
