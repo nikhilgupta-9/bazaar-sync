@@ -10,6 +10,8 @@ import {
     FiChevronUp,
     FiArrowUp,
     FiArrowDown,
+    FiBarChart2,
+    FiX,
 } from "react-icons/fi";
 import { fetchSymbolList, fetchEpmAnalysis } from "../services/optionChainApi";
 import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
@@ -17,6 +19,7 @@ import { formatPrice } from "../utils/format";
 import { daysUntilExpiry } from "../utils/blackScholes";
 import ThemeSelect from "../components/ThemeSelect";
 import SymbolPickerDropdown from "../components/SymbolPickerDropdown";
+import EpmCandleBandChart from "../components/EpmCandleBandChart";
 
 const QUICK_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
 const HORIZON_OPTIONS = [
@@ -168,6 +171,24 @@ export default function ExpectedMove() {
     const handleSelectContract = (strikeVal, optRight) => {
         setSelectedStrike(strikeVal);
         setSelectedRight(optRight);
+    };
+
+    const [chartModalOpen, setChartModalOpen] = useState(false);
+    const [chartTarget, setChartTarget] = useState(null); // { strike, right } — the contract the modal is waiting on
+
+    useEffect(() => {
+        if (!chartModalOpen) return;
+        const onKey = (e) => {
+            if (e.key === "Escape") setChartModalOpen(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [chartModalOpen]);
+
+    const openEpmChart = (strikeVal, optRight) => {
+        handleSelectContract(strikeVal, optRight);
+        setChartTarget({ strike: strikeVal, right: optRight });
+        setChartModalOpen(true);
     };
 
     const handleSort = (key) => {
@@ -517,11 +538,25 @@ export default function ExpectedMove() {
                                                 <>
                                                     <td
                                                         onClick={() => handleSelectContract(row.strike, "CE")}
-                                                        className={`px-2.5 py-2 text-right cursor-pointer font-semibold ${
+                                                        className={`group/epmce px-2.5 py-2 text-right cursor-pointer font-semibold ${
                                                             ceSelected ? "bg-up/15 text-up" : "text-up"
                                                         }`}
                                                     >
-                                                        ±{formatPrice(ceEpm)}
+                                                        <span className="inline-flex items-center justify-end gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    openEpmChart(row.strike, "CE");
+                                                                }}
+                                                                className="opacity-0 group-hover/epmce:opacity-100 transition-opacity text-fg-muted hover:text-sky-500 cursor-pointer"
+                                                                title="View EPM chart"
+                                                                aria-label={`View EPM chart for ${row.strike} CE`}
+                                                            >
+                                                                <FiBarChart2 className="w-3 h-3" />
+                                                            </button>
+                                                            <span>±{formatPrice(ceEpm)}</span>
+                                                        </span>
                                                     </td>
                                                     <td className="px-2.5 py-2 text-right text-fg-muted">
                                                         {row.ce.oi != null ? row.ce.oi.toLocaleString("en-IN") : "—"}
@@ -597,11 +632,25 @@ export default function ExpectedMove() {
                                                     </td>
                                                     <td
                                                         onClick={() => handleSelectContract(row.strike, "PE")}
-                                                        className={`px-2.5 py-2 text-right cursor-pointer font-semibold ${
+                                                        className={`group/epmpe px-2.5 py-2 text-right cursor-pointer font-semibold ${
                                                             peSelected ? "bg-down/15 text-down" : "text-down"
                                                         }`}
                                                     >
-                                                        ±{formatPrice(peEpm)}
+                                                        <span className="inline-flex items-center justify-end gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    openEpmChart(row.strike, "PE");
+                                                                }}
+                                                                className="opacity-0 group-hover/epmpe:opacity-100 transition-opacity text-fg-muted hover:text-sky-500 cursor-pointer"
+                                                                title="View EPM chart"
+                                                                aria-label={`View EPM chart for ${row.strike} PE`}
+                                                            >
+                                                                <FiBarChart2 className="w-3 h-3" />
+                                                            </button>
+                                                            <span>±{formatPrice(peEpm)}</span>
+                                                        </span>
                                                     </td>
                                                 </>
                                             )}
@@ -779,6 +828,50 @@ export default function ExpectedMove() {
                     )}
                 </section>
             </div>
+
+            {chartModalOpen && (
+                <div
+                    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-sm"
+                    onClick={() => setChartModalOpen(false)}
+                >
+                    <div
+                        className="w-full sm:max-w-3xl sm:rounded-xl bg-surface border border-line shadow-2xl max-h-[90vh] overflow-y-auto"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+                            <div className="text-sm font-bold text-fg">
+                                {chartTarget ? `${symbol} ${chartTarget.strike} ${chartTarget.right}` : symbol} — EPM Chart
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setChartModalOpen(false)}
+                                className="text-fg-muted hover:text-fg cursor-pointer"
+                                aria-label="Close EPM chart"
+                            >
+                                <FiX className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <div className="p-3.5 sm:p-4">
+                            {contract && chartTarget && contract.strike === chartTarget.strike && contract.right === chartTarget.right ? (
+                                <EpmCandleBandChart
+                                    candles={contract.candles || []}
+                                    currentLtp={contract.ltp}
+                                    upperBand={calibrated ? contract.epm.upperBand : contract.epm.rawUpperBand}
+                                    lowerBand={calibrated ? contract.epm.lowerBand : contract.epm.rawLowerBand}
+                                    calibrated={calibrated}
+                                    contractLabel={`${symbol} ${contract.strike} ${contract.right}`}
+                                    height={340}
+                                />
+                            ) : (
+                                <div className="h-[340px] flex items-center justify-center text-sm text-fg-muted">
+                                    <FiRefreshCw className="w-4 h-4 animate-spin mr-2" />
+                                    Loading chart…
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
