@@ -90,8 +90,22 @@ class OptionChainService {
             const live = await this.getLiveOptionChain(displaySymbol, expiry);
             if (live) return live;
             // Worker down / cache stale / requested expiry not subscribed —
-            // fall through to historical or scrip master fallback rather than failing.
+            // fall through to Upstox official option chain first, then historical DB.
         }
+
+        // Prefer official Upstox /v2/option/chain for both NSE/BSE indices and F&O stocks
+        // whenever live Angel One stream is unavailable — avoids stale/partial DB ticks,
+        // mismatched spots, missing buildup, and synthetic spotPrice=0 rows.
+        const upstoxPayload = await upstoxOptionChainService
+            .getUpstoxOptionChain(displaySymbol, expiry)
+            .catch((err) => {
+                console.warn("[UpstoxOptionChain] miss for", displaySymbol, err.message);
+                return null;
+            });
+        if (upstoxPayload?.rows?.length) {
+            return upstoxPayload;
+        }
+
         return this.getHistoricalOptionChain(displaySymbol, expiry);
     }
 

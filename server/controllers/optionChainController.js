@@ -91,9 +91,9 @@ async function withMarketExtras(payload, displaySymbol) {
         if (effectiveSpot == null && pair.value != null) effectiveSpot = pair.value;
         prevClose = pair.prevClose;
     }
-    const spotChange = prevClose != null && effectiveSpot ? Number((effectiveSpot - prevClose).toFixed(2)) : null;
+    const spotChange = prevClose != null && effectiveSpot > 0 ? Number((effectiveSpot - prevClose).toFixed(2)) : null;
     const spotChangePercent =
-        prevClose != null && effectiveSpot != null && prevClose > 0
+        prevClose != null && effectiveSpot > 0 && prevClose > 0
             ? Number((((effectiveSpot - prevClose) / prevClose) * 100).toFixed(2))
             : null;
 
@@ -161,17 +161,17 @@ async function withMarketExtras(payload, displaySymbol) {
             if (payload.selectedExpiry) {
                 [futRow] = await pool.query(
                     `SELECT close, expiry FROM futures_history 
-                     WHERE (symbol = ? OR symbol LIKE ?) AND expiry = ? 
+                     WHERE symbol = ? AND expiry = ? 
                      ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
-                    [displaySymbol, `${displaySymbol}%`, payload.selectedExpiry]
+                    [displaySymbol, payload.selectedExpiry]
                 );
             }
             if (!futRow || !futRow.length) {
                 [futRow] = await pool.query(
                     `SELECT close, expiry FROM futures_history 
-                     WHERE (symbol = ? OR symbol LIKE ?) 
+                     WHERE symbol = ? AND expiry >= CURDATE() 
                      ORDER BY trade_date DESC, trade_time DESC, expiry ASC LIMIT 1`,
-                    [displaySymbol, `${displaySymbol}%`]
+                    [displaySymbol]
                 );
             }
             if (futRow && futRow.length && futRow[0].close != null) {
@@ -206,11 +206,12 @@ async function withMarketExtras(payload, displaySymbol) {
                     SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(oi, 0) ORDER BY trade_date DESC, trade_time DESC), ',', 1) as oi, 
                     MAX(trade_date) as last_date 
              FROM futures_history 
-             WHERE (symbol = ? OR symbol LIKE ?) 
+             WHERE symbol = ? 
+               AND expiry >= CURDATE() 
                AND trade_date >= (SELECT DATE_SUB(MAX(trade_date), INTERVAL 45 DAY) FROM futures_history WHERE symbol = ?) 
              GROUP BY expiry 
              ORDER BY expiry ASC`,
-            [displaySymbol, `${displaySymbol}%`, displaySymbol]
+            [displaySymbol, displaySymbol]
         );
         if (!futList || !futList.length) {
             [futList] = await pool.query(
@@ -219,12 +220,11 @@ async function withMarketExtras(payload, displaySymbol) {
                         SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(oi, 0) ORDER BY trade_date DESC, trade_time DESC), ',', 1) as oi, 
                         MAX(trade_date) as last_date 
                  FROM futures_history 
-                 WHERE (symbol = ? OR symbol LIKE ?) 
+                 WHERE symbol = ? AND expiry >= CURDATE() 
                  GROUP BY expiry 
-                 ORDER BY expiry DESC LIMIT 3`,
-                [displaySymbol, `${displaySymbol}%`]
+                 ORDER BY expiry ASC LIMIT 3`,
+                [displaySymbol]
             );
-            if (futList) futList.reverse();
         }
         if (futList && futList.length) {
             futures = futList.map((f) => ({

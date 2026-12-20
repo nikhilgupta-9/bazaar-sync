@@ -18,6 +18,18 @@ const MASTER_TTL_MS = 12 * 60 * 60 * 1000;
 const CONTRACT_CACHE_TTL_MS = 60 * 60 * 1000;
 const CHAIN_CACHE_TTL_MS = 8 * 1000;
 
+const INDEX_KEYS = {
+    NIFTY: { key: "NSE_INDEX|Nifty 50", exchange: "NSE" },
+    BANKNIFTY: { key: "NSE_INDEX|Nifty Bank", exchange: "NSE" },
+    FINNIFTY: { key: "NSE_INDEX|Nifty Fin Service", exchange: "NSE" },
+    MIDCPNIFTY: { key: "NSE_INDEX|NIFTY MID SELECT", exchange: "NSE" },
+    NIFTYNXT50: { key: "NSE_INDEX|Nifty Next 50", exchange: "NSE" },
+    SENSEX: { key: "BSE_INDEX|SENSEX", exchange: "BSE" },
+    BANKEX: { key: "BSE_INDEX|BANKEX", exchange: "BSE" },
+    SENSEX50: { key: "BSE_INDEX|SENSEX50", exchange: "BSE" },
+};
+const INDIA_VIX_KEY = "NSE_INDEX|India VIX";
+
 let eqKeyMap = null; // Map<symbol, { instrumentKey, lastPrice, name }>
 let masterLoadPromise = null;
 const contractCache = new Map(); // instrumentKey -> { at, expiries, lotSize }
@@ -234,11 +246,20 @@ async function getUpstoxOptionChain(symbol, requestedExpiry = null) {
     }
 
     const promise = (async () => {
-        const map = await getEquityKeyMap();
-        const eq = map.get(sym);
-        if (!eq?.instrumentKey) return null;
+        const indexMeta = INDEX_KEYS[sym] || null;
+        let instrumentKey = indexMeta?.key || null;
+        let exchange = indexMeta?.exchange || "NSE";
+        let masterLastPrice = 0;
 
-        const meta = await fetchContractsMeta(eq.instrumentKey, token);
+        if (!instrumentKey) {
+            const map = await getEquityKeyMap();
+            const eq = map.get(sym);
+            if (!eq?.instrumentKey) return null;
+            instrumentKey = eq.instrumentKey;
+            masterLastPrice = eq.lastPrice || 0;
+        }
+
+        const meta = await fetchContractsMeta(instrumentKey, token);
         if (!meta?.expiries?.length) return null;
 
         const today = todayIstStr();
@@ -247,16 +268,17 @@ async function getUpstoxOptionChain(symbol, requestedExpiry = null) {
         const selectedExpiry =
             requestedExpiry && expiries.includes(requestedExpiry) ? requestedExpiry : expiries[0];
 
+        const quoteKeys = indexMeta ? `${instrumentKey},${INDIA_VIX_KEY}` : instrumentKey;
         const [chainRes, quoteRes] = await Promise.all([
             fetch(
-                `https://api.upstox.com/v2/option/chain?instrument_key=${encodeURIComponent(eq.instrumentKey)}&expiry_date=${encodeURIComponent(selectedExpiry)}`,
+                `https://api.upstox.com/v2/option/chain?instrument_key=${encodeURIComponent(instrumentKey)}&expiry_date=${encodeURIComponent(selectedExpiry)}`,
                 {
                     headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
                     signal: AbortSignal.timeout(9000),
                 }
             ),
             fetch(
-                `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(eq.instrumentKey)}`,
+                `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(quoteKeys)}`,
                 {
                     headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
                     signal: AbortSignal.timeout(6000),
@@ -270,16 +292,18 @@ async function getUpstoxOptionChain(symbol, requestedExpiry = null) {
         if (!rawRows.length) return null;
 
         let quoteObj = null;
+        let vixQuoteObj = null;
         if (quoteRes?.ok) {
             const qJson = await quoteRes.json().catch(() => null);
-            const vals = Object.values(qJson?.data || {});
-            quoteObj = vals[0] || null;
+            const entries = Object.values(qJson?.data || {});
+            quoteObj = entries.find((x) => x?.instrument_token === instrumentKey) || entries[0] || null;
+            vixQuoteObj = entries.find((x) => x?.instrument_token === INDIA_VIX_KEY) || null;
         }
 
         const spotPrice =
             Number(rawRows[0]?.underlying_spot_price) ||
             Number(quoteObj?.last_price) ||
-            eq.lastPrice ||
+            masterLastPrice ||
             0;
 
         let spotPrevClose = null;
@@ -315,24 +339,45 @@ async function getUpstoxOptionChain(symbol, requestedExpiry = null) {
         );
         const pcr = computePcr(rows.map((r) => ({ ceOi: r.ce.oi, peOi: r.pe.oi })));
         const atmRow = rows.find((r) => r.strike === atmStrike);
-        const vix = atmRow?.ce?.iv || atmRow?.pe?.iv || null;
+
+        // Compute synthetic future cleanly from ATM parity (never cross-contaminate symbols!)
+        let futurePrice = null;
+        if (atmRow?.ce?.ltp > 0 && atmRow?.pe?.ltp > 0 && atmStrike > 0) {
+            futurePrice = Number((atmStrike + (atmRow.ce.ltp - atmRow.pe.ltp)).toFixed(2));
+        } else if (spotPrice > 0) {
+            futurePrice = Number(spotPrice.toFixed(2));
+        }
+        const futureExpiry = futurePrice != null ? selectedExpiry : null;
+
+        let vix = vixQuoteObj?.last_price != null ? Number(Number(vixQuoteObj.last_price).toFixed(2)) : null;
+        let vixPrevClose = null;
+        let vixChangePercent = null;
+        if (vix != null && vixQuoteObj?.net_change != null) {
+            vixPrevClose = Number((vix - Number(vixQuoteObj.net_change)).toFixed(2));
+            if (vixPrevClose > 0) {
+                vixChangePercent = Number((((vix - vixPrevClose) / vixPrevClose) * 100).toFixed(2));
+            }
+        }
+        if (vix == null) {
+            vix = atmRow?.ce?.iv || atmRow?.pe?.iv || null;
+        }
         const marketOpen = isNseMarketOpen();
 
         const payload = {
             symbol: sym,
             isUpstox: true,
-            exchange: "NSE",
+            exchange,
             spotPrice,
             spotPrevClose,
             spotChange,
             spotChangePercent,
-            futurePrice: null,
-            futureExpiry: null,
-            futures: [],
+            futurePrice,
+            futureExpiry,
+            futures: futurePrice != null ? [{ expiry: selectedExpiry, price: futurePrice, oi: null, lastDate: today }] : [],
             lotSize: meta.lotSize || 1,
             vix,
-            vixPrevClose: null,
-            vixChangePercent: null,
+            vixPrevClose,
+            vixChangePercent,
             atmStrike,
             maxPainStrike,
             pcr,
