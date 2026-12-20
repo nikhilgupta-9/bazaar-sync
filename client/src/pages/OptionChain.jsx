@@ -655,7 +655,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     const rawRows = useMemo(() => data?.rows || [], [data]);
 
     // Compute max OI & top-3 Call/Put Volume + OI Change ranks (StockMojo-style graded green/red shades)
-    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, ceOiChgRankMap, peOiChgRankMap, filteredRows, totals } = useMemo(() => {
+    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, ceOiChgRankMap, peOiChgRankMap, topCeOiChg, topPeOiChg, filteredRows, totals } = useMemo(() => {
         if (!rawRows.length) {
             return {
                 maxCeOi: 1,
@@ -664,6 +664,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                 peVolRankMap: new Map(),
                 ceOiChgRankMap: new Map(),
                 peOiChgRankMap: new Map(),
+                topCeOiChg: [],
+                topPeOiChg: [],
                 filteredRows: [],
                 totals: null,
             };
@@ -711,8 +713,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             if (peOi > maxPe) maxPe = peOi;
             if (ceVol > 0) ceVols.push({ strike: r.strike, vol: ceVol });
             if (peVol > 0) peVols.push({ strike: r.strike, vol: peVol });
-            if (Math.abs(ceOiChg) > 0) ceOiChgs.push({ strike: r.strike, vol: Math.abs(ceOiChg) });
-            if (Math.abs(peOiChg) > 0) peOiChgs.push({ strike: r.strike, vol: Math.abs(peOiChg) });
+            if (Math.abs(ceOiChg) > 0) ceOiChgs.push({ strike: r.strike, vol: Math.abs(ceOiChg), oiChange: ceOiChg, oiChangePercent: r.ce?.oiChangePercent });
+            if (Math.abs(peOiChg) > 0) peOiChgs.push({ strike: r.strike, vol: Math.abs(peOiChg), oiChange: peOiChg, oiChangePercent: r.pe?.oiChangePercent });
 
             totCeOi += ceOi;
             totPeOi += peOi;
@@ -722,24 +724,29 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             totPeVol += peVol;
         }
 
-        const buildTop3Map = (list) => {
+        const buildTop3 = (list) => {
+            const top = [...list].sort((a, b) => b.vol - a.vol).slice(0, 3);
             const map = new Map();
-            list
-                .sort((a, b) => b.vol - a.vol)
-                .slice(0, 3)
-                .forEach((item, idx) => map.set(item.strike, idx + 1));
-            return map;
+            top.forEach((item, idx) => map.set(item.strike, idx + 1));
+            return { map, top };
         };
+
+        const ceVolTop = buildTop3(ceVols);
+        const peVolTop = buildTop3(peVols);
+        const ceOiChgTop = buildTop3(ceOiChgs);
+        const peOiChgTop = buildTop3(peOiChgs);
 
         const calculatedPcr = totCeOi > 0 ? (totPeOi / totCeOi).toFixed(2) : "-";
 
         return {
             maxCeOi: maxCe || 1,
             maxPeOi: maxPe || 1,
-            ceVolRankMap: buildTop3Map(ceVols),
-            peVolRankMap: buildTop3Map(peVols),
-            ceOiChgRankMap: buildTop3Map(ceOiChgs),
-            peOiChgRankMap: buildTop3Map(peOiChgs),
+            ceVolRankMap: ceVolTop.map,
+            peVolRankMap: peVolTop.map,
+            ceOiChgRankMap: ceOiChgTop.map,
+            peOiChgRankMap: peOiChgTop.map,
+            topCeOiChg: ceOiChgTop.top,
+            topPeOiChg: peOiChgTop.top,
             filteredRows: rows,
             totals: {
                 ceOi: totCeOi,
@@ -1555,6 +1562,66 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                     </div>
                 )}
 
+                {/* Top 3 Biggest OI Change Strip (clickable jump-to-strike) */}
+                {(topCeOiChg.length > 0 || topPeOiChg.length > 0) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-line bg-surface px-3 py-1.5 text-[0.6875rem] shadow-2xs">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400 shrink-0">
+                                Top 3 CE OI Chg:
+                            </span>
+                            {topCeOiChg.map((item, idx) => (
+                                <button
+                                    key={`top-ce-${item.strike}`}
+                                    type="button"
+                                    onClick={() => document.getElementById(`oc-strike-${item.strike}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                                    className={`inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 tabular-nums font-bold cursor-pointer transition hover:brightness-110 ${
+                                        idx === 0
+                                            ? "bg-emerald-600/30 dark:bg-emerald-500/35 text-emerald-950 dark:text-emerald-50 ring-1 ring-emerald-500/50"
+                                            : idx === 1
+                                            ? "bg-emerald-500/20 text-emerald-900 dark:text-emerald-200"
+                                            : "bg-emerald-500/12 text-emerald-800 dark:text-emerald-300"
+                                    }`}
+                                    title={`Jump to ${fmtStrike(item.strike)} CE`}
+                                >
+                                    <span className="text-[0.5625rem] opacity-80">#{idx + 1}</span>
+                                    <span>{fmtStrike(item.strike)}</span>
+                                    <span className="font-semibold opacity-95">
+                                        {item.oiChange > 0 ? "+" : ""}
+                                        {fmtQty(item.oiChange)}
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="font-bold uppercase tracking-wide text-rose-700 dark:text-rose-400 shrink-0">
+                                Top 3 PE OI Chg:
+                            </span>
+                            {topPeOiChg.map((item, idx) => (
+                                <button
+                                    key={`top-pe-${item.strike}`}
+                                    type="button"
+                                    onClick={() => document.getElementById(`oc-strike-${item.strike}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                                    className={`inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 tabular-nums font-bold cursor-pointer transition hover:brightness-110 ${
+                                        idx === 0
+                                            ? "bg-rose-600/30 dark:bg-rose-500/35 text-rose-950 dark:text-rose-50 ring-1 ring-rose-500/50"
+                                            : idx === 1
+                                            ? "bg-rose-500/20 text-rose-900 dark:text-rose-200"
+                                            : "bg-rose-500/12 text-rose-800 dark:text-rose-300"
+                                    }`}
+                                    title={`Jump to ${fmtStrike(item.strike)} PE`}
+                                >
+                                    <span className="text-[0.5625rem] opacity-80">#{idx + 1}</span>
+                                    <span>{fmtStrike(item.strike)}</span>
+                                    <span className="font-semibold opacity-95">
+                                        {item.oiChange > 0 ? "+" : ""}
+                                        {fmtQty(item.oiChange)}
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 {/* OPTION CHAIN DATA TABLE */}
                 <div className="oc-table-wrap rounded-[5px] border border-line bg-surface shadow-xs overflow-hidden flex-1 flex flex-col relative">
                     <style>{`
@@ -1777,6 +1844,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     return (
                                         <tr
                                             key={strike}
+                                            id={`oc-strike-${strike}`}
                                             ref={isAtm ? atmRowRef : null}
                                             className={`group ${
                                                 isAtm
@@ -1886,6 +1954,11 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             }`}
                                                         >
                                                             <span className="inline-flex items-baseline gap-1">
+                                                                {ceOiChgRank > 0 && (
+                                                                    <span className="rounded bg-emerald-900/30 dark:bg-black/35 px-1 py-0.2 text-[0.5625rem] font-black leading-tight text-emerald-950 dark:text-emerald-100">
+                                                                        #{ceOiChgRank}
+                                                                    </span>
+                                                                )}
                                                                 <span>
                                                                     {row.ce?.oiChangePercent != null
                                                                         ? formatPercent(row.ce.oiChangePercent)
@@ -2070,6 +2143,11 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             }`}
                                                         >
                                                             <span className="inline-flex items-baseline gap-1">
+                                                                {peOiChgRank > 0 && (
+                                                                    <span className="rounded bg-rose-900/30 dark:bg-black/35 px-1 py-0.2 text-[0.5625rem] font-black leading-tight text-rose-950 dark:text-rose-100">
+                                                                        #{peOiChgRank}
+                                                                    </span>
+                                                                )}
                                                                 <span>
                                                                     {row.pe?.oiChangePercent != null
                                                                         ? formatPercent(row.pe.oiChangePercent)
