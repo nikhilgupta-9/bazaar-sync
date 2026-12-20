@@ -76,18 +76,16 @@ async function withMarketExtras(payload, displaySymbol) {
     const spotChange = prevClose != null && payload.spotPrice ? Number((payload.spotPrice - prevClose).toFixed(2)) : null;
     const spotChangePercent = optionChainService.pctChange(payload.spotPrice, prevClose);
 
-    // VIX resolution: live worker cache -> DB (ohlcv_data INDIAVIX) -> ATM Implied Volatility
+    // VIX resolution: live worker cache -> DB (freshest of ohlcv_data/
+    // live_index_ticks, see getLatestKnownValue) -> ATM Implied Volatility.
+    // The old DB fallback read ohlcv_data alone, which can sit weeks stale
+    // (nightly cron gap) while live_index_ticks is far fresher — found
+    // 2026-12-20 showing a 2026-11-08 VIX value as if it were current.
     let vix = vixEntry && vixEntry.ltp != null ? Number(vixEntry.ltp) : null;
     if (vix == null) {
         try {
-            const [vixRows] = await pool.query(
-                `SELECT close FROM ohlcv_data 
-                 WHERE symbol = 'INDIAVIX' 
-                 ORDER BY trade_date DESC, trade_time DESC LIMIT 1`
-            );
-            if (vixRows && vixRows.length && vixRows[0].close != null) {
-                vix = Number(Number(vixRows[0].close).toFixed(2));
-            }
+            const latest = await optionChainService.getLatestKnownValue("INDIAVIX");
+            if (latest != null) vix = Number(latest.toFixed(2));
         } catch (err) {
             console.error("[optionChain] VIX DB fallback failed:", err.message);
         }

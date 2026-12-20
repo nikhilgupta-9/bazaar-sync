@@ -263,6 +263,44 @@ class OptionChainService {
         }
     }
 
+    /**
+     * Latest known value for an index-like symbol (incl. INDIAVIX) when the
+     * live worker cache is empty (worker not running / market closed right
+     * now) — same "freshest source wins" comparison as getPreviousDayClose,
+     * but for "most recent value overall" instead of "previous day's close".
+     * Found 2026-12-20: optionChainController's VIX fallback read ohlcv_data
+     * only, which can be weeks stale (nightly cron gap) while live_index_ticks
+     * (worker-written whenever it last ran) is much fresher — e.g. ohlcv_data
+     * INDIAVIX stuck at 2026-11-08's 18.46 while live_index_ticks already had
+     * a real 2026-12-18 close of 13.40. Without this, a stale EOD row was
+     * shown as if it were today's VIX.
+     */
+    async getLatestKnownValue(symbol) {
+        try {
+            const [histRows, tickRows] = await Promise.all([
+                db.query(
+                    `SELECT trade_date AS d, close FROM ohlcv_data WHERE symbol = ?
+                     ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
+                    [symbol]
+                ),
+                db.query(
+                    `SELECT tick_date AS d, ltp FROM live_index_ticks WHERE symbol = ?
+                     ORDER BY tick_date DESC, tick_time DESC LIMIT 1`,
+                    [symbol]
+                ).catch(() => []),
+            ]);
+            const hist = histRows?.[0];
+            const tick = tickRows?.[0];
+            if (tick && (!hist || String(tick.d) >= String(hist.d))) {
+                return tick.ltp != null ? Number(tick.ltp) : null;
+            }
+            return hist?.close != null ? Number(hist.close) : null;
+        } catch (err) {
+            console.error("[LatestKnownValue] Error:", err);
+            return null;
+        }
+    }
+
     // Long Buildup / Short Buildup / Short Covering / Long Unwinding — the
     // classic 2x2 read of price direction vs OI direction. Was previously
     // hardcoded to null everywhere (no price-change signal existed yet to
