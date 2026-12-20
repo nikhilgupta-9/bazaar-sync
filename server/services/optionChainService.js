@@ -244,7 +244,7 @@ class OptionChainService {
                 // cross-checked via Investing.com on 2026-11-11) where the
                 // `close` field (24986.40) did not.
                 db.query(
-                    `SELECT tick_date AS d, ltp FROM live_index_ticks WHERE symbol = ? AND tick_date < ?
+                    `SELECT tick_date AS d, ltp FROM live_index_ticks WHERE symbol = ? AND tick_date < ? AND tick_time <= '15:30:00'
                      ORDER BY tick_date DESC, tick_time DESC LIMIT 1`,
                     [displaySymbol, beforeDateStr]
                 ).catch(() => []),
@@ -321,7 +321,7 @@ class OptionChainService {
                 if (!d) return null;
                 const [tickRows, histRows] = await Promise.all([
                     db.query(
-                        `SELECT ltp AS v FROM live_index_ticks WHERE symbol = ? AND tick_date = ?
+                        `SELECT ltp AS v FROM live_index_ticks WHERE symbol = ? AND tick_date = ? AND tick_time <= '15:30:00'
                          ORDER BY tick_time DESC LIMIT 1`,
                         [symbol, d]
                     ).catch(() => []),
@@ -331,10 +331,17 @@ class OptionChainService {
                         [symbol, d]
                     ).catch(() => []),
                 ]);
-                // Freshest intraday tick ltp wins when both tables exist for the same trading date
+                // Prefer <=15:30 close (avoids stray post-close auction/bad ticks like 16:08:11)
                 if (tickRows?.[0]?.v != null) return Number(tickRows[0].v);
                 if (histRows?.[0]?.v != null) return Number(histRows[0].v);
-                return null;
+                const anyTick = await db
+                    .query(
+                        `SELECT ltp AS v FROM live_index_ticks WHERE symbol = ? AND tick_date = ?
+                         ORDER BY tick_time DESC LIMIT 1`,
+                        [symbol, d]
+                    )
+                    .catch(() => []);
+                return anyTick?.[0]?.v != null ? Number(anyTick[0].v) : null;
             };
 
             const [value, prevClose] = await Promise.all([

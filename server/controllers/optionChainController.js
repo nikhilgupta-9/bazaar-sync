@@ -68,13 +68,34 @@ async function withMarketExtras(payload, displaySymbol) {
     // live worker already has ticking in memory for this symbol right now.
     if (!lotSize) lotSize = marketCache.getLotSize(displaySymbol);
 
-    // Spot vs the last recorded end-of-day close (ohlcv_data, previous
-    // trading day) — the header's "Spot" figure shows this delta next to
-    // the price. Null (not a fabricated 0%) when there's no prior day's
-    // candle yet, e.g. a brand-new symbol's first day of data.
-    const prevClose = await optionChainService.getPreviousDayClose(displaySymbol, instrumentMaster.todayIst());
-    const spotChange = prevClose != null && payload.spotPrice ? Number((payload.spotPrice - prevClose).toFixed(2)) : null;
-    const spotChangePercent = optionChainService.pctChange(payload.spotPrice, prevClose);
+    // Spot vs previous trading day's <=15:30 close (NEVER compare Friday's
+    // cached tick/snapshot against Friday itself on weekends/closed hours).
+    const today = instrumentMaster.todayIst();
+    const spotEntry = marketCache.getSpot(displaySymbol);
+    const toIstDate = (ts) => {
+        if (!ts) return null;
+        const ms = Number(ts) > 1e12 ? Number(ts) : Number(ts) * 1000;
+        if (!Number.isFinite(ms)) return null;
+        const d = new Date(ms + 19800 * 1000);
+        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    };
+    const spotEntryLiveDate = spotEntry ? toIstDate(spotEntry.timestamp) : null;
+    let prevClose = null;
+    let effectiveSpot = payload.spotPrice;
+    if (payload.isHistorical && payload.tradeDate) {
+        prevClose = await optionChainService.getPreviousDayClose(displaySymbol, payload.tradeDate);
+    } else if (spotEntry && spotEntry.ltp != null && spotEntryLiveDate === today) {
+        prevClose = await optionChainService.getPreviousDayClose(displaySymbol, today);
+    } else {
+        const pair = await optionChainService.getLatestAndPrevClose(displaySymbol);
+        if (effectiveSpot == null && pair.value != null) effectiveSpot = pair.value;
+        prevClose = pair.prevClose;
+    }
+    const spotChange = prevClose != null && effectiveSpot ? Number((effectiveSpot - prevClose).toFixed(2)) : null;
+    const spotChangePercent =
+        prevClose != null && effectiveSpot != null && prevClose > 0
+            ? Number((((effectiveSpot - prevClose) / prevClose) * 100).toFixed(2))
+            : null;
 
     // VIX resolution: live worker cache -> DB (freshest of ohlcv_data/
     // live_index_ticks, see getLatestKnownValue) -> ATM Implied Volatility.
