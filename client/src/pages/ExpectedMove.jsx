@@ -8,7 +8,6 @@ import {
     FiArrowDown,
     FiBarChart2,
     FiX,
-    FiMaximize2,
 } from "react-icons/fi";
 import { fetchSymbolList, fetchEpmAnalysis } from "../services/optionChainApi";
 import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
@@ -180,11 +179,6 @@ export default function ExpectedMove() {
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [chartModalOpen]);
-
-    const openHistoricalChart = () => {
-        setChartModalOpen(false);
-        navigate(`/historical-chart?market=indian&symbol=${encodeURIComponent(symbol)}`);
-    };
 
     const openEpmChart = (strikeVal, optRight) => {
         handleSelectContract(strikeVal, optRight);
@@ -722,19 +716,10 @@ export default function ExpectedMove() {
                                     )}
                                 </div>
                                 <p className="text-micro text-fg-muted mt-0.5">
-                                    5-minute premium candles with realized EPM bands &amp; indicators
+                                    Premium candles (5m/15m/1h/1D) with realized EPM bands &amp; indicators
                                 </p>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                    type="button"
-                                    onClick={openHistoricalChart}
-                                    className="p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-muted transition-colors cursor-pointer"
-                                    aria-label="Open in Historical Chart with full charting tools"
-                                    title="Open in Historical Chart with full charting tools"
-                                >
-                                    <FiMaximize2 className="w-4 h-4" />
-                                </button>
                                 <button
                                     type="button"
                                     onClick={() => setChartModalOpen(false)}

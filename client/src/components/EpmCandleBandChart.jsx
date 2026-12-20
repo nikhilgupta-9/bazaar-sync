@@ -76,6 +76,46 @@ function computeRSI(deduped, period = 14) {
     return out;
 }
 
+// Server only stores/streams 5-minute premium bars. Higher timeframes shown here are
+// resampled client-side from those real 5-min bars (OHLC rollup) — never a separate,
+// fabricated data source. Band/EPM/sigma fields are carried forward from the most
+// recent 5-min bar inside each bucket (the rolling-vol calc that produced them is only
+// meaningful at 5-min granularity), so they stay a real, honest number per bucket.
+const TIMEFRAMES = [
+    { key: "5m", label: "5m", seconds: 5 * 60 },
+    { key: "15m", label: "15m", seconds: 15 * 60 },
+    { key: "1h", label: "1h", seconds: 60 * 60 },
+    { key: "1D", label: "1D", seconds: 24 * 60 * 60 },
+];
+
+function resampleCandles(deduped, bucketSeconds) {
+    if (bucketSeconds <= TIMEFRAMES[0].seconds) return deduped;
+    const buckets = new Map();
+    const order = [];
+    for (const c of deduped) {
+        const bucketTime = Math.floor(c.timeSec / bucketSeconds) * bucketSeconds;
+        const existing = buckets.get(bucketTime);
+        if (!existing) {
+            buckets.set(bucketTime, { ...c, timeSec: bucketTime });
+            order.push(bucketTime);
+        } else {
+            existing.high = Math.max(existing.high, c.high);
+            existing.low = Math.min(existing.low, c.low);
+            existing.close = c.close;
+            // Carry forward the latest bar's band/EPM/sigma/label within this bucket.
+            existing.upperBand = c.upperBand;
+            existing.lowerBand = c.lowerBand;
+            existing.rawUpperBand = c.rawUpperBand;
+            existing.rawLowerBand = c.rawLowerBand;
+            existing.epm = c.epm;
+            existing.rawEpm = c.rawEpm;
+            existing.sigmaDaily = c.sigmaDaily;
+            existing.label = c.label;
+        }
+    }
+    return order.map((t) => buckets.get(t));
+}
+
 const INDICATORS = [
     { key: "bands", label: "EPM Band", color: "#0ea5e9", default: true },
     { key: "sma9", label: "SMA 9", color: "#f59e0b", default: true },
@@ -104,9 +144,11 @@ export default function EpmCandleBandChart({
     const containerRef = useRef(null);
     const chartRef = useRef(null);
     const [hoverBar, setHoverBar] = useState(null);
+    const [timeframe, setTimeframe] = useState("5m");
     const [activeIndicators, setActiveIndicators] = useState(
         () => new Set(INDICATORS.filter((i) => i.default).map((i) => i.key))
     );
+    const activeTf = TIMEFRAMES.find((t) => t.key === timeframe) || TIMEFRAMES[0];
 
     const toggleIndicator = (key) => {
         setActiveIndicators((prev) => {
@@ -174,13 +216,14 @@ export default function EpmCandleBandChart({
         chartRef.current = chart;
 
         // Sort + deduplicate strictly ascending by timeSec for lightweight-charts safety
-        const deduped = [];
+        const dedupedRaw = [];
         let lastTime = -1;
         for (const c of candles) {
             if (!c || !Number.isFinite(c.timeSec) || c.timeSec <= lastTime) continue;
             lastTime = c.timeSec;
-            deduped.push(c);
+            dedupedRaw.push(c);
         }
+        const deduped = resampleCandles(dedupedRaw, activeTf.seconds);
 
         const candleData = deduped.map((c) => ({
             time: c.timeSec,
@@ -312,7 +355,7 @@ export default function EpmCandleBandChart({
             borderDownColor: "#f43f5e",
             wickUpColor: "#10b981",
             wickDownColor: "#f43f5e",
-            title: "5m LTP",
+            title: `${activeTf.label} LTP`,
         });
         candleSeries.setData(candleData);
 
@@ -377,7 +420,7 @@ export default function EpmCandleBandChart({
                 chartRef.current = null;
             }
         };
-    }, [candles, currentLtp, upperBand, lowerBand, calibrated, isDark, height, activeIndicators]);
+    }, [candles, currentLtp, upperBand, lowerBand, calibrated, isDark, height, activeIndicators, activeTf]);
 
     const activeBar = hoverBar || candles[candles.length - 1] || null;
     const activeUpper = activeBar ? (calibrated ? activeBar.upperBand : activeBar.rawUpperBand) : null;
@@ -397,6 +440,31 @@ export default function EpmCandleBandChart({
 
     return (
         <div className="flex flex-col gap-2">
+            {/* Timeframe Toolbar — resampled client-side from the real 5m bars (see header comment) */}
+            <div className="flex flex-wrap items-center gap-1.5 px-1">
+                <span className="text-micro font-semibold uppercase tracking-wider text-fg-muted mr-0.5">
+                    Timeframe
+                </span>
+                {TIMEFRAMES.map((tf) => {
+                    const on = tf.key === timeframe;
+                    return (
+                        <button
+                            key={tf.key}
+                            type="button"
+                            onClick={() => setTimeframe(tf.key)}
+                            aria-pressed={on}
+                            className={`px-2 py-1 rounded-md text-micro font-semibold border transition-colors cursor-pointer ${
+                                on
+                                    ? "bg-sky-600 border-sky-600 text-white"
+                                    : "bg-transparent border-line/60 text-fg-muted hover:text-fg"
+                            }`}
+                        >
+                            {tf.label}
+                        </button>
+                    );
+                })}
+            </div>
+
             {/* Indicator Toolbar */}
             <div className="flex flex-wrap items-center gap-1.5 px-1">
                 <span className="text-micro font-semibold uppercase tracking-wider text-fg-muted mr-0.5">
