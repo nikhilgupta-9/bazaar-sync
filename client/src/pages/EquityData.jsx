@@ -20,7 +20,7 @@ export default function EquityData() {
     }
 
     return (
-        <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-6 sm:py-6">
+        <div className="mx-auto w-full px-3 py-4 sm:px-6 sm:py-6">
             {/* Tool switching lives in the top nav's "Equity Data" dropdown — no duplicate tab bar here */}
 
             {/* Active Sub-Tool Rendering */}

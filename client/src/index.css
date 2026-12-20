@@ -151,14 +151,20 @@ html {
    than the desktop-monitor tiers above. */
 @media (min-width: 3840px) {
   html {
-    font-size: 22px;
+    font-size: 28px;
   }
 }
 @media (min-width: 5500px) {
   html {
-    font-size: 27px;
+    font-size: 34px;
   }
 }
+/* A 150" projector/video-wall is almost always driven at native 4K
+   (3840x2160) regardless of its physical size — the 3840px tier above
+   already covers it by pixel width, but viewing distance in a 150"
+   auditorium setup is far greater than any desk/wall display this app
+   otherwise targets, so that tier's size was bumped up (22px -> 28px)
+   specifically for this case rather than added as a separate tier. */
 
 html.dark {
   background-color: #0b1420;

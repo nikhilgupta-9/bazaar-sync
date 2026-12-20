@@ -367,10 +367,10 @@ export default function FutureHeatmap() {
             {/* Compact Futures Header */}
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl truncate">
+                    <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl truncate">
                         NSE Futures Heatmap
                     </h1>
-                    <div className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-micro font-mono tabular-nums font-bold">
+                    <div className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-micro font-mono tabular-nums font-semibold">
                         <span className="inline-flex items-center gap-1 text-up">
                             <FiTrendingUp size={11} />
                             {summary.advances}
@@ -481,7 +481,7 @@ export default function FutureHeatmap() {
                                 <span>{tab.label}</span>
                                 {count != null && (
                                     <span
-                                        className={`rounded-full px-1.5 py-0.5 text-micro font-mono tabular-nums font-bold ${
+                                        className={`rounded-full px-1.5 py-0.5 text-micro font-mono tabular-nums font-semibold ${
                                             isActive ? "bg-white/20 text-white" : "bg-surface-raised text-fg-subtle"
                                         }`}
                                     >
@@ -589,12 +589,12 @@ export default function FutureHeatmap() {
                                 <button
                                     type="button"
                                     onClick={() => setSelectedSector("all")}
-                                    className="rounded-md bg-emerald-600 px-2 py-0.5 text-micro font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                    className="rounded-md bg-emerald-600 px-2 py-0.5 text-micro font-semibold text-white hover:bg-emerald-700 cursor-pointer"
                                 >
                                     ← All Sectors
                                 </button>
                             )}
-                            <span className="font-bold text-fg">
+                            <span className="font-semibold text-fg">
                                 {selectedSector !== "all"
                                     ? selectedSector
                                     : HEATMAP_TABS.find((t) => t.id === selectedTab)?.label || "All"}
@@ -617,7 +617,7 @@ export default function FutureHeatmap() {
                                         className="h-2.5 w-24 rounded-full"
                                         style={{ background: "linear-gradient(to right, #58bbec, #0284c7)" }}
                                     />
-                                    <span className="text-sky-600 dark:text-sky-400 font-bold">+3%+ Short Cover</span>
+                                    <span className="text-sky-600 dark:text-sky-400 font-semibold">+3%+ Short Cover</span>
                                 </div>
                             ) : colorMode === "stockmojo" && selectedTab === "long_unwinding" ? (
                                 <div className="flex items-center gap-1.5 text-micro font-mono tabular-nums font-semibold text-fg-muted">
@@ -626,11 +626,11 @@ export default function FutureHeatmap() {
                                         className="h-2.5 w-24 rounded-full"
                                         style={{ background: "linear-gradient(to right, #f0b234, #d97706)" }}
                                     />
-                                    <span className="text-amber-600 dark:text-amber-400 font-bold">-2%+ Long Unwind</span>
+                                    <span className="text-amber-600 dark:text-amber-400 font-semibold">-2%+ Long Unwind</span>
                                 </div>
                             ) : (
                                 <div className="flex items-center gap-1.5 text-micro font-mono tabular-nums font-semibold text-fg-muted">
-                                    <span className="font-bold text-down">-2.0%+</span>
+                                    <span className="font-semibold text-down">-2.0%+</span>
                                     <span
                                         className="h-2.5 w-28 rounded-full"
                                         style={{
@@ -638,7 +638,7 @@ export default function FutureHeatmap() {
                                                 "linear-gradient(to right, #b30015 0%, #e38f93 45%, #707070 50%, #30b95b 55%, #005e2a 100%)",
                                         }}
                                     />
-                                    <span className="font-bold text-up">+3.0%+</span>
+                                    <span className="font-semibold text-up">+3.0%+</span>
                                 </div>
                             )}
 
@@ -677,12 +677,12 @@ export default function FutureHeatmap() {
                                         >
                                             <div className="flex items-center justify-between gap-1">
                                                 <SymbolLogo symbol={row.symbol} size="xs" />
-                                                <span className="font-mono tabular-nums text-micro font-bold drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                <span className="font-mono tabular-nums text-micro font-semibold drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                     {row.priceChangePercent >= 0 ? "+" : ""}{row.priceChangePercent.toFixed(2)}%
                                                 </span>
                                             </div>
                                             <div className="mt-1.5 min-w-0 drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)]">
-                                                <div className="text-micro font-bold truncate leading-tight">{row.symbol}</div>
+                                                <div className="text-micro font-semibold truncate leading-tight">{row.symbol}</div>
                                                 <div className="text-micro font-mono tabular-nums opacity-90 truncate">
                                                     OI {row.oiChangePercent >= 0 ? "+" : ""}{row.oiChangePercent.toFixed(1)}%
                                                 </div>
@@ -715,7 +715,7 @@ export default function FutureHeatmap() {
                                                 type="button"
                                                 onClick={() => setSelectedSector(g.sector)}
                                                 style={{ height: g.headerH }}
-                                                className="pointer-events-auto w-full flex items-center justify-between gap-1 px-1.5 bg-surface-raised border-b border-line text-micro font-bold text-fg hover:bg-surface-hover cursor-pointer text-left"
+                                                className="pointer-events-auto w-full flex items-center justify-between gap-1 px-1.5 bg-surface-raised border-b border-line text-micro font-semibold text-fg hover:bg-surface-hover cursor-pointer text-left"
                                             >
                                                 <span className="truncate uppercase tracking-wider">{g.sector}</span>
                                                 {g.w >= 115 && (
@@ -758,10 +758,10 @@ export default function FutureHeatmap() {
                                                         <div className="mb-1 shrink-0 shadow-2xs">
                                                             <SymbolLogo symbol={symbol} size="sm" />
                                                         </div>
-                                                        <span className="text-xs font-bold leading-tight truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                        <span className="text-sm font-semibold leading-tight truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                             {symbol}
                                                         </span>
-                                                        <span className="text-micro font-mono tabular-nums font-bold leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                        <span className="text-xs font-mono tabular-nums font-semibold leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                             {priceChangePercent >= 0 ? "+" : ""}{priceChangePercent.toFixed(2)}%
                                                         </span>
                                                         {h >= 102 && (
@@ -778,11 +778,11 @@ export default function FutureHeatmap() {
                                                             <SymbolLogo symbol={symbol} size="xs" />
                                                         </div>
                                                         {w >= 64 && h >= 60 && (
-                                                            <span className="text-micro font-bold leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                            <span className="text-label font-semibold leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                                 {symbol}
                                                             </span>
                                                         )}
-                                                        <span className="text-micro font-mono tabular-nums font-bold leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                        <span className="text-label font-mono tabular-nums font-semibold leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                             {priceChangePercent >= 0 ? "+" : ""}{priceChangePercent.toFixed(2)}%
                                                         </span>
                                                     </>
@@ -791,7 +791,7 @@ export default function FutureHeatmap() {
                                                 {showLogoOnly && <SymbolLogo symbol={symbol} size="xs" />}
 
                                                 {showCompactText && (
-                                                    <span className="text-micro font-bold leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                    <span className="text-micro font-semibold leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                         {symbol}
                                                     </span>
                                                 )}
@@ -814,17 +814,17 @@ export default function FutureHeatmap() {
                                     <div className="flex items-start gap-2 border-b border-line pb-2">
                                         <SymbolLogo symbol={hoveredRow.symbol} size="md" />
                                         <div className="min-w-0 flex-1">
-                                            <div className="font-bold text-fg truncate">{hoveredRow.tradingSymbol || hoveredRow.symbol}</div>
+                                            <div className="font-semibold text-fg truncate">{hoveredRow.tradingSymbol || hoveredRow.symbol}</div>
                                             <div className="text-micro text-fg-subtle truncate">{hoveredRow.sector}</div>
                                         </div>
-                                        <span className={`font-mono tabular-nums font-bold ${hoveredRow.priceChangePercent >= 0 ? "text-up" : "text-down"}`}>
+                                        <span className={`font-mono tabular-nums font-semibold ${hoveredRow.priceChangePercent >= 0 ? "text-up" : "text-down"}`}>
                                             {hoveredRow.priceChangePercent >= 0 ? "+" : ""}{hoveredRow.priceChangePercent.toFixed(2)}%
                                         </span>
                                     </div>
                                     <div className="mt-2 space-y-1 font-mono tabular-nums text-label">
                                         <div className="flex justify-between">
                                             <span className="text-fg-muted font-sans">Futures Price</span>
-                                            <span className="font-bold text-fg">₹{formatPrice(hoveredRow.price)}</span>
+                                            <span className="font-semibold text-fg">₹{formatPrice(hoveredRow.price)}</span>
                                         </div>
                                         <div className="flex justify-between">
                                             <span className="text-fg-muted font-sans">Open Interest</span>
@@ -862,16 +862,16 @@ export default function FutureHeatmap() {
                                 <div className="flex items-center gap-2.5 min-w-0">
                                     <SymbolLogo symbol={row.symbol} size="sm" />
                                     <div className="min-w-0">
-                                        <div className="font-bold text-xs text-fg truncate">{row.tradingSymbol || row.symbol}</div>
+                                        <div className="font-semibold text-xs text-fg truncate">{row.tradingSymbol || row.symbol}</div>
                                         <div className="text-micro text-fg-subtle truncate">
                                             {BUILDUP_LABELS[row.buildup] || "Neutral"} · Lot {row.lotSize}
                                         </div>
                                     </div>
                                 </div>
                                 <div className="text-right font-mono tabular-nums shrink-0">
-                                    <div className="text-xs font-bold text-fg">₹{formatPrice(row.price)}</div>
+                                    <div className="text-xs font-semibold text-fg">₹{formatPrice(row.price)}</div>
                                     <div className="text-micro flex items-center justify-end gap-1.5">
-                                        <span className={row.priceChangePercent >= 0 ? "text-up font-bold" : "text-down font-bold"}>
+                                        <span className={row.priceChangePercent >= 0 ? "text-up font-semibold" : "text-down font-semibold"}>
                                             {row.priceChangePercent >= 0 ? "+" : ""}{row.priceChangePercent.toFixed(2)}%
                                         </span>
                                         <span className="text-fg-subtle">
@@ -886,7 +886,7 @@ export default function FutureHeatmap() {
                     <div className="hidden sm:block overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                             <thead>
-                                <tr className="border-b border-line bg-surface-muted text-micro font-bold uppercase tracking-wider text-fg-subtle">
+                                <tr className="border-b border-line bg-surface-muted text-micro font-semibold uppercase tracking-wider text-fg-subtle">
                                     {[
                                         { key: "symbol", label: "Contract" },
                                         { key: "price", label: "Fut Price", align: "right" },
@@ -923,18 +923,18 @@ export default function FutureHeatmap() {
                                             <div className="flex items-center gap-2">
                                                 <SymbolLogo symbol={row.symbol} size="sm" />
                                                 <div className="min-w-0">
-                                                    <div className="font-bold text-fg">{row.symbol}</div>
+                                                    <div className="font-semibold text-fg">{row.symbol}</div>
                                                     <div className="text-micro font-mono tabular-nums text-fg-subtle">
                                                         {row.tradingSymbol} · Lot {row.lotSize}
                                                     </div>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="px-3 py-2 text-right font-mono tabular-nums font-bold text-fg">
+                                        <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-fg">
                                             ₹{formatPrice(row.price)}
                                         </td>
                                         <td
-                                            className={`px-3 py-2 text-right font-mono tabular-nums font-bold ${
+                                            className={`px-3 py-2 text-right font-mono tabular-nums font-semibold ${
                                                 row.priceChangePercent >= 0 ? "text-up" : "text-down"
                                             }`}
                                         >
@@ -994,7 +994,7 @@ export default function FutureHeatmap() {
                             <div className="flex items-center gap-3 min-w-0">
                                 <SymbolLogo symbol={modalRow.symbol} size="lg" />
                                 <div className="min-w-0">
-                                    <h3 className="text-base font-bold text-fg truncate">
+                                    <h3 className="text-base font-semibold text-fg truncate">
                                         {modalRow.tradingSymbol || modalRow.symbol}
                                     </h3>
                                     <p className="text-label text-fg-subtle truncate">
@@ -1015,11 +1015,11 @@ export default function FutureHeatmap() {
                         <div className="grid grid-cols-2 gap-2.5 text-xs">
                             <div className="rounded-xl border border-line bg-surface-muted p-3">
                                 <div className="text-micro text-fg-subtle">Futures Price</div>
-                                <div className="mt-0.5 text-base font-bold font-mono tabular-nums text-fg">
+                                <div className="mt-0.5 text-base font-semibold font-mono tabular-nums text-fg">
                                     ₹{formatPrice(modalRow.price)}
                                 </div>
                                 <div
-                                    className={`text-label font-mono tabular-nums font-bold ${
+                                    className={`text-label font-mono tabular-nums font-semibold ${
                                         modalRow.priceChangePercent >= 0 ? "text-up" : "text-down"
                                     }`}
                                 >
@@ -1028,11 +1028,11 @@ export default function FutureHeatmap() {
                             </div>
                             <div className="rounded-xl border border-line bg-surface-muted p-3">
                                 <div className="text-micro text-fg-subtle">Open Interest</div>
-                                <div className="mt-0.5 text-base font-bold font-mono tabular-nums text-fg">
+                                <div className="mt-0.5 text-base font-semibold font-mono tabular-nums text-fg">
                                     {formatOiCompact(modalRow.oi)}
                                 </div>
                                 <div
-                                    className={`text-label font-mono tabular-nums font-bold ${
+                                    className={`text-label font-mono tabular-nums font-semibold ${
                                         modalRow.oiChangePercent >= 0 ? "text-up" : "text-down"
                                     }`}
                                 >
@@ -1041,7 +1041,7 @@ export default function FutureHeatmap() {
                             </div>
                             <div className="rounded-xl border border-line bg-surface-muted p-3">
                                 <div className="text-micro text-fg-subtle">Turnover</div>
-                                <div className="mt-0.5 font-mono tabular-nums font-bold text-fg">
+                                <div className="mt-0.5 font-mono tabular-nums font-semibold text-fg">
                                     ₹{(modalRow.turnover || 0).toFixed(2)} Cr
                                 </div>
                                 <div className="text-micro text-fg-subtle">Lot Size: {modalRow.lotSize}</div>
@@ -1049,7 +1049,7 @@ export default function FutureHeatmap() {
                             <div className="rounded-xl border border-line bg-surface-muted p-3">
                                 <div className="text-micro text-fg-subtle">F&amp;O Buildup</div>
                                 <span
-                                    className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-micro font-bold ${
+                                    className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-micro font-semibold ${
                                         BUILDUP_BADGE_TONE[modalRow.buildup] || BUILDUP_BADGE_TONE.neutral
                                     }`}
                                 >
@@ -1063,14 +1063,14 @@ export default function FutureHeatmap() {
                                 to={`/equity-data/chart/${encodeURIComponent(modalRow.symbol)}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
                             >
                                 <FiExternalLink size={13} />
                                 Open AI Chart
                             </Link>
                             <Link
                                 to={`/paper-trade?symbol=${encodeURIComponent(modalRow.symbol)}`}
-                                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-muted py-2.5 text-xs font-bold text-fg hover:bg-surface-hover"
+                                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-muted py-2.5 text-xs font-semibold text-fg hover:bg-surface-hover"
                             >
                                 <FiZap size={13} />
                                 Paper Trade
