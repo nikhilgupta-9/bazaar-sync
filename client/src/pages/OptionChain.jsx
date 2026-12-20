@@ -1965,7 +1965,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             >
                                                 <div className="flex flex-col items-center">
                                                     <div className="flex items-center gap-1">
-                                                        <span className="text-xs sm:text-[0.8125rem] font-black text-fg">{fmtStrike(strike)}</span>
+                                                        <span className="text-xs sm:text-[0.8125rem] font-semibold text-fg">{fmtStrike(strike)}</span>
                                                         {isAtm && (
                                                             <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[0.5625rem] font-black text-emerald-700 dark:text-emerald-300 leading-none">
                                                                 ATM
