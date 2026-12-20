@@ -505,17 +505,17 @@ export default function BuyersSellers() {
                                                         </td>
 
                                                         {/* CE Buy Qty */}
-                                                        <td className={`px-2 py-1.5 text-right font-mono font-medium sm:font-semibold text-xs tabular-nums text-up ${
-                                                            isCeItm ? "bg-amber-500/[0.04] dark:bg-amber-400/[0.06]" : ""
-                                                        }`}>
-                                                            {fmtQty(row.ce?.buyQty)}
+                                                        <td className="px-2 py-1.5 text-right">
+                                                            <span className="inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-up bg-up/15">
+                                                                {fmtQty(row.ce?.buyQty)}
+                                                            </span>
                                                         </td>
 
                                                         {/* CE Sell Qty */}
-                                                        <td className={`px-2 py-1.5 text-right font-mono font-medium sm:font-semibold text-xs tabular-nums text-down ${
-                                                            isCeItm ? "bg-amber-500/[0.04] dark:bg-amber-400/[0.06]" : ""
-                                                        }`}>
-                                                            {fmtQty(row.ce?.sellQty)}
+                                                        <td className="px-2 py-1.5 text-right">
+                                                            <span className="inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-down bg-down/15">
+                                                                {fmtQty(row.ce?.sellQty)}
+                                                            </span>
                                                         </td>
 
                                                         {/* CE Depth Split Bar */}
@@ -579,17 +579,17 @@ export default function BuyersSellers() {
                                                         </td>
 
                                                         {/* PE Buy Qty */}
-                                                        <td className={`px-2 py-1.5 text-left font-mono font-medium sm:font-semibold text-xs tabular-nums text-up ${
-                                                            isPeItm ? "bg-amber-500/[0.04] dark:bg-amber-400/[0.06]" : ""
-                                                        }`}>
-                                                            {fmtQty(row.pe?.buyQty)}
+                                                        <td className="px-2 py-1.5 text-left">
+                                                            <span className="inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-up bg-up/15">
+                                                                {fmtQty(row.pe?.buyQty)}
+                                                            </span>
                                                         </td>
 
                                                         {/* PE Sell Qty */}
-                                                        <td className={`px-2 py-1.5 text-left font-mono font-medium sm:font-semibold text-xs tabular-nums text-down ${
-                                                            isPeItm ? "bg-amber-500/[0.04] dark:bg-amber-400/[0.06]" : ""
-                                                        }`}>
-                                                            {fmtQty(row.pe?.sellQty)}
+                                                        <td className="px-2 py-1.5 text-left">
+                                                            <span className="inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-down bg-down/15">
+                                                                {fmtQty(row.pe?.sellQty)}
+                                                            </span>
                                                         </td>
 
                                                         {/* PE Buildup */}
