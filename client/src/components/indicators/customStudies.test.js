@@ -77,10 +77,11 @@ describe("buildCustomIndicators", () => {
     const PineJS = makeFakePineJS(bars);
     const studies = buildCustomIndicators(PineJS);
 
-    test("returns all 13 documented studies (7 SMC/MTF + 6 Order Flow) with real metainfo ids", () => {
+    test("returns all 14 documented studies (8 SMC/MTF/EPM + 6 Order Flow) with real metainfo ids", () => {
         const ids = studies.map((s) => s.metainfo.id);
         expect(ids).toEqual([
             "fvg@bazaar-sync-1",
+            "epmBand@bazaar-sync-1",
             "structure@bazaar-sync-1",
             "order-blocks@bazaar-sync-1",
             "auto-fib@bazaar-sync-1",
@@ -145,6 +146,24 @@ describe("buildCustomIndicators", () => {
         // all synthetic bars are 1-minute apart within the same IST calendar
         // day, so no session boundary is ever crossed -> every bar is NaN
         expect(results.every((r) => Number.isNaN(r[0]) && Number.isNaN(r[1]))).toBe(true);
+    });
+
+    test("EPM Band plots upper/mid/lower once the lookback window is full, upper above close above lower", () => {
+        const { results } = runStudy("epmBand@bazaar-sync-1", bars, [20, 20]);
+        const last = results[results.length - 1];
+        expect(last.length).toBe(3);
+        const [upper, mid, lower] = last;
+        expect(Number.isFinite(upper)).toBe(true);
+        expect(Number.isFinite(mid)).toBe(true);
+        expect(Number.isFinite(lower)).toBe(true);
+        expect(upper).toBeGreaterThan(mid);
+        expect(mid).toBeGreaterThan(lower);
+        expect(mid).toBeCloseTo(bars[bars.length - 1].close, 5);
+
+        // Before the 20-bar lookback is satisfied, the study must report NaN rather than a
+        // fabricated/under-sampled band.
+        const early = results[5];
+        expect(Number.isNaN(early[0])).toBe(true);
     });
 
     test("MTF EMA/SMA studies plot a single numeric value once enough higher-TF bars exist", () => {

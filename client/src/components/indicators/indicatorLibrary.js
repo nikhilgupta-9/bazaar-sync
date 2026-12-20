@@ -12,13 +12,13 @@
 //   Delta Exchange); building these against fabricated data would violate
 //   this project's "no fabricated placeholder" convention.
 //
-// FVG, Structure BOS/CHoCH, Order Blocks, Auto Fib, Prev Day High/Low, MTF
-// EMA, and MTF SMA are now real custom PineJS studies — see customStudies.js
-// (wired via TradingViewChart.jsx's custom_indicators_getter). They are NOT
-// native built-in studies, so `custom: true` entries below point at `tvName`
-// = the custom study's own `metainfo.id` (not a stock createStudy() name
-// like every other entry here). All 7 are grouped under one "Fx Indicators"
-// category tab (user-requested grouping) rather than split across
+// FVG, EPM Band, Structure BOS/CHoCH, Order Blocks, Auto Fib, Prev Day
+// High/Low, MTF EMA, and MTF SMA are now real custom PineJS studies — see
+// customStudies.js (wired via TradingViewChart.jsx's custom_indicators_getter).
+// They are NOT native built-in studies, so `custom: true` entries below point
+// at `tvName` = the custom study's own `metainfo.id` (not a stock
+// createStudy() name like every other entry here). All 8 are grouped under
+// one "Fx Indicators" category tab (user-requested grouping) rather than split across
 // Smart Money/Trend/Multi-Timeframe. TradingView's charting_library.d.ts
 // confirms there is no native "box"/"zone" plot type — FVG/Order Blocks
 // render as a pair of line plots plus a `filledAreas` shaded region (a real
@@ -250,6 +250,15 @@ export const INDICATORS = [
         description: "Volume Profile Visible Range",
         category: "order_flow",
         tvName: "Volume Profile Visible Range",
+        forceOverlay: true,
+    },
+    {
+        id: "epm_band",
+        label: "AI EPM Band",
+        description: "Realized-vol expected move band, computed from this chart's own candles (on/off toggle)",
+        category: "ai_indicators",
+        tvName: "AI EPM Band",
+        custom: true,
         forceOverlay: true,
     },
     {

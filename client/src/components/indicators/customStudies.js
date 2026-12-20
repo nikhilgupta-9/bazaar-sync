@@ -137,6 +137,93 @@ function makeFvgStudy(PineJS) {
     };
 }
 
+// Realized-volatility expected-move band: close ± close * sigma * sqrt(horizonBars),
+// sigma = stdev of the last `lookback` log returns on THIS chart's own candles.
+// Generic (works on any symbol/resolution the user has open), so it's deliberately
+// NOT the same number as the Expected Move page's EPM (that one uses options-chain
+// IV/Greeks + a fixed 5-min bucket and historical hit-rate calibration) — this is a
+// self-contained, honestly-approximate sibling for use directly on a candle chart,
+// same "label the approximation, never fabricate" convention as payoff.js's POP/Sharpe.
+function computeEpmBand(bars, lookback, horizonBars) {
+    const n = bars.length;
+    if (n < lookback + 1) return null;
+    const rets = [];
+    for (let i = n - lookback; i < n; i++) {
+        const prevClose = bars[i - 1].close;
+        if (prevClose > 0 && bars[i].close > 0) rets.push(Math.log(bars[i].close / prevClose));
+    }
+    if (rets.length < 2) return null;
+    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+    const variance = rets.reduce((a, b) => a + (b - mean) ** 2, 0) / rets.length;
+    const sigma = Math.sqrt(variance);
+    const close = bars[n - 1].close;
+    const move = close * sigma * Math.sqrt(Math.max(1, horizonBars));
+    return { close, upper: close + move, lower: close - move };
+}
+
+function makeEpmBandStudy(PineJS) {
+    const title = "AI EPM Band";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "epmBand@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: "AI Expected Premium Move Band (realized-vol projection)",
+            shortDescription: "AI EPM Band",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "upper", type: "line" },
+                { id: "mid", type: "line" },
+                { id: "lower", type: "line" },
+            ],
+            filledAreas: [
+                { id: "epmFill", objAId: "upper", objBId: "lower", type: "plot_plot", title: "EPM Band", isHidden: false },
+            ],
+            defaults: {
+                filledAreasStyle: {
+                    epmFill: { color: "#0ea5e9", transparency: 88, visible: true },
+                },
+                styles: {
+                    upper: { linestyle: 2, linewidth: 1, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#10b981" },
+                    mid: { linestyle: 1, linewidth: 1, plottype: 0, trackPrice: false, transparency: 30, visible: true, color: "#0ea5e9" },
+                    lower: { linestyle: 2, linewidth: 1, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#ef5350" },
+                },
+                precision: 2,
+                inputs: { lookback: 20, horizonBars: 20 },
+            },
+            styles: {
+                upper: { title: "EPM Upper (Close + move)" },
+                mid: { title: "EPM Mid (Close)" },
+                lower: { title: "EPM Lower (Close − move)" },
+            },
+            inputs: [
+                { id: "lookback", name: "Realized Vol Lookback (bars)", type: "integer", defval: 20, min: 5, max: 200 },
+                { id: "horizonBars", name: "Projection Horizon (bars ahead)", type: "integer", defval: 20, min: 1, max: 500 },
+            ],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context, inputCallback) {
+                this._context = context;
+                const lookback = inputCallback(0) || 20;
+                const horizonBars = inputCallback(1) || 20;
+                upsertBar(this._bars, readBar(context, PineJS));
+                const band = computeEpmBand(this._bars, lookback, horizonBars);
+                if (!band) return [NaNValue, NaNValue, NaNValue];
+                return [band.upper, band.close, band.lower];
+            };
+        },
+    };
+}
+
 function makeStructureStudy(PineJS) {
     const title = "AI Market Structure (BOS/CHoCH)";
     return {
@@ -859,6 +946,7 @@ function makeAbsorptionStudy(PineJS) {
 export function buildCustomIndicators(PineJS) {
     return [
         makeFvgStudy(PineJS),
+        makeEpmBandStudy(PineJS),
         makeStructureStudy(PineJS),
         makeOrderBlocksStudy(PineJS),
         makeAutoFibStudy(PineJS),
