@@ -364,20 +364,31 @@ const INDEX_QUOTE_LIST = [
 
 async function getIndexQuotes(req, res) {
     try {
+        const isVix = (sym) => sym === "INDIAVIX";
         const results = await Promise.all(
             INDEX_QUOTE_LIST.map(async ({ symbol, name }) => {
-                const live = symbol === "INDIAVIX" ? marketCache.getVix() : marketCache.getSpot(symbol);
-                let price = null;
-                let prevClose = null;
-                if (live && live.ltp != null) {
-                    price = Number(live.ltp);
-                    prevClose = live.close != null ? Number(live.close) : null;
+                const live = isVix(symbol) ? marketCache.getVix() : marketCache.getSpot(symbol);
+                let price = live && live.ltp != null ? Number(live.ltp) : null;
+
+                // Previous close: NEVER the live tick's own `close` field for
+                // a plain index — found stuck/stale across multiple trading
+                // days (CLAUDE.md Gotcha, the same root cause that made
+                // spotChangePercent silently wrong before). VIX is the one
+                // documented exception where `close` was cross-checked
+                // against a real exchange quote and matched exactly.
+                // Everything else reads yesterday's actual last traded price
+                // from the DB (getPreviousDayClose), same path the main
+                // option-chain endpoint already uses for its own spot %.
+                let prevClose = isVix(symbol) && live && live.close != null ? Number(live.close) : null;
+                if (prevClose == null) {
+                    prevClose = await optionChainService.getPreviousDayClose(symbol, instrumentMaster.todayIst());
                 }
-                if (price == null || prevClose == null) {
+                if (price == null) {
                     const pair = await optionChainService.getLatestAndPrevClose(symbol);
-                    if (price == null) price = pair.value;
+                    price = pair.value;
                     if (prevClose == null) prevClose = pair.prevClose;
                 }
+
                 const change = price != null && prevClose != null ? Number((price - prevClose).toFixed(2)) : null;
                 const changePercent = optionChainService.pctChange(price, prevClose);
                 return { symbol, name, price, prevClose, change, changePercent };
