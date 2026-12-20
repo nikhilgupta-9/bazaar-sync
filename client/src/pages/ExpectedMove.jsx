@@ -4,9 +4,6 @@ import {
     FiRefreshCw,
     FiActivity,
     FiClock,
-    FiLayers,
-    FiChevronDown,
-    FiChevronUp,
     FiArrowUp,
     FiArrowDown,
     FiBarChart2,
@@ -23,8 +20,6 @@ import SymbolPickerDropdown from "../components/SymbolPickerDropdown";
 import EpmCandleBandChart from "../components/EpmCandleBandChart";
 
 const QUICK_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
-const MONEYNESS_ORDER = ["ITM", "ATM", "OTM"];
-const DTE_ORDER = ["0-1D", "2-4D", "5+D"];
 
 function formatPct(val, digits = 1) {
     if (val == null || !Number.isFinite(Number(val))) return "—";
@@ -70,7 +65,6 @@ export default function ExpectedMove() {
     const [horizon] = useState("expiry");
     const [calibrated] = useState(true);
     const [sideFilter, setSideFilter] = useState("BOTH"); // BOTH | CE | PE
-    const [showCalibrationMatrix, setShowCalibrationMatrix] = useState(false);
 
     const [symbolList, setSymbolList] = useState({ indices: QUICK_SYMBOLS, mcx: MCX_SYMBOLS, stocks: [] });
     const [epmData, setEpmData] = useState(null);
@@ -210,8 +204,6 @@ export default function ExpectedMove() {
 
     const contract = epmData?.selectedContract || null;
     const remTime = epmData?.remainingTime || null;
-    const calSummary = epmData?.calibration?.summary || null;
-    const calBuckets = epmData?.calibration?.buckets || {};
     const expiries = epmData?.expiries || [];
     const spotPrice = epmData?.spotPrice ?? null;
     const atmStrike = epmData?.atmStrike ?? null;
@@ -700,90 +692,6 @@ export default function ExpectedMove() {
                 </section>
                 )}
 
-                {/* Historical Backtest Calibration Matrix (Moneyness x DTE Buckets) */}
-                <section className="rounded-xl bg-surface border border-line overflow-hidden">
-                    <button
-                        type="button"
-                        onClick={() => setShowCalibrationMatrix((prev) => !prev)}
-                        aria-expanded={showCalibrationMatrix}
-                        className="w-full px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-surface-muted/40 transition-colors cursor-pointer"
-                    >
-                        <div className="flex items-center gap-2">
-                            <FiLayers className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                            <div>
-                                <span className="text-sm font-bold text-fg">
-                                    Recorded History Calibration Matrix (Moneyness × DTE)
-                                </span>
-                                {calSummary && calSummary.totalSamples > 0 && (
-                                    <span className="ml-2 text-xs font-mono tabular-nums text-fg-muted">
-                                        {calSummary.totalSamples.toLocaleString("en-IN")} samples · Raw{" "}
-                                        {calSummary.rawHitRate}% → Calibrated {calSummary.calibratedHitRate}% (target{" "}
-                                        {calSummary.targetHitRate}%)
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-fg-muted">
-                            {showCalibrationMatrix ? (
-                                <>
-                                    Hide Matrix <FiChevronUp className="w-4 h-4" />
-                                </>
-                            ) : (
-                                <>
-                                    Inspect Buckets <FiChevronDown className="w-4 h-4" />
-                                </>
-                            )}
-                        </span>
-                    </button>
-
-                    {showCalibrationMatrix && (
-                        <div className="px-3.5 sm:px-4 pb-4 pt-2 border-t border-line">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                {MONEYNESS_ORDER.map((m) => (
-                                    <div key={m} className="rounded-lg bg-surface-muted/40 border border-line p-3 flex flex-col gap-2">
-                                        <div className="text-xs font-bold text-fg uppercase tracking-wider border-b border-line pb-1.5">
-                                            {m} Contracts
-                                        </div>
-                                        <div className="flex flex-col gap-2 font-mono tabular-nums text-xs">
-                                            {DTE_ORDER.map((d) => {
-                                                const b = calBuckets[`${m}|${d}`];
-                                                const isActiveBucket =
-                                                    contract?.moneynessBucket === m && contract?.dteBucket === d;
-                                                return (
-                                                    <div
-                                                        key={d}
-                                                        className={`flex items-center justify-between rounded-md px-2 py-1.5 ${
-                                                            isActiveBucket
-                                                                ? "bg-sky-500/10 border border-sky-500/30"
-                                                                : "bg-surface border border-line"
-                                                        }`}
-                                                    >
-                                                        <div>
-                                                            <div className="font-semibold text-fg">{d}</div>
-                                                            <div className="text-micro text-fg-muted">
-                                                                {b?.samples ?? 0} samples
-                                                            </div>
-                                                        </div>
-                                                        <div className="text-right">
-                                                            <div className="font-bold text-sky-600 dark:text-sky-400">
-                                                                {b ? `${b.calibrationFactor.toFixed(3)}x` : "1.000x"}
-                                                            </div>
-                                                            <div className="text-micro text-fg-muted">
-                                                                {b?.rawHitRate != null
-                                                                    ? `${b.rawHitRate}% → ${b.calibratedHitRate}%`
-                                                                    : "No history"}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-                </section>
             </div>
 
             {chartModalOpen && (
