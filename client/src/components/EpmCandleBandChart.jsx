@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createChart, CandlestickSeries, LineSeries, LineStyle } from "lightweight-charts";
+import { FiInfo } from "react-icons/fi";
 import { useTheme } from "../context/ThemeContext";
 import { formatPrice } from "../utils/format";
 
@@ -30,11 +31,63 @@ function computeEMA(deduped, period) {
     return out;
 }
 
-const INDICATORS = [
+// Bollinger Bands: SMA(period) ± stdDevMult * population stdDev of closes over the same window
+function computeBollinger(deduped, period = 20, stdDevMult = 2) {
+    const upper = [];
+    const lower = [];
+    const mid = [];
+    for (let i = period - 1; i < deduped.length; i++) {
+        let sum = 0;
+        for (let j = i - period + 1; j <= i; j++) sum += deduped[j].close;
+        const mean = sum / period;
+        let variance = 0;
+        for (let j = i - period + 1; j <= i; j++) variance += (deduped[j].close - mean) ** 2;
+        const sd = Math.sqrt(variance / period);
+        const time = deduped[i].timeSec;
+        mid.push({ time, value: mean });
+        upper.push({ time, value: mean + stdDevMult * sd });
+        lower.push({ time, value: mean - stdDevMult * sd });
+    }
+    return { upper, mid, lower };
+}
+
+// Wilder's RSI(period) over closes
+function computeRSI(deduped, period = 14) {
+    if (deduped.length <= period) return [];
+    let gainSum = 0;
+    let lossSum = 0;
+    for (let i = 1; i <= period; i++) {
+        const diff = deduped[i].close - deduped[i - 1].close;
+        if (diff >= 0) gainSum += diff;
+        else lossSum -= diff;
+    }
+    let avgGain = gainSum / period;
+    let avgLoss = lossSum / period;
+    const out = [];
+    const rsiAt = (gain, loss) => (loss === 0 ? 100 : 100 - 100 / (1 + gain / loss));
+    out.push({ time: deduped[period].timeSec, value: rsiAt(avgGain, avgLoss) });
+    for (let i = period + 1; i < deduped.length; i++) {
+        const diff = deduped[i].close - deduped[i - 1].close;
+        const gain = diff >= 0 ? diff : 0;
+        const loss = diff < 0 ? -diff : 0;
+        avgGain = (avgGain * (period - 1) + gain) / period;
+        avgLoss = (avgLoss * (period - 1) + loss) / period;
+        out.push({ time: deduped[i].timeSec, value: rsiAt(avgGain, avgLoss) });
+    }
+    return out;
+}
+
+const CORE_INDICATORS = [
     { key: "bands", label: "EPM Band", color: "#0ea5e9", default: true },
     { key: "sma9", label: "SMA 9", color: "#f59e0b", default: true },
     { key: "sma20", label: "SMA 20", color: "#8b5cf6", default: false },
     { key: "ema21", label: "EMA 21", color: "#ec4899", default: false },
+];
+
+// Extra studies only surfaced in fullscreen — keeps the compact popup toolbar uncluttered
+const FULLSCREEN_INDICATORS = [
+    { key: "bollinger", label: "Bollinger (20,2)", color: "#14b8a6", default: false },
+    { key: "rsi", label: "RSI (14)", color: "#f97316", default: false },
 ];
 
 /**
@@ -51,14 +104,16 @@ export default function EpmCandleBandChart({
     calibrated = true,
     contractLabel = "",
     height = 360,
+    fullscreen = false,
 }) {
     const { isDark } = useTheme();
     const containerRef = useRef(null);
     const chartRef = useRef(null);
     const [hoverBar, setHoverBar] = useState(null);
     const [activeIndicators, setActiveIndicators] = useState(
-        () => new Set(INDICATORS.filter((i) => i.default).map((i) => i.key))
+        () => new Set(CORE_INDICATORS.filter((i) => i.default).map((i) => i.key))
     );
+    const indicatorList = fullscreen ? [...CORE_INDICATORS, ...FULLSCREEN_INDICATORS] : CORE_INDICATORS;
 
     const toggleIndicator = (key) => {
         setActiveIndicators((prev) => {
@@ -209,6 +264,54 @@ export default function EpmCandleBandChart({
             ema21Series.setData(computeEMA(deduped, 21));
         }
 
+        if (activeIndicators.has("bollinger")) {
+            const { upper, mid, lower } = computeBollinger(deduped, 20, 2);
+            const bbUpper = chart.addSeries(LineSeries, {
+                color: "#14b8a6",
+                lineWidth: 1,
+                lineStyle: LineStyle.Solid,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                title: "BB Upper",
+            });
+            bbUpper.setData(upper);
+            const bbMid = chart.addSeries(LineSeries, {
+                color: "#14b8a6",
+                lineWidth: 1,
+                lineStyle: LineStyle.Dotted,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                title: "BB Mid",
+            });
+            bbMid.setData(mid);
+            const bbLower = chart.addSeries(LineSeries, {
+                color: "#14b8a6",
+                lineWidth: 1,
+                lineStyle: LineStyle.Solid,
+                priceLineVisible: false,
+                lastValueVisible: true,
+                title: "BB Lower",
+            });
+            bbLower.setData(lower);
+        }
+
+        // RSI rendered on its own bottom-strip price scale so it doesn't fight the premium axis
+        if (activeIndicators.has("rsi")) {
+            const rsiSeries = chart.addSeries(LineSeries, {
+                color: "#f97316",
+                lineWidth: 1.5,
+                priceLineVisible: false,
+                lastValueVisible: true,
+                priceScaleId: "rsi",
+                title: "RSI 14",
+            });
+            rsiSeries.priceScale().applyOptions({
+                scaleMargins: { top: 0.78, bottom: 0.02 },
+                borderColor,
+            });
+            rsiSeries.setData(computeRSI(deduped, 14));
+        }
+
         const candleSeries = chart.addSeries(CandlestickSeries, {
             upColor: "#10b981",
             downColor: "#f43f5e",
@@ -281,7 +384,7 @@ export default function EpmCandleBandChart({
                 chartRef.current = null;
             }
         };
-    }, [candles, currentLtp, upperBand, lowerBand, calibrated, isDark, height, activeIndicators]);
+    }, [candles, currentLtp, upperBand, lowerBand, calibrated, isDark, height, activeIndicators, fullscreen]);
 
     const activeBar = hoverBar || candles[candles.length - 1] || null;
     const activeUpper = activeBar ? (calibrated ? activeBar.upperBand : activeBar.rawUpperBand) : null;
@@ -306,7 +409,7 @@ export default function EpmCandleBandChart({
                 <span className="text-micro font-semibold uppercase tracking-wider text-fg-muted mr-0.5">
                     Indicators
                 </span>
-                {INDICATORS.map((ind) => {
+                {indicatorList.map((ind) => {
                     const on = activeIndicators.has(ind.key);
                     return (
                         <button
@@ -328,6 +431,16 @@ export default function EpmCandleBandChart({
                         </button>
                     );
                 })}
+
+                {fullscreen && (
+                    <span
+                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-micro font-medium border border-dashed border-line/60 text-fg-muted cursor-help"
+                        title="Order flow / bid-ask depth needs tick-level order-book data this app doesn't store for options premium (only OHLC + realized vol) — not fabricated here, so it isn't shown."
+                    >
+                        <FiInfo className="w-3 h-3" />
+                        Order Flow — data unavailable
+                    </span>
+                )}
             </div>
 
             {/* Compact Legend & Crosshair Telemetry Bar */}

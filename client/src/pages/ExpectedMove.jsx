@@ -856,6 +856,7 @@ export default function ExpectedMove() {
                                     calibrated={calibrated}
                                     contractLabel={`${symbol} ${contract.strike} ${contract.right}`}
                                     height={chartFullscreen ? (isNarrowViewport ? 480 : 640) : isNarrowViewport ? 320 : 460}
+                                    fullscreen={chartFullscreen}
                                 />
                             ) : (
                                 <div
