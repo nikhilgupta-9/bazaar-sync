@@ -315,6 +315,18 @@ function autoFitCountForWidth(w) {
     return 18;
 }
 
+const OF_SETTINGS_KEY = "bs_of_settings_v1";
+
+function loadSavedOfSettings() {
+    try {
+        const raw = localStorage.getItem(OF_SETTINGS_KEY);
+        if (!raw) return DEFAULT_OF_SETTINGS;
+        return { ...DEFAULT_OF_SETTINGS, ...JSON.parse(raw) };
+    } catch {
+        return DEFAULT_OF_SETTINGS;
+    }
+}
+
 export default function OrderFlowFootprintChart({
     symbol = "NIFTY",
     resolution = "15",
@@ -328,7 +340,15 @@ export default function OrderFlowFootprintChart({
     const [rawBars, setRawBars] = useState([]);
     const [loading, setLoading] = useState(true);
     const [err, setErr] = useState("");
-    const [settings, setSettings] = useState(DEFAULT_OF_SETTINGS);
+    const [settings, setSettings] = useState(loadSavedOfSettings);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(OF_SETTINGS_KEY, JSON.stringify(settings));
+        } catch {
+            /* ignore storage quota errors */
+        }
+    }, [settings]);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [visibleCount, setVisibleCount] = useState(11);
     const [panOffset, setPanOffset] = useState(0);
@@ -555,7 +575,7 @@ export default function OrderFlowFootprintChart({
             const timeAxisH = is2K ? 28 : isWide ? 26 : 22;
             const deltaH = effective.showDelta ? Math.round(Math.min(is2K ? 210 : 180, height * 0.165)) : 0;
             const cvdH = effective.showCvd ? Math.round(Math.min(is2K ? 165 : 145, height * 0.13)) : 0;
-            const mainTop = is2K ? 48 : isWide ? 44 : isMobile ? 42 : 44;
+            const mainTop = is2K ? 62 : isWide ? 58 : isMobile ? 48 : 54;
             const mainBottom = height - timeAxisH - deltaH - cvdH - 12;
             const mainH = Math.max(130, mainBottom - mainTop);
             const volBandH = effective.showVolume ? Math.round(Math.min(is2K ? 155 : 130, mainH * 0.21)) : 0;
@@ -704,20 +724,35 @@ export default function OrderFlowFootprintChart({
                     ctx.fillRect(plotLeft + i * slotW, mainTop - 8, slotW, height - mainTop + 8 - timeAxisH);
                 }
 
-                // Candle spine (razor-sharp high-low wick + sleek directional body down center)
-                ctx.strokeStyle = b.isBull ? effective.askColor : effective.bidColor;
-                ctx.lineWidth = showNumbers ? (isWide ? 2.5 : 2) : 1.6;
+                // Candle rendering: bold solid VolumeLens candlesticks in Big Trades-only mode, sleek spine in Footprint mode
+                const isBigTradesOnly = effective.showBigTrades && !effective.showFootprint;
+                const bullCol = isBigTradesOnly ? (isDark ? "#19a99c" : "#0fa968") : effective.askColor;
+                const bearCol = isBigTradesOnly ? (isDark ? "#ef5350" : "#e53935") : effective.bidColor;
+                ctx.strokeStyle = b.isBull ? bullCol : bearCol;
+                ctx.lineWidth = showNumbers ? (isWide ? 2.5 : 2) : isBigTradesOnly ? 1.6 : 1.6;
                 ctx.beginPath();
                 ctx.moveTo(cx + 0.5, yHigh);
                 ctx.lineTo(cx + 0.5, yLow);
                 ctx.stroke();
 
-                const bodyW = showNumbers ? (isXL ? 7 : isWide ? 6 : 5) : Math.max(5, Math.min(22, slotW * 0.52));
-                ctx.fillStyle = b.isBull ? effective.askColor : effective.bidColor;
+                const bodyW = showNumbers
+                    ? isXL
+                        ? 7
+                        : isWide
+                          ? 6
+                          : 5
+                    : isBigTradesOnly
+                      ? Math.max(10, Math.min(68, Math.round(slotW * 0.64)))
+                      : Math.max(5, Math.min(22, slotW * 0.52));
+                ctx.fillStyle = b.isBull ? bullCol : bearCol;
                 const bodyTop = Math.min(yOpen, yClose);
                 const bodyH = Math.max(3, Math.abs(yClose - yOpen));
-                drawRoundedRect(ctx, cx - Math.floor(bodyW / 2), bodyTop, bodyW, bodyH, 1.5);
-                ctx.fill();
+                if (isBigTradesOnly) {
+                    ctx.fillRect(cx - Math.floor(bodyW / 2), bodyTop, bodyW, bodyH);
+                } else {
+                    drawRoundedRect(ctx, cx - Math.floor(bodyW / 2), bodyTop, bodyW, bodyH, 1.5);
+                    ctx.fill();
+                }
 
                 // Footprint Bid (left / Seller) × Ask (right / Buyer) cells — zero vertical overlap!
                 if (effective.showFootprint && slotW >= 24) {
@@ -891,11 +926,36 @@ export default function OrderFlowFootprintChart({
 
                 // VolumeLens-style glowing CIRCULAR Big Trades bubbles with volume INSIDE
                 if (effective.showBigTrades && b.cells.length) {
-                    const clusterThresh = visAvgCellVol * Math.max(1.25, effective.bigTradeMult * 0.98);
+                    const isBigTradesOnly = !effective.showFootprint;
+                    const clusterThresh = visAvgCellVol * Math.max(isBigTradesOnly ? 1.0 : 1.25, effective.bigTradeMult * (isBigTradesOnly ? 0.8 : 0.98));
                     const isVisBig = b.isBig || (effAvgVol > 0 && b.vol >= effAvgVol * Math.max(1.12, effective.bigTradeMult * 0.88));
                     let bubbles = [];
 
-                    if (effective.showFootprint && showNumbers) {
+                    if (isBigTradesOnly) {
+                        // Exact VolumeLens screenshot style: multiple stacked glowing bubbles along each candle wick/body
+                        const maxBubbles = isMobile ? 2 : 4;
+                        const minSep = isMobile ? 20 : 22;
+                        const ranked = [...b.cells]
+                            .filter((c) => c.total >= clusterThresh)
+                            .sort((a, c2) => c2.total - a.total);
+                        if (!ranked.length && isVisBig) {
+                            const top = [...b.cells].sort((a, c2) => c2.total - a.total)[0];
+                            if (top) ranked.push(top);
+                        }
+                        const picked = [];
+                        for (const c of ranked) {
+                            if (picked.length >= maxBubbles) break;
+                            const py = yOf(c.price);
+                            if (picked.some((p) => Math.abs(p.y - py) < minSep)) continue;
+                            picked.push({
+                                y: py,
+                                vol: c.total,
+                                isBuy: c.ask >= c.bid,
+                                ratio: Math.min(1, c.total / Math.max(1, visMaxCellVol)),
+                            });
+                        }
+                        bubbles = picked;
+                    } else if (effective.showFootprint && showNumbers) {
                         // Pick up to 2 standout clusters (1 on narrow mobile) that fit cleanly inside [yHigh, yLow]
                         const maxBubbles = isMobile ? 1 : 2;
                         const ranked = [...b.cells]
@@ -919,7 +979,6 @@ export default function OrderFlowFootprintChart({
                         }
                         bubbles = picked;
                     } else if (isVisBig) {
-                        // When Footprint numbers are hidden (or zoomed out/mobile), show a prominent circle right on the bar
                         bubbles = [
                             {
                                 y: yOf(b.pocPrice),
@@ -930,44 +989,65 @@ export default function OrderFlowFootprintChart({
                         ];
                     }
 
-                    // Size proportionally & clamp strictly inside the candle [yHigh + r, yLow - r] so bubbles never hit footers/Volume labels
-                    const minR = isMobile ? 10 : isWide ? 12 : 11;
-                    const maxR = isMobile ? 14 : is2K ? 20 : isWide ? 18 : 15;
+                    // Size proportionally; double concentric halo ring on mega spikes (matches VolumeLens screenshot!)
+                    const minR = isBigTradesOnly ? (isMobile ? 12 : isWide ? 15 : 13) : isMobile ? 10 : isWide ? 12 : 11;
+                    const maxR = isBigTradesOnly ? (isMobile ? 19 : is2K ? 28 : isWide ? 24 : 21) : isMobile ? 14 : is2K ? 20 : isWide ? 18 : 15;
                     for (const bub of bubbles) {
                         bub.r = Math.round(minR + bub.ratio * (maxR - minR));
                     }
                     bubbles.sort((a, c2) => a.y - c2.y);
 
-                    // Draw circles with crisp glowing halo ring + bold white volume text inside
+                    // Draw circles with soft translucent outer halo rings + bold white volume text inside
                     for (const bub of bubbles) {
                         const bubCol = bub.isBuy ? effective.bigBuyColor : effective.bigSellColor;
                         const r = bub.r;
-                        const lowClamp = Math.max(mainTop + r, Math.min(yHigh + r, yLow - r));
-                        const highClamp = Math.min(candleBottom - r - 2, Math.max(yLow - r, yHigh + r));
-                        const cyBub = Math.max(lowClamp, Math.min(highClamp, bub.y));
+                        const cyBub = isBigTradesOnly
+                            ? Math.max(mainTop + r - 2, Math.min(candleBottom - r - 2, bub.y))
+                            : Math.max(
+                                  Math.max(mainTop + r, Math.min(yHigh + r, yLow - r)),
+                                  Math.min(Math.min(candleBottom - r - 2, Math.max(yLow - r, yHigh + r)), bub.y)
+                              );
                         const label = fmtVol(bub.vol);
-                        const fontPx = r >= 18 ? 10 : r >= 14 ? 9 : 8.5;
+                        const fontPx = r >= 22 ? 11 : r >= 18 ? 10 : r >= 14 ? 9.5 : 8.5;
 
                         ctx.save();
-                        // Soft outer VolumeLens glow halo
+                        // Extra concentric translucent outer halo ring on biggest spikes (VolumeLens "632" / "2.0K" look)
+                        if (isBigTradesOnly && bub.ratio >= 0.72) {
+                            ctx.beginPath();
+                            ctx.arc(cx, cyBub, r + 9, 0, Math.PI * 2);
+                            ctx.fillStyle = hexToRgba(bubCol, isDark ? 0.16 : 0.12);
+                            ctx.fill();
+                        }
+                        if (isBigTradesOnly && bub.ratio >= 0.35) {
+                            ctx.beginPath();
+                            ctx.arc(cx, cyBub, r + 4.5, 0, Math.PI * 2);
+                            ctx.fillStyle = hexToRgba(bubCol, isDark ? 0.28 : 0.2);
+                            ctx.fill();
+                            ctx.lineWidth = 1;
+                            ctx.strokeStyle = isDark ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.5)";
+                            ctx.stroke();
+                        }
+
+                        // Soft outer glow + rich bubble body
                         ctx.shadowColor = bubCol;
                         ctx.shadowBlur = isDark ? 12 : 6;
                         ctx.beginPath();
                         ctx.arc(cx, cyBub, r, 0, Math.PI * 2);
-                        ctx.fillStyle = hexToRgba(bubCol, isDark ? 0.80 : 0.88);
+                        ctx.fillStyle = hexToRgba(bubCol, isBigTradesOnly ? (isDark ? 0.86 : 0.9) : isDark ? 0.8 : 0.88);
                         ctx.fill();
                         ctx.shadowBlur = 0;
 
                         // Bright crisp inner ring highlight
-                        ctx.lineWidth = isDark ? 1.8 : 1.5;
-                        ctx.strokeStyle = bub.isBuy ? (isDark ? "#b9f6ca" : "#ffffff") : (isDark ? "#ff8a80" : "#ffffff");
-                        ctx.stroke();
-
-                        // Subtle concentric gloss ring for VolumeLens bubble look
-                        ctx.beginPath();
-                        ctx.arc(cx, cyBub, Math.max(3, r - 3), 0, Math.PI * 2);
-                        ctx.lineWidth = 0.8;
-                        ctx.strokeStyle = "rgba(255,255,255,0.28)";
+                        ctx.lineWidth = isBigTradesOnly ? 1.4 : isDark ? 1.8 : 1.5;
+                        ctx.strokeStyle = isBigTradesOnly
+                            ? "rgba(255,255,255,0.55)"
+                            : bub.isBuy
+                              ? isDark
+                                  ? "#b9f6ca"
+                                  : "#ffffff"
+                              : isDark
+                                ? "#ff8a80"
+                                : "#ffffff";
                         ctx.stroke();
 
                         // Bold white volume label centered inside circle

@@ -208,6 +208,25 @@ function loadTvScript() {
 
 let containerSeq = 0;
 
+function readPersistedTvState(storageKey) {
+    try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+function writePersistedTvState(storageKey, data) {
+    try {
+        localStorage.setItem(storageKey, JSON.stringify(data));
+    } catch {
+        /* ignore storage quota errors */
+    }
+}
+
 export default function TradingViewChart({
     symbol = "NIFTY",
     interval = "D",
@@ -220,15 +239,20 @@ export default function TradingViewChart({
     onSymbolChange = null,
 }) {
     const { isDark } = useTheme();
+    const storageKey = `bs_tv_persist_v1_${contextKey}`;
+    const [persisted] = useState(() => readPersistedTvState(storageKey));
+    const persistedRef = useRef(persisted);
+
     const wrapperRef = useRef(null);
     const containerRef = useRef(null);
     const widgetRef = useRef(null);
     const chartReadyRef = useRef(false);
-    const [activeChartStyle, setActiveChartStyle] = useState(String(chartStyle || "1"));
-    const pendingChartStyleRef = useRef(chartStyle);
+    const studiesRestoredRef = useRef(false);
+    const [activeChartStyle, setActiveChartStyle] = useState(() => String(persisted?.chartStyle || chartStyle || "1"));
+    const pendingChartStyleRef = useRef(activeChartStyle);
     const [localSymbol, setLocalSymbol] = useState(() => String(symbol || "NIFTY").trim().toUpperCase());
     const pendingSymbolRef = useRef(localSymbol);
-    const initialRes = normalizeToTvResolution(interval);
+    const initialRes = persisted?.resolution ? normalizeToTvResolution(persisted.resolution) : normalizeToTvResolution(interval);
     const [activeRes, setActiveRes] = useState(initialRes);
     const pendingIntervalRef = useRef(initialRes);
     const compareSymbolRef = useRef(compareSymbol);
@@ -243,10 +267,10 @@ export default function TradingViewChart({
     const [layoutOpen, setLayoutOpen] = useState(false);
     const [activeLayout, setActiveLayout] = useState("s");
     const [openTfGroups, setOpenTfGroups] = useState({ MINUTES: true, HOURS: true, DAYS: true });
-    const [candlesHidden, setCandlesHidden] = useState(false);
-    const [footprintViewOpen, setFootprintViewOpen] = useState(false);
+    const [candlesHidden, setCandlesHidden] = useState(() => !!persisted?.candlesHidden);
+    const [footprintViewOpen, setFootprintViewOpen] = useState(() => !!persisted?.footprintViewOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
-    const [ofUserVolume, setOfUserVolume] = useState(false);
+    const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
     const [activeStudies, setActiveStudies] = useState({});
     const [saveToast, setSaveToast] = useState("");
     const activeStudiesRef = useRef(activeStudies);
@@ -265,7 +289,20 @@ export default function TradingViewChart({
 
     useEffect(() => {
         activeStudiesRef.current = activeStudies;
-    }, [activeStudies]);
+        if (!studiesRestoredRef.current) return;
+        writePersistedTvState(storageKey, {
+            hasSaved: true,
+            indicatorIds: Object.keys(activeStudies),
+            ofUserVolume,
+            footprintViewOpen,
+            resolution: activeRes,
+            chartStyle: activeChartStyle,
+            candlesHidden,
+        });
+    }, [storageKey, activeStudies, ofUserVolume, footprintViewOpen, activeRes, activeChartStyle, candlesHidden]);
+
+    const prevIntervalPropRef = useRef(interval);
+    const prevChartStylePropRef = useRef(chartStyle);
 
     useEffect(() => {
         const up = String(symbol || "NIFTY").trim().toUpperCase();
@@ -273,10 +310,14 @@ export default function TradingViewChart({
     }, [symbol]);
 
     useEffect(() => {
+        if (prevChartStylePropRef.current === chartStyle) return;
+        prevChartStylePropRef.current = chartStyle;
         setActiveChartStyle(String(chartStyle || "1"));
     }, [chartStyle]);
 
     useEffect(() => {
+        if (prevIntervalPropRef.current === interval) return;
+        prevIntervalPropRef.current = interval;
         setActiveRes(normalizeToTvResolution(interval));
     }, [interval]);
 
@@ -360,14 +401,16 @@ export default function TradingViewChart({
                 if (hitInd) mapped[hitInd.id] = st.id;
             }
             setActiveStudies((prev) => ({ ...prev, ...mapped }));
+            return mapped;
         } catch {
             /* older builds may omit getAllStudies */
+            return {};
         }
     }, []);
 
     const handleAddIndicator = useCallback(
         (indicator) => {
-            if (indicator?.id === "of_footprint") {
+            if (indicator?.id === "of_footprint" || indicator?.id === "of_big_trades") {
                 setFootprintViewOpen(true);
             }
             if (indicator?.id === "volume_bars") {
@@ -393,8 +436,11 @@ export default function TradingViewChart({
 
     const handleRemoveIndicator = useCallback(
         (id) => {
-            if (id === "of_footprint") {
-                setFootprintViewOpen(false);
+            if (id === "of_footprint" || id === "of_big_trades") {
+                const otherKey = id === "of_footprint" ? "of_big_trades" : "of_footprint";
+                if (activeStudiesRef.current[otherKey] == null) {
+                    setFootprintViewOpen(false);
+                }
             }
             if (id === "volume_bars") {
                 setOfUserVolume(false);
@@ -885,7 +931,7 @@ export default function TradingViewChart({
                     timezone: "Asia/Kolkata",
                     theme: isDark ? "dark" : "light",
                     fullscreen: false,
-                    studies: studies,
+                    studies: persistedRef.current?.hasSaved ? [] : studies,
                     custom_indicators_getter: (PineJS) => Promise.resolve(buildCustomIndicators(PineJS)),
                     client_id: "bazaar_sync",
                     user_id: `public_trader_${contextKey}`,
@@ -977,7 +1023,56 @@ export default function TradingViewChart({
                                 console.warn("[TradingViewChart] compare overlay failed:", e)
                             );
                         }
-                        setTimeout(() => syncStudiesFromChart(chart), 120);
+                        if (persistedRef.current?.candlesHidden && typeof chart.getSeries === "function") {
+                            try {
+                                chart.getSeries()?.setVisible?.(false);
+                            } catch {
+                                /* safe */
+                            }
+                        }
+                        setTimeout(() => {
+                            const existing = syncStudiesFromChart(chart) || {};
+                            const savedIds = persistedRef.current?.hasSaved && Array.isArray(persistedRef.current.indicatorIds)
+                                ? persistedRef.current.indicatorIds
+                                : null;
+                            if (!savedIds) {
+                                studiesRestoredRef.current = true;
+                                return;
+                            }
+                            const pending = savedIds.filter((id) => existing[id] == null);
+                            if (!pending.length) {
+                                studiesRestoredRef.current = true;
+                                return;
+                            }
+                            const restoredMap = { ...existing };
+                            const promises = pending.map((id) => {
+                                const spec =
+                                    ORDER_FLOW_STUDIES.find((o) => o.id === id) ||
+                                    INDICATORS.find((i) => i.id === id) ||
+                                    (id === "of_vr_vp"
+                                        ? { id: "of_vr_vp", tvName: "Volume Profile Visible Range", forceOverlay: true }
+                                        : null);
+                                if (!spec || typeof chart.createStudy !== "function") return Promise.resolve();
+                                try {
+                                    const res = chart.createStudy(spec.tvName, !!spec.forceOverlay, false, {});
+                                    if (res && typeof res.then === "function") {
+                                        return res
+                                            .then((eid) => {
+                                                if (eid != null) restoredMap[spec.id] = eid;
+                                            })
+                                            .catch(() => {});
+                                    }
+                                    if (res != null) restoredMap[spec.id] = res;
+                                } catch {
+                                    /* safe */
+                                }
+                                return Promise.resolve();
+                            });
+                            Promise.all(promises).finally(() => {
+                                setActiveStudies((prev) => ({ ...prev, ...restoredMap }));
+                                studiesRestoredRef.current = true;
+                            });
+                        }, 160);
                     } catch {
                         /* safe */
                     }
@@ -1029,6 +1124,7 @@ export default function TradingViewChart({
             }
             widgetRef.current = null;
             chartReadyRef.current = false;
+            studiesRestoredRef.current = false;
             setActiveStudies({});
         };
     }, [libStatus]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1730,7 +1826,9 @@ export default function TradingViewChart({
                             symbol={cleanSymbol}
                             resolution={normalizedInterval}
                             layers={{
-                                showVolume: ofUserVolume && activeStudies.volume_bars != null,
+                                showVolume:
+                                    (ofUserVolume || (activeStudies.of_big_trades != null && activeStudies.of_footprint == null)) &&
+                                    activeStudies.volume_bars != null,
                                 showFootprint: activeStudies.of_footprint != null,
                                 showBigTrades: activeStudies.of_big_trades != null,
                                 showProfile: activeStudies.of_session_vp != null,

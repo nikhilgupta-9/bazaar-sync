@@ -54,7 +54,7 @@ export default function HistoricalChart() {
     };
 
     const isCrypto = marketType === "crypto";
-    const chartHeight = isFullscreen ? "calc(100dvh - 44px)" : "calc(100dvh - 128px)";
+    const chartHeight = isFullscreen ? "calc(100dvh - 44px)" : "calc(100dvh - 156px)";
 
     return (
         <div
