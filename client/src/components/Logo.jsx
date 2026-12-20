@@ -1,4 +1,3 @@
-import React from "react";
 // components/Logo.jsx — shared brand mark, used by both TopNav.jsx (header)
 // and Footer.jsx so the two never drift out of sync with each other. Colors
 // are plain Tailwind utility classes (bg-blue-600, text-gray-900, ...) —
@@ -12,25 +11,22 @@ export default function Logo({ size = "md", showTagline = false }) {
     return (
         <div className="flex items-center gap-2.5 select-none">
             <span
-                className={`flex items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 text-white shadow-md shadow-emerald-500/20 ring-1 ring-emerald-400/30 shrink-0 ${isSm ? "h-9 w-9" : "h-12 w-12"}`}
+                className={`flex items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 text-white shadow-md shadow-emerald-500/20 ring-1 ring-emerald-400/30 shrink-0 ${isSm ? "h-10 w-10" : "h-14 w-14"}`}
             >
-                <svg viewBox="0 0 24 24" className={isSm ? "h-5 w-5" : "h-7 w-7"} fill="none">
+                <svg viewBox="0 0 24 24" className={isSm ? "h-6 w-6" : "h-8 w-8"} fill="none">
                     <rect x="4" y="13" width="3.4" height="7" rx="0.8" fill="currentColor" opacity="0.75" />
                     <rect x="10.3" y="8" width="3.4" height="12" rx="0.8" fill="currentColor" opacity="0.9" />
                     <rect x="16.6" y="4" width="3.4" height="16" rx="0.8" fill="currentColor" />
                 </svg>
             </span>
             <div className="leading-tight">
-                {/* font-black at this tracking-tight look mushy/blurry at
-                    large-screen root font-size scaling (CLAUDE.md's 4K/8K
-                    media queries) — lighter weight + a size bump reads
-                    crisper, reported 2026-12-20. */}
-                <div className={`flex items-center gap-1 font-bold tracking-tight ${isSm ? "text-xl" : "text-3xl sm:text-4xl"}`}>
+                {/* Crisp bold size bump next to logo for clear visibility on desktop & 150-inch institute walls */}
+                <div className={`flex items-center gap-1 font-bold tracking-tight ${isSm ? "text-2xl sm:text-[1.6rem]" : "text-3xl sm:text-[2.6rem]"}`}>
                     <span className="text-emerald-600 dark:text-emerald-400">Bazaar</span>
                     <span className="text-gray-900 dark:text-white">Sync</span>
                 </div>
                 {showTagline && (
-                    <div className="text-[0.6875rem] font-medium text-gray-500 dark:text-gray-400">NSE Options Analytics &amp; Backtesting</div>
+                    <div className="text-xs sm:text-sm font-medium text-gray-700 dark:text-gray-200">NSE Options Analytics &amp; Backtesting</div>
                 )}
             </div>
         </div>

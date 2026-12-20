@@ -1,4 +1,3 @@
-import React from "react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { subscribeLiveTicks } from "../services/liveSocket";
@@ -9,14 +8,14 @@ import { SymbolLogo } from "../utils/symbolIcons";
 // Null, never a fabricated/guessed price — a dash in the UI until the REST
 // seed load (real data, see below) or a live tick frame fills it in.
 const EMPTY_INDICES = [
-    { symbol: "NIFTY", name: "NIFTY 50", price: null, change: null, pChange: null },
-    { symbol: "BANKNIFTY", name: "BANK NIFTY", price: null, change: null, pChange: null },
-    { symbol: "FINNIFTY", name: "FIN NIFTY", price: null, change: null, pChange: null },
-    { symbol: "MIDCPNIFTY", name: "MIDCAP NIFTY", price: null, change: null, pChange: null },
-    { symbol: "NIFTYNXT50", name: "NIFTY NEXT 50", price: null, change: null, pChange: null },
-    { symbol: "SENSEX", name: "SENSEX", price: null, change: null, pChange: null },
-    { symbol: "BANKEX", name: "BANKEX", price: null, change: null, pChange: null },
-    { symbol: "INDIAVIX", name: "INDIA VIX", price: null, change: null, pChange: null },
+    { symbol: "NIFTY", name: "NIFTY 50", price: null, prevClose: null, change: null, pChange: null },
+    { symbol: "BANKNIFTY", name: "BANK NIFTY", price: null, prevClose: null, change: null, pChange: null },
+    { symbol: "FINNIFTY", name: "FIN NIFTY", price: null, prevClose: null, change: null, pChange: null },
+    { symbol: "MIDCPNIFTY", name: "MIDCAP NIFTY", price: null, prevClose: null, change: null, pChange: null },
+    { symbol: "NIFTYNXT50", name: "NIFTY NEXT 50", price: null, prevClose: null, change: null, pChange: null },
+    { symbol: "SENSEX", name: "SENSEX", price: null, prevClose: null, change: null, pChange: null },
+    { symbol: "BANKEX", name: "BANKEX", price: null, prevClose: null, change: null, pChange: null },
+    { symbol: "INDIAVIX", name: "INDIA VIX", price: null, prevClose: null, change: null, pChange: null },
 ];
 
 // Of the 8, only these 3 ever get a live-ticking "latestTicks" socket frame
@@ -30,20 +29,22 @@ function TickerItem({ idx }) {
     const hasChange = idx.change != null;
     const isPositive = hasChange && idx.change >= 0;
     const isVix = idx.symbol === "INDIAVIX";
+    const targetUrl = isVix ? "/option-chain/nifty" : `/option-chain/${idx.symbol.toLowerCase()}`;
     return (
         <Link
-            to={isVix ? "/option-chain/nifty" : `/option-chain/${idx.symbol.toLowerCase()}`}
-            className="flex items-center gap-2 hover:text-white transition-colors group shrink-0 px-5"
+            to={targetUrl}
+            title={`Open ${isVix ? "NIFTY" : idx.name} Option Chain`}
+            className="relative z-10 flex items-center gap-2 hover:bg-gray-800/80 rounded-md transition-colors group shrink-0 px-4 py-0.5 cursor-pointer pointer-events-auto"
         >
             <SymbolLogo symbol={idx.symbol} size="xs" />
-            <span className="font-medium text-gray-300 group-hover:text-emerald-400 whitespace-nowrap">{idx.name}</span>
-            <span className="font-semibold tabular-nums text-white font-mono whitespace-nowrap">{formatPrice(idx.price)}</span>
+            <span className="font-semibold text-gray-200 group-hover:text-emerald-400 whitespace-nowrap">{idx.name}</span>
+            <span className="font-bold tabular-nums text-white whitespace-nowrap">{formatPrice(idx.price)}</span>
             <span
-                className={`flex items-center text-[0.6875rem] tabular-nums font-medium font-mono whitespace-nowrap ${
-                    !hasChange ? "text-gray-500" : isPositive ? "text-emerald-400" : "text-rose-400"
+                className={`flex items-center text-[0.75rem] tabular-nums font-semibold whitespace-nowrap ${
+                    !hasChange ? "text-gray-400" : isPositive ? "text-emerald-400" : "text-rose-400"
                 }`}
             >
-                {hasChange ? `${isPositive ? "+" : ""}${idx.change.toFixed(2)}` : "-"} ({formatPercent(idx.pChange)})
+                {hasChange ? `${isPositive ? "+" : ""}${idx.change.toFixed(2)}` : "—"} ({formatPercent(idx.pChange)})
             </span>
         </Link>
     );
@@ -70,7 +71,13 @@ export default function MarketTickerBar() {
                 prev.map((item) => {
                     const r = bySymbol.get(item.symbol);
                     if (!r || r.price == null) return item;
-                    return { ...item, price: r.price, change: r.change ?? null, pChange: r.changePercent ?? null };
+                    return {
+                        ...item,
+                        price: r.price,
+                        prevClose: r.prevClose ?? item.prevClose ?? null,
+                        change: r.change ?? null,
+                        pChange: r.changePercent ?? null,
+                    };
                 })
             );
         };
@@ -84,20 +91,18 @@ export default function MarketTickerBar() {
                 setIndices((prev) =>
                     prev.map((item) => {
                         if (item.symbol === sym && frame.spotPrice != null) {
-                            const prevPrice = item.price;
-                            const diff = prevPrice != null ? frame.spotPrice - prevPrice : null;
-                            return {
-                                ...item,
-                                price: frame.spotPrice,
-                                change: diff != null && diff !== 0 ? diff : item.change,
-                                pChange:
-                                    diff != null && diff !== 0 && prevPrice > 0
-                                        ? (diff / prevPrice) * 100
-                                        : item.pChange,
-                            };
+                            const spot = Number(frame.spotPrice);
+                            const base = item.prevClose != null && item.prevClose > 0 ? item.prevClose : null;
+                            const diff = base != null ? Number((spot - base).toFixed(2)) : item.change;
+                            const pct = base != null ? Number((((spot - base) / base) * 100).toFixed(2)) : item.pChange;
+                            return { ...item, price: spot, change: diff, pChange: pct };
                         }
                         if (item.symbol === "INDIAVIX" && frame.vix != null) {
-                            return { ...item, price: frame.vix };
+                            const vix = Number(frame.vix);
+                            const base = item.prevClose != null && item.prevClose > 0 ? item.prevClose : null;
+                            const diff = base != null ? Number((vix - base).toFixed(2)) : item.change;
+                            const pct = base != null ? Number((((vix - base) / base) * 100).toFixed(2)) : item.pChange;
+                            return { ...item, price: vix, change: diff, pChange: pct };
                         }
                         return item;
                     })
@@ -117,8 +122,8 @@ export default function MarketTickerBar() {
     const marqueeItems = [...indices, ...indices];
 
     return (
-        <div className="bg-gray-900 text-gray-200 text-xs py-1.5 lg:py-1 border-b border-gray-800 select-none overflow-hidden">
-            <div className="market-ticker-track flex items-center w-max">
+        <div className="relative z-[60] bg-gray-900 text-gray-100 text-xs py-1.5 border-b border-gray-800 select-none overflow-hidden">
+            <div className="market-ticker-track flex items-center gap-2 w-max">
                 {marqueeItems.map((idx, i) => (
                     <TickerItem key={`${idx.symbol}-${i}`} idx={idx} />
                 ))}
@@ -129,9 +134,12 @@ export default function MarketTickerBar() {
                     to { transform: translateX(-50%); }
                 }
                 .market-ticker-track {
-                    animation: market-ticker-scroll 45s linear infinite;
+                    animation: market-ticker-scroll 48s linear infinite;
+                    will-change: transform;
                 }
-                .market-ticker-track:hover {
+                .market-ticker-track:hover,
+                .market-ticker-track:active,
+                .market-ticker-track:focus-within {
                     animation-play-state: paused;
                 }
                 @media (prefers-reduced-motion: reduce) {

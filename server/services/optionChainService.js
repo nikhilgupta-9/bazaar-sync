@@ -297,38 +297,52 @@ class OptionChainService {
      */
     async getLatestAndPrevClose(symbol) {
         try {
-            const [histRows, tickRows] = await Promise.all([
+            const [histDates, tickDates] = await Promise.all([
                 db.query(
-                    `SELECT trade_date AS d, close AS v FROM ohlcv_data WHERE symbol = ?
-                     ORDER BY trade_date DESC, trade_time DESC LIMIT 5`,
+                    `SELECT DISTINCT trade_date AS d FROM ohlcv_data WHERE symbol = ?
+                     ORDER BY trade_date DESC LIMIT 2`,
                     [symbol]
                 ),
                 db.query(
-                    `SELECT tick_date AS d, ltp AS v FROM live_index_ticks WHERE symbol = ?
-                     ORDER BY tick_date DESC, tick_time DESC LIMIT 5`,
+                    `SELECT DISTINCT tick_date AS d FROM live_index_ticks WHERE symbol = ?
+                     ORDER BY tick_date DESC LIMIT 2`,
                     [symbol]
                 ).catch(() => []),
             ]);
-            // Dedup by trading date — the tick row wins when both tables
-            // have one for the same date (fresher intraday ltp vs the
-            // nightly cron's EOD close), same preference getPreviousDayClose
-            // already uses elsewhere in this file.
-            const byDate = new Map();
-            for (const r of histRows || []) {
-                if (r.v != null) byDate.set(String(r.d), Number(r.v));
-            }
-            for (const r of tickRows || []) {
-                if (r.v != null) byDate.set(String(r.d), Number(r.v));
-            }
-            const dates = [...byDate.keys()].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
-            const latestDate = dates[0] ?? null;
-            const prevDate = dates[1] ?? null;
-            return {
-                value: latestDate != null ? byDate.get(latestDate) : null,
-                date: latestDate,
-                prevClose: prevDate != null ? byDate.get(prevDate) : null,
-                prevDate,
+
+            const allDates = [
+                ...new Set([...(histDates || []), ...(tickDates || [])].map((r) => String(r.d)).filter(Boolean)),
+            ].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+
+            const latestDate = allDates[0] ?? null;
+            const prevDate = allDates[1] ?? null;
+
+            const fetchCloseForDate = async (d) => {
+                if (!d) return null;
+                const [tickRows, histRows] = await Promise.all([
+                    db.query(
+                        `SELECT ltp AS v FROM live_index_ticks WHERE symbol = ? AND tick_date = ?
+                         ORDER BY tick_time DESC LIMIT 1`,
+                        [symbol, d]
+                    ).catch(() => []),
+                    db.query(
+                        `SELECT close AS v FROM ohlcv_data WHERE symbol = ? AND trade_date = ? AND trade_time <= '15:30:00'
+                         ORDER BY trade_time DESC LIMIT 1`,
+                        [symbol, d]
+                    ).catch(() => []),
+                ]);
+                // Freshest intraday tick ltp wins when both tables exist for the same trading date
+                if (tickRows?.[0]?.v != null) return Number(tickRows[0].v);
+                if (histRows?.[0]?.v != null) return Number(histRows[0].v);
+                return null;
             };
+
+            const [value, prevClose] = await Promise.all([
+                fetchCloseForDate(latestDate),
+                fetchCloseForDate(prevDate),
+            ]);
+
+            return { value, date: latestDate, prevClose, prevDate };
         } catch (err) {
             console.error("[LatestAndPrevClose] Error:", err);
             return { value: null, date: null, prevClose: null, prevDate: null };

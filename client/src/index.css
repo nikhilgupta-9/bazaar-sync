@@ -133,26 +133,22 @@ html {
   text-size-adjust: 100%;
 }
 
-/* Device-wise recommended resolution table (2026-12-20, user-supplied):
-   Mobile 360x800, Large Mobile 430x932, Tablet 768x1024, Laptop 1366x768,
-   Full HD 1920x1080, QHD 2560x1440 — all 100% UI scaling, no root
-   font-size change — and 4K Monitor/TV 3840x2160 at 100-125% scaling.
-   The earlier 2200px/3000px tiers (16.5px/17.5px) scaled UP starting
-   partway into Full HD/QHD territory, contradicting "100% up to QHD" and
-   making a QHD monitor look inconsistently sized vs this table — removed.
-   Scaling now only starts at the 4K breakpoint itself, capped at 125%
-   (20px) per the table — a desk monitor at this width is the common real
-   case (a 150" projector happening to run at the same 4K pixel width is
-   a separate, rarer case a plain width media query can't distinguish;
-   see Gotcha-style note this replaced, 2026-12-20 ealier same day). */
-@media (min-width: 3840px) {
+/* Ultra-large classroom / 150-inch institute LED-wall & projector scaling:
+   Keeps standard laptops/desktops crisp at 100%, then scales cleanly up for
+   2K/QHD, 4K TV/projector, and 5K/8K institute walls so every label stays sharp. */
+@media (min-width: 2560px) {
   html {
-    font-size: 18px; /* 112.5% — mid-point of the table's 100-125% range */
+    font-size: 17px; /* 106.25% — crisp across QHD & wide walls */
   }
 }
-@media (min-width: 5500px) {
+@media (min-width: 3840px) {
   html {
-    font-size: 20px; /* 125% — the table's own upper bound, not exceeded for 8K+ */
+    font-size: 19px; /* 118.75% — sharp 4K / 150" classroom readability */
+  }
+}
+@media (min-width: 5120px) {
+  html {
+    font-size: 21px; /* 131.25% — 5K / 8K LED wall upper bound */
   }
 }
 

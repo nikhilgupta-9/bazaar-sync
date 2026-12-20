@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 // components/Footer.jsx — Premier International-Standard Financial Market Footer
 // Responsive across Mobile, Tablet, and Desktop with a
 // product catalog, market analytics links, dynamic admin-managed social links, and clean emerald branding.
@@ -107,17 +107,17 @@ export default function Footer() {
     }, []);
 
     return (
-        <footer className="border-t border-gray-200 bg-white text-gray-700 dark:border-gray-800 dark:bg-[#070b12] dark:text-gray-200 transition-colors">
+        <footer className="border-t border-gray-300 bg-white text-gray-800 dark:border-gray-700 dark:bg-[#070c14] dark:text-gray-100 transition-colors">
             {/* Top Value Proposition Highlights Bar */}
-            <div className="w-full border-b border-gray-200/80 bg-gray-50/90 py-6 px-4 sm:px-8 lg:px-12 dark:border-gray-800 dark:bg-[#0b111c]">
+            <div className="w-full border-b border-gray-300 bg-gray-50 py-6 px-4 sm:px-8 lg:px-12 dark:border-gray-700/80 dark:bg-[#0c1422]">
                 <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                     <div className="flex items-center gap-3.5">
                         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/50 dark:border-emerald-700/50 dark:text-emerald-400 shadow-xs">
                             <FiTrendingUp size={22} />
                         </div>
                         <div>
-                            <div className="text-sm sm:text-base font-bold text-gray-900 dark:text-white">Real-Time NSE Stream</div>
-                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-200">Live ticks &amp; option Greeks</div>
+                            <div className="text-sm sm:text-base font-bold text-gray-950 dark:text-white">Real-Time NSE Stream</div>
+                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-100">Live ticks &amp; option Greeks</div>
                         </div>
                     </div>
 
@@ -126,8 +126,8 @@ export default function Footer() {
                             <FiCpu size={22} />
                         </div>
                         <div>
-                            <div className="text-sm sm:text-base font-bold text-gray-900 dark:text-white">0-Latency Backtesting</div>
-                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-200">Historical minute replay</div>
+                            <div className="text-sm sm:text-base font-bold text-gray-950 dark:text-white">0-Latency Backtesting</div>
+                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-100">Historical minute replay</div>
                         </div>
                     </div>
 
@@ -136,8 +136,8 @@ export default function Footer() {
                             <FiShield size={22} />
                         </div>
                         <div>
-                            <div className="text-sm sm:text-base font-bold text-gray-900 dark:text-white">Risk-Free Paper Trading</div>
-                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-200">Live forward execution</div>
+                            <div className="text-sm sm:text-base font-bold text-gray-950 dark:text-white">Risk-Free Paper Trading</div>
+                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-100">Live forward execution</div>
                         </div>
                     </div>
 
@@ -146,8 +146,8 @@ export default function Footer() {
                             <FiCheckCircle size={22} />
                         </div>
                         <div>
-                            <div className="text-sm sm:text-base font-bold text-gray-900 dark:text-white">Indian Market Focus</div>
-                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-200">NIFTY, BANKNIFTY &amp; 200+ F&amp;O</div>
+                            <div className="text-sm sm:text-base font-bold text-gray-950 dark:text-white">Indian Market Focus</div>
+                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-100">NIFTY, BANKNIFTY &amp; 200+ F&amp;O</div>
                         </div>
                     </div>
                 </div>
@@ -159,7 +159,7 @@ export default function Footer() {
                     {/* Brand & Mission Column */}
                     <div className="lg:col-span-2 space-y-4">
                         <Logo showTagline />
-                        <p className="text-sm sm:text-base leading-relaxed text-gray-700 dark:text-gray-200 max-w-md font-normal">
+                        <p className="text-sm sm:text-base leading-relaxed text-gray-800 dark:text-gray-100 max-w-md font-normal">
                             Bazaar Sync is India&apos;s premier options analytics, strategy building, and tick-by-tick backtesting platform. Designed for retail and institutional traders to simulate, analyze, and master derivatives markets with precision.
                         </p>
 
@@ -183,11 +183,11 @@ export default function Footer() {
                                 <li key={p.to}>
                                     <Link
                                         to={p.to}
-                                        className="group flex items-center justify-between text-gray-700 hover:text-emerald-600 dark:text-gray-200 dark:hover:text-emerald-400 font-medium transition"
+                                        className="group flex items-center justify-between text-gray-800 hover:text-emerald-600 dark:text-gray-100 dark:hover:text-emerald-400 font-medium transition"
                                     >
                                         <span>{p.label}</span>
                                         {p.badge && (
-                                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[0.625rem] font-bold text-emerald-700 border border-emerald-200 dark:bg-emerald-950/80 dark:border-emerald-700/50 dark:text-emerald-300 group-hover:bg-emerald-600 group-hover:text-white transition">
+                                            <span className="ml-2 shrink-0 whitespace-nowrap rounded-md bg-emerald-50 px-2 py-0.5 text-[0.7rem] font-bold text-emerald-700 border border-emerald-300 dark:bg-emerald-950/90 dark:border-emerald-600/60 dark:text-emerald-300 group-hover:bg-emerald-600 group-hover:text-white transition">
                                                 {p.badge}
                                             </span>
                                         )}
@@ -207,7 +207,7 @@ export default function Footer() {
                                 <li key={item.to}>
                                     <Link
                                         to={item.to}
-                                        className="text-gray-700 hover:text-emerald-600 dark:text-gray-200 dark:hover:text-emerald-400 font-medium transition block"
+                                        className="text-gray-800 hover:text-emerald-600 dark:text-gray-100 dark:hover:text-emerald-400 font-medium transition block"
                                     >
                                         {item.label}
                                     </Link>
@@ -226,7 +226,7 @@ export default function Footer() {
                                 <li key={item.to}>
                                     <Link
                                         to={item.to}
-                                        className="text-gray-700 hover:text-emerald-600 dark:text-gray-200 dark:hover:text-emerald-400 font-medium transition block"
+                                        className="text-gray-800 hover:text-emerald-600 dark:text-gray-100 dark:hover:text-emerald-400 font-medium transition block"
                                     >
                                         {item.label}
                                     </Link>
@@ -237,13 +237,13 @@ export default function Footer() {
                 </div>
 
                 {/* Bottom Bar with Copyright, Creator Credits and Social Connect */}
-                <div className="mt-8 flex flex-col items-center justify-between gap-3 border-t border-gray-200 pt-4 text-sm sm:text-base text-gray-700 dark:border-gray-800 dark:text-gray-200 sm:flex-row">
+                <div className="mt-8 flex flex-col items-center justify-between gap-3 border-t border-gray-300 pt-5 text-sm sm:text-base text-gray-800 dark:border-gray-700 dark:text-gray-100 sm:flex-row">
                     <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 text-center sm:text-left font-medium">
-                        <span className="text-gray-700 dark:text-gray-200">
+                        <span className="text-gray-800 dark:text-gray-100">
                             {copyrightText || `© ${new Date().getFullYear()} Bazaar Sync Technologies. All rights reserved.`}
                         </span>
-                        <span className="hidden sm:inline text-gray-400 dark:text-gray-600">•</span>
-                        <span className="text-gray-700 dark:text-gray-200">
+                        <span className="hidden sm:inline text-gray-400 dark:text-gray-500">•</span>
+                        <span className="text-gray-800 dark:text-gray-100">
                             Designed &amp; Developed by{" "}
                             <a
                                 href="https://nikhilworks.com"
