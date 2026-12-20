@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { FiSettings, FiX, FiRotateCcw, FiZoomIn, FiZoomOut, FiRefreshCw, FiExternalLink, FiLayers } from "react-icons/fi";
 import { useTheme } from "../context/ThemeContext";
 import { formatReadableContract } from "../lib/tvDatafeed";
-import OrderFlowBadge from "./OrderFlowBadge";
 import { ORDER_FLOW_VISUALS, getOptionChainUrl } from "./orderFlowConfig";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
@@ -1398,9 +1397,7 @@ export default function OrderFlowFootprintChart({
                                     backgroundColor: on ? vis?.bg : "transparent",
                                     borderColor: on ? vis?.border : "var(--tv-tb-divider)",
                                 }}
-                            >
-                                <OrderFlowBadge id={tog.visId} active={on} isDark={isDark} size="sm" />
-                            </button>
+                            />
                         );
                     })}
                     <a
@@ -1408,14 +1405,14 @@ export default function OrderFlowFootprintChart({
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Open Option Chain"
-                        className="inline-flex h-7 shrink-0 whitespace-nowrap items-center gap-1 rounded-[5px] border px-2 text-xs font-semibold transition-all hover:opacity-90"
+                        aria-label="Open Option Chain"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border transition-all hover:opacity-90"
                         style={{
                             backgroundColor: ORDER_FLOW_VISUALS.option_chain.bg,
                             borderColor: ORDER_FLOW_VISUALS.option_chain.border,
                             color: isDark ? "#e9d5ff" : "#6b21a8",
                         }}
                     >
-                        <OrderFlowBadge id="option_chain" isDark={isDark} size="sm" />
                         <FiExternalLink size={11} />
                     </a>
                     <span className="tv-sep !h-4" />
