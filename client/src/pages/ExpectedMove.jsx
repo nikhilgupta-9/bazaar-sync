@@ -88,7 +88,7 @@ export default function ExpectedMove() {
     // EPM = (Delta * dS) + (0.5 * Gamma * dS^2) - (|Theta| * days_elapsed) + (Vega * dIV_expected)
     const [epcSpotMove, setEpcSpotMove] = useState(200);
     const [epcDaysElapsed, setEpcDaysElapsed] = useState(1);
-    const [epcDeltaIv, setEpcDeltaIv] = useState(0);
+    const epcDeltaIv = 0; // ΔIV control lived only in the removed EPC calculator; EPC table column still assumes no IV change
     const [epcUserEditedSpot, setEpcUserEditedSpot] = useState(false);
     const [epcUserEditedDays, setEpcUserEditedDays] = useState(false);
 
@@ -214,11 +214,6 @@ export default function ExpectedMove() {
         return Number((remTime?.effectiveHorizonDays || remTime?.calendarDaysLeft || 1).toFixed(2));
     }, [horizon, remTime?.effectiveHorizonDays, remTime?.calendarDaysLeft]);
 
-    const oneSigmaMovePts = useMemo(
-        () => estimateOneSigmaSpotMove({ spotPrice: spotPrice || 25000, atmIvPct: atmIv || 14, days: epcDaysElapsed || 1 }),
-        [spotPrice, atmIv, epcDaysElapsed]
-    );
-
     useEffect(() => {
         if (!epcUserEditedDays && remTime) {
             setEpcDaysElapsed(defaultDaysForHorizon);
@@ -249,24 +244,6 @@ export default function ExpectedMove() {
                 deltaIvPct: epcDeltaIv,
             }),
         [epcSpotMove, epcDaysElapsed, epcDeltaIv]
-    );
-
-    const activeEpc = useMemo(() => (contract ? getRowGreekEpc(contract) : null), [contract, getRowGreekEpc]);
-    const activeEpcOpposite = useMemo(
-        () =>
-            contract
-                ? computeGreekEpc({
-                      ltp: contract.ltp ?? 0,
-                      delta: contract.delta ?? 0,
-                      gamma: contract.gamma ?? 0,
-                      theta: contract.theta ?? 0,
-                      vega: contract.vega ?? 0,
-                      deltaSpot: -epcSpotMove,
-                      daysElapsed: epcDaysElapsed,
-                      deltaIvPct: epcDeltaIv,
-                  })
-                : null,
-        [contract, epcSpotMove, epcDaysElapsed, epcDeltaIv]
     );
 
     const sortedStrikes = useMemo(() => {
@@ -322,7 +299,7 @@ export default function ExpectedMove() {
 
     return (
         <div className="min-h-screen bg-page text-fg transition-colors duration-200">
-            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col gap-4">
+            <div className="w-full px-[20px] py-4 sm:py-6 flex flex-col gap-4">
                 {/* Page Header & Controls Toolbar */}
                 <section className="rounded-xl bg-surface border border-line p-3.5 sm:p-4 flex flex-col gap-3">
                     <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
@@ -757,222 +734,6 @@ export default function ExpectedMove() {
                                     Select a strike below to inspect EPM range telemetry.
                                 </div>
                             )}
-                        </div>
-                    </section>
-                )}
-
-                {/* Interactive Greek Taylor-Expansion EPC (Expected Price Change) Calculator */}
-                {contract && activeEpc && (
-                    <section className="rounded-xl bg-surface border border-line p-3.5 sm:p-4 flex flex-col gap-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
-                            <div>
-                                <h2 className="text-sm sm:text-base font-bold text-fg flex flex-wrap items-center gap-2">
-                                    <span>EPC Greek Taylor Calculator</span>
-                                    <span className="px-2 py-0.5 rounded-md text-micro font-mono tabular-nums font-semibold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
-                                        {contract.strike} {contract.right} · LTP ₹{formatPrice(activeLtp)}
-                                    </span>
-                                </h2>
-                                <p className="text-xs text-fg-muted font-mono tabular-nums mt-0.5">
-                                    EPC = (Δ × ΔS) + (0.5 × Γ × ΔS²) − (|Θ| × days) + (Vega × ΔIV)
-                                </p>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-xs">
-                                <div className="rounded-lg bg-surface-muted border border-line px-3 py-1.5 text-right">
-                                    <div className="text-micro text-fg-muted">Projected EPC ({epcSpotMove >= 0 ? "+" : ""}{epcSpotMove} pts)</div>
-                                    <div className={`text-sm font-bold ${activeEpc.epc >= 0 ? "text-up" : "text-down"}`}>
-                                        {activeEpc.epc >= 0 ? "+" : "−"}₹{formatPrice(Math.abs(activeEpc.epc))} → ₹{formatPrice(activeEpc.projectedLtp)}{" "}
-                                        <span className="text-label font-normal">
-                                            ({activeEpc.epcPct >= 0 ? "+" : ""}{activeEpc.epcPct.toFixed(1)}%)
-                                        </span>
-                                    </div>
-                                </div>
-
-                                {activeEpcOpposite && (
-                                    <div className="rounded-lg bg-surface-muted/60 border border-line px-3 py-1.5 text-right hidden sm:block">
-                                        <div className="text-micro text-fg-muted">Opposite ({-epcSpotMove >= 0 ? "+" : ""}{-epcSpotMove} pts)</div>
-                                        <div className={`text-sm font-bold ${activeEpcOpposite.epc >= 0 ? "text-up" : "text-down"}`}>
-                                            {activeEpcOpposite.epc >= 0 ? "+" : "−"}₹{formatPrice(Math.abs(activeEpcOpposite.epc))} → ₹{formatPrice(activeEpcOpposite.projectedLtp)}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Interactive Scenario Controls: dS, days_elapsed, dIV */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            {/* ΔS Control */}
-                            <div className="rounded-lg bg-surface-muted/50 border border-line p-2.5 flex flex-col gap-2">
-                                <div className="flex items-center justify-between text-xs">
-                                    <label htmlFor="epc-spot-move" className="font-semibold text-fg">
-                                        Spot Move (ΔS pts)
-                                    </label>
-                                    <input
-                                        id="epc-spot-move"
-                                        type="number"
-                                        step={25}
-                                        value={epcSpotMove}
-                                        onChange={(e) => {
-                                            setEpcUserEditedSpot(true);
-                                            setEpcSpotMove(Number(e.target.value) || 0);
-                                        }}
-                                        className="w-24 px-2 py-1 rounded-md text-right font-mono tabular-nums text-xs font-semibold bg-surface border border-line text-fg"
-                                    />
-                                </div>
-                                <div className="flex flex-wrap gap-1 font-mono tabular-nums">
-                                    {[
-                                        { label: "−2σ", val: -2 * oneSigmaMovePts },
-                                        { label: "−1σ", val: -oneSigmaMovePts },
-                                        { label: "+1σ", val: oneSigmaMovePts },
-                                        { label: "+2σ", val: 2 * oneSigmaMovePts },
-                                    ].map((p) => (
-                                        <button
-                                            key={p.label}
-                                            type="button"
-                                            onClick={() => {
-                                                setEpcUserEditedSpot(true);
-                                                setEpcSpotMove(p.val);
-                                            }}
-                                            className={`flex-1 px-2 py-1 rounded text-micro font-semibold border cursor-pointer transition-colors ${
-                                                epcSpotMove === p.val
-                                                    ? "bg-sky-600 text-white border-sky-600"
-                                                    : "bg-surface text-fg-muted border-line hover:text-fg"
-                                            }`}
-                                        >
-                                            {p.label} ({p.val > 0 ? "+" : ""}{p.val})
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* days_elapsed Control */}
-                            <div className="rounded-lg bg-surface-muted/50 border border-line p-2.5 flex flex-col gap-2">
-                                <div className="flex items-center justify-between text-xs">
-                                    <label htmlFor="epc-days-elapsed" className="font-semibold text-fg">
-                                        Days Elapsed
-                                    </label>
-                                    <input
-                                        id="epc-days-elapsed"
-                                        type="number"
-                                        min={0}
-                                        max={Math.max(30, remTime?.calendarDaysLeft || 30)}
-                                        step={0.25}
-                                        value={epcDaysElapsed}
-                                        onChange={(e) => {
-                                            setEpcUserEditedDays(true);
-                                            setEpcDaysElapsed(Math.max(0, Number(e.target.value) || 0));
-                                        }}
-                                        className="w-24 px-2 py-1 rounded-md text-right font-mono tabular-nums text-xs font-semibold bg-surface border border-line text-fg"
-                                    />
-                                </div>
-                                <div className="flex flex-wrap gap-1 font-mono tabular-nums">
-                                    {[
-                                        { label: "0d", val: 0 },
-                                        { label: "0.25d", val: 0.25 },
-                                        { label: "1d", val: 1 },
-                                        { label: `Exp (${defaultDaysForHorizon}d)`, val: defaultDaysForHorizon },
-                                    ].map((p) => (
-                                        <button
-                                            key={p.label}
-                                            type="button"
-                                            onClick={() => {
-                                                setEpcUserEditedDays(true);
-                                                setEpcDaysElapsed(p.val);
-                                            }}
-                                            className={`flex-1 px-2 py-1 rounded text-micro font-semibold border cursor-pointer transition-colors whitespace-nowrap ${
-                                                Number(epcDaysElapsed) === Number(p.val)
-                                                    ? "bg-sky-600 text-white border-sky-600"
-                                                    : "bg-surface text-fg-muted border-line hover:text-fg"
-                                            }`}
-                                        >
-                                            {p.label}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* ΔIV Expected Control */}
-                            <div className="rounded-lg bg-surface-muted/50 border border-line p-2.5 flex flex-col gap-2">
-                                <div className="flex items-center justify-between text-xs">
-                                    <label htmlFor="epc-delta-iv" className="font-semibold text-fg">
-                                        Expected ΔIV (%)
-                                    </label>
-                                    <input
-                                        id="epc-delta-iv"
-                                        type="number"
-                                        step={0.5}
-                                        min={-25}
-                                        max={50}
-                                        value={epcDeltaIv}
-                                        onChange={(e) => setEpcDeltaIv(Number(e.target.value) || 0)}
-                                        className="w-24 px-2 py-1 rounded-md text-right font-mono tabular-nums text-xs font-semibold bg-surface border border-line text-fg"
-                                    />
-                                </div>
-                                <div className="flex flex-wrap gap-1 font-mono tabular-nums">
-                                    {[
-                                        { label: "−2%", val: -2 },
-                                        { label: "0%", val: 0 },
-                                        { label: "+2%", val: 2 },
-                                        { label: "+5%", val: 5 },
-                                    ].map((p) => (
-                                        <button
-                                            key={p.label}
-                                            type="button"
-                                            onClick={() => setEpcDeltaIv(p.val)}
-                                            className={`flex-1 px-2 py-1 rounded text-micro font-semibold border cursor-pointer transition-colors ${
-                                                epcDeltaIv === p.val
-                                                    ? "bg-sky-600 text-white border-sky-600"
-                                                    : "bg-surface text-fg-muted border-line hover:text-fg"
-                                            }`}
-                                        >
-                                            {p.label}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* 4-Term Greek Contribution Tiles */}
-                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 font-mono tabular-nums text-xs">
-                            <div className="rounded-lg bg-surface-muted/40 border border-line p-2.5">
-                                <div className="text-micro text-fg-muted font-sans font-semibold">1. Delta × ΔS</div>
-                                <div className={`text-sm font-bold mt-0.5 ${activeEpc.deltaTerm >= 0 ? "text-up" : "text-down"}`}>
-                                    {activeEpc.deltaTerm >= 0 ? "+" : "−"}₹{formatPrice(Math.abs(activeEpc.deltaTerm))}
-                                </div>
-                                <div className="text-micro text-fg-muted mt-0.5">
-                                    {(contract.delta ?? 0).toFixed(3)} × {epcSpotMove >= 0 ? "+" : ""}{epcSpotMove}
-                                </div>
-                            </div>
-
-                            <div className="rounded-lg bg-surface-muted/40 border border-line p-2.5">
-                                <div className="text-micro text-fg-muted font-sans font-semibold">2. 0.5 × Gamma × ΔS²</div>
-                                <div className="text-sm font-bold text-up mt-0.5">
-                                    +₹{formatPrice(Math.abs(activeEpc.gammaTerm))}
-                                </div>
-                                <div className="text-micro text-fg-muted mt-0.5">
-                                    0.5 × {(contract.gamma ?? 0).toFixed(5)} × {epcSpotMove}²
-                                </div>
-                            </div>
-
-                            <div className="rounded-lg bg-surface-muted/40 border border-line p-2.5">
-                                <div className="text-micro text-fg-muted font-sans font-semibold">3. −(|Theta| × days)</div>
-                                <div className="text-sm font-bold text-down mt-0.5">
-                                    −₹{formatPrice(Math.abs(activeEpc.thetaTerm))}
-                                </div>
-                                <div className="text-micro text-fg-muted mt-0.5">
-                                    −({Math.abs(contract.theta ?? 0).toFixed(2)} × {epcDaysElapsed}d)
-                                </div>
-                            </div>
-
-                            <div className="rounded-lg bg-surface-muted/40 border border-line p-2.5">
-                                <div className="text-micro text-fg-muted font-sans font-semibold">4. Vega × ΔIV</div>
-                                <div className={`text-sm font-bold mt-0.5 ${activeEpc.vegaTerm >= 0 ? "text-up" : "text-down"}`}>
-                                    {activeEpc.vegaTerm >= 0 ? "+" : "−"}₹{formatPrice(Math.abs(activeEpc.vegaTerm))}
-                                </div>
-                                <div className="text-micro text-fg-muted mt-0.5">
-                                    {(contract.vega ?? 0).toFixed(2)} × {epcDeltaIv >= 0 ? "+" : ""}{epcDeltaIv}%
-                                </div>
-                            </div>
                         </div>
                     </section>
                 )}

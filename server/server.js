@@ -255,6 +255,12 @@ server.listen(PORT, () => {
     // And the 52-Week High/Low scan (cold scan is 3-15s — past the client timeout).
     require("./controllers/equityController").refresh52WScan()
         .catch((err) => console.warn("[Boot] 52W scan warm failed:", err.message));
+    // And the Expected Premium Move page's calibration backtest (up to 3
+    // expiries x ~25k-row history scans + a rolling-window vol backtest —
+    // a multi-second cold cost, same class of fix as the Simulator dates
+    // scan above). See epmService.js's warmCalibrationCache() header comment.
+    require("./services/epmService").warmCalibrationCache()
+        .catch((err) => console.warn("[Boot] EPM calibration warm failed:", err.message));
 
     // Admin Data Extraction jobs still "running" from a previous process
     // life (restart/crash mid-job) can never self-update — mark them so the

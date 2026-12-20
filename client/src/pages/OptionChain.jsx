@@ -486,18 +486,18 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     // actually added via Settings — narrower by default, exactly the
     // 2026-11-10 request.
     const tableMinWidth = useMemo(() => {
-        const CORE = 360; // Strike spine + CE/PE LTP with chart icon + table borders
+        const CORE = 310; // Strike spine + CE/PE LTP with % & chart icon + table borders
         const PX = {
-            epm: 60,
-            buildup: 64,
-            oi: 104,
-            oiChange: 90,
-            volume: 72,
-            buyersSellers: 118,
-            iv: 52,
-            theta: 52,
-            vega: 52,
-            gamma: 52,
+            epm: 52,
+            buildup: 56,
+            oi: 90,
+            oiChange: 62,
+            volume: 66,
+            buyersSellers: 102,
+            iv: 42,
+            theta: 46,
+            vega: 46,
+            gamma: 46,
         };
         const showCe = mobileView === "all" || mobileView === "ce";
         const showPe = mobileView === "all" || mobileView === "pe";
@@ -696,10 +696,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
         let totPeVol = 0;
         const ceVols = [];
         const peVols = [];
-        let maxCeOiChgVal = -Infinity;
-        let maxPeOiChgVal = -Infinity;
-        let maxCeOiChgStrike = null;
-        let maxPeOiChgStrike = null;
 
         for (const r of rows) {
             const ceOi = Number(r.ce?.oi) || 0;
@@ -713,14 +709,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             if (peOi > maxPe) maxPe = peOi;
             if (ceVol > 0) ceVols.push({ strike: r.strike, vol: ceVol });
             if (peVol > 0) peVols.push({ strike: r.strike, vol: peVol });
-            if (ceOiChg != null && ceOiChg > maxCeOiChgVal) {
-                maxCeOiChgVal = ceOiChg;
-                maxCeOiChgStrike = r.strike;
-            }
-            if (peOiChg != null && peOiChg > maxPeOiChgVal) {
-                maxPeOiChgVal = peOiChg;
-                maxPeOiChgStrike = r.strike;
-            }
 
             totCeOi += ceOi;
             totPeOi += peOi;
@@ -729,6 +717,25 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             totCeVol += ceVol;
             totPeVol += peVol;
         }
+
+        // Percent-only: highlight the SINGLE strike with the highest positive
+        // OI Chg% on each side — no liquidity/absolute-ΔOI filter, purely %.
+        const pickMaxOiChgPct = (side) => {
+            let bestVal = -Infinity;
+            let bestStrike = null;
+            for (const r of rows) {
+                const pct = r[side]?.oiChangePercent != null ? Number(r[side].oiChangePercent) : null;
+                if (pct != null && pct > 0 && pct > bestVal) {
+                    bestVal = pct;
+                    bestStrike = r.strike;
+                }
+            }
+            return bestStrike;
+        };
+        const maxCeOiChgStrike = pickMaxOiChgPct("ce");
+        const maxPeOiChgStrike = pickMaxOiChgPct("pe");
+        const maxCeOiChgVal = maxCeOiChgStrike != null ? 1 : -Infinity;
+        const maxPeOiChgVal = maxPeOiChgStrike != null ? 1 : -Infinity;
 
         const buildTop3 = (list) => {
             const top = [...list].sort((a, b) => b.vol - a.vol).slice(0, 3);
@@ -1670,17 +1677,17 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     {/* CE Side Columns */}
                                     {(mobileView === "all" || mobileView === "ce") && (
                                         <>
-                                            {columns.buildup && <th className="px-2.5 py-2 text-center w-16">Buildup</th>}
-                                            {columns.theta && <th className="px-2.5 py-2 text-center w-14">Theta</th>}
-                                            {columns.vega && <th className="px-2.5 py-2 text-center w-14">Vega</th>}
-                                            {columns.gamma && <th className="px-2.5 py-2 text-center w-14">Gamma</th>}
-                                            {columns.iv && <th className="px-2.5 py-2 text-center w-14">IV</th>}
-                                            {columns.callDelta && <th className="px-2.5 py-2 text-center w-14">CallΔ</th>}
-                                            {columns.volume && <th className="px-2.5 py-2 text-right w-18">Vol</th>}
-                                            {columns.buyersSellers && <th className="px-2.5 py-2 text-right min-w-[112px]">Buy / Sell Qty</th>}
-                                            {columns.oiChange && <th className="px-2.5 py-2 text-right min-w-[84px]">OI Chg%</th>}
-                                            {columns.oi && <th className="px-2.5 py-2 text-right min-w-[100px]">OI</th>}
-                                            <th className="px-1.5 sm:px-2.5 py-2 text-right text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 min-w-[118px] sm:min-w-[134px] border-r border-line">
+                                            {columns.buildup && <th className="px-1.5 py-1.5 text-center w-14">Buildup</th>}
+                                            {columns.theta && <th className="px-1.5 py-1.5 text-center w-12">Theta</th>}
+                                            {columns.vega && <th className="px-1.5 py-1.5 text-center w-12">Vega</th>}
+                                            {columns.gamma && <th className="px-1.5 py-1.5 text-center w-12">Gamma</th>}
+                                            {columns.iv && <th className="px-1.5 py-1.5 text-center w-11">IV</th>}
+                                            {columns.callDelta && <th className="px-1.5 py-1.5 text-center w-12">CallΔ</th>}
+                                            {columns.volume && <th className="px-1.5 py-1.5 text-right w-16">Vol</th>}
+                                            {columns.buyersSellers && <th className="px-1.5 py-1.5 text-right min-w-[96px]">Buy / Sell Qty</th>}
+                                            {columns.oiChange && <th className="px-1.5 py-1.5 text-right w-16">OI Chg%</th>}
+                                            {columns.oi && <th className="px-1.5 py-1.5 text-right min-w-[88px]">OI</th>}
+                                            <th className="px-1.5 sm:px-2 py-1.5 text-right text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 min-w-[110px] sm:min-w-[122px] border-r border-line">
                                                 LTP
                                             </th>
                                         </>
@@ -1698,19 +1705,19 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     {/* PE Side Columns */}
                                     {(mobileView === "all" || mobileView === "pe") && (
                                         <>
-                                            <th className="px-1.5 sm:px-2.5 py-2 text-left text-rose-700 dark:text-rose-400 bg-rose-500/10 min-w-[118px] sm:min-w-[134px] border-r border-line">
+                                            <th className="px-1.5 sm:px-2 py-1.5 text-left text-rose-700 dark:text-rose-400 bg-rose-500/10 min-w-[110px] sm:min-w-[122px] border-r border-line">
                                                 LTP
                                             </th>
-                                            {columns.oi && <th className="px-2.5 py-2 text-left min-w-[100px]">OI</th>}
-                                            {columns.oiChange && <th className="px-2.5 py-2 text-left min-w-[84px]">OI Chg%</th>}
-                                            {columns.buyersSellers && <th className="px-2.5 py-2 text-left min-w-[112px]">Buy / Sell Qty</th>}
-                                            {columns.volume && <th className="px-2.5 py-2 text-left w-18">Vol</th>}
-                                            {columns.putDelta && <th className="px-2.5 py-2 text-center w-14">PutΔ</th>}
-                                            {columns.iv && <th className="px-2.5 py-2 text-center w-14">IV</th>}
-                                            {columns.gamma && <th className="px-2.5 py-2 text-center w-14">Gamma</th>}
-                                            {columns.vega && <th className="px-2.5 py-2 text-center w-14">Vega</th>}
-                                            {columns.theta && <th className="px-2.5 py-2 text-center w-14">Theta</th>}
-                                            {columns.buildup && <th className="px-2.5 py-2 text-center w-16">Buildup</th>}
+                                            {columns.oi && <th className="px-1.5 py-1.5 text-left min-w-[88px]">OI</th>}
+                                            {columns.oiChange && <th className="px-1.5 py-1.5 text-left w-16">OI Chg%</th>}
+                                            {columns.buyersSellers && <th className="px-1.5 py-1.5 text-left min-w-[96px]">Buy / Sell Qty</th>}
+                                            {columns.volume && <th className="px-1.5 py-1.5 text-left w-16">Vol</th>}
+                                            {columns.putDelta && <th className="px-1.5 py-1.5 text-center w-12">PutΔ</th>}
+                                            {columns.iv && <th className="px-1.5 py-1.5 text-center w-11">IV</th>}
+                                            {columns.gamma && <th className="px-1.5 py-1.5 text-center w-12">Gamma</th>}
+                                            {columns.vega && <th className="px-1.5 py-1.5 text-center w-12">Vega</th>}
+                                            {columns.theta && <th className="px-1.5 py-1.5 text-center w-12">Theta</th>}
+                                            {columns.buildup && <th className="px-1.5 py-1.5 text-center w-14">Buildup</th>}
                                         </>
                                     )}
                                 </tr>
@@ -1882,36 +1889,26 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.oiChange && (
                                                         <td
-                                                            title={isMaxCeOiChg ? "Highest Call OI Change" : undefined}
-                                                            className={`px-2.5 py-2 text-right font-bold whitespace-nowrap ${
+                                                            title={
+                                                                row.ce?.oiChange != null
+                                                                    ? `${isMaxCeOiChg ? "Highest Call OI Chg% — " : ""}${row.ce.oiChange > 0 ? "+" : ""}${fmtQty(row.ce.oiChange)} contracts`
+                                                                    : undefined
+                                                            }
+                                                            className={`px-1.5 sm:px-2 py-1 text-right font-bold whitespace-nowrap ${
                                                                 isMaxCeOiChg
                                                                     ? ceOiChgBg
                                                                     : `${
-                                                                          row.ce?.oiChange > 0
+                                                                          row.ce?.oiChangePercent > 0
                                                                               ? "text-up"
-                                                                              : row.ce?.oiChange < 0
+                                                                              : row.ce?.oiChangePercent < 0
                                                                               ? "text-down"
                                                                               : "text-fg-muted"
                                                                       } ${ceOiChgBg}`
                                                             }`}
                                                         >
-                                                            <span className="inline-flex items-baseline gap-1">
-                                                                <span>
-                                                                    {row.ce?.oiChangePercent != null
-                                                                        ? formatPercent(row.ce.oiChangePercent)
-                                                                        : "-"}
-                                                                </span>
-                                                                {row.ce?.oiChange != null && (
-                                                                    <span
-                                                                        className={`text-micro font-semibold ${
-                                                                            isMaxCeOiChg ? "opacity-90" : "text-fg-subtle"
-                                                                        }`}
-                                                                    >
-                                                                        ({row.ce.oiChange > 0 ? "+" : ""}
-                                                                        {fmtQty(row.ce.oiChange)})
-                                                                    </span>
-                                                                )}
-                                                            </span>
+                                                            {row.ce?.oiChangePercent != null
+                                                                ? `${row.ce.oiChangePercent > 0 ? "+" : ""}${Math.round(row.ce.oiChangePercent)}%`
+                                                                : "-"}
                                                         </td>
                                                     )}
                                                     {columns.oi && (
@@ -1935,37 +1932,49 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                         </td>
                                                     )}
 
-                                                    {/* CE LTP with fixed-slot Buy/Sell/Chart controls (zero hover shift) */}
+                                                    {/* CE LTP with day % change & dark/white Chart icon */}
                                                     <td
-                                                        className={`relative px-1.5 sm:px-2.5 py-2 text-right font-bold border-r border-line whitespace-nowrap ${
+                                                        className={`relative px-1.5 sm:px-2 py-1 text-right font-bold border-r border-line whitespace-nowrap ${
                                                             ceItm ? "bg-amber-500/[0.08] dark:bg-amber-400/[0.09]" : "bg-emerald-500/[0.04]"
                                                         }`}
                                                     >
-                                                        <div className="flex items-center justify-end gap-1">
+                                                        <div className="flex items-center justify-end gap-1.5">
                                                             {/* Chart action icon — dark high-contrast badge with bright white icon */}
-                                                            <div className="flex items-center shrink-0">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        setChartTarget({
-                                                                            symbol,
-                                                                            strike,
-                                                                            expiry: data?.selectedExpiry,
-                                                                            right: "CE",
-                                                                            ceBuildup: row.ce?.buildup,
-                                                                            peBuildup: row.pe?.buildup,
-                                                                        });
-                                                                    }}
-                                                                    className="h-5 w-5 rounded-[5px] flex items-center justify-center bg-slate-900 text-white border border-slate-600 hover:bg-emerald-600 dark:bg-slate-950 dark:text-white dark:border-white/35 dark:hover:bg-emerald-500 shadow-xs transition-colors cursor-pointer"
-                                                                    title="Open Contract Chart"
-                                                                    aria-label={`Chart ${strike} CE`}
-                                                                >
-                                                                    <FiBarChart2 size={13} strokeWidth={2.5} />
-                                                                </button>
-                                                            </div>
-                                                            <span className="tabular-nums text-fg font-bold">
-                                                                {fmtPrice(row.ce?.ltp)}
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setChartTarget({
+                                                                        symbol,
+                                                                        strike,
+                                                                        expiry: data?.selectedExpiry,
+                                                                        right: "CE",
+                                                                        ceBuildup: row.ce?.buildup,
+                                                                        peBuildup: row.pe?.buildup,
+                                                                    });
+                                                                }}
+                                                                className="h-[18px] w-[18px] rounded-[4px] shrink-0 flex items-center justify-center bg-slate-900 text-white border border-slate-600 hover:bg-emerald-600 dark:bg-slate-950 dark:text-white dark:border-white/35 dark:hover:bg-emerald-500 shadow-xs transition-colors cursor-pointer"
+                                                                title="Open Contract Chart"
+                                                                aria-label={`Chart ${strike} CE`}
+                                                            >
+                                                                <FiBarChart2 size={11} strokeWidth={2.5} />
+                                                            </button>
+                                                            <span className="inline-flex items-baseline gap-1 tabular-nums">
+                                                                <span className="text-fg font-bold">{fmtPrice(row.ce?.ltp)}</span>
+                                                                {row.ce?.changePercent != null && (
+                                                                    <span
+                                                                        className={`text-[0.625rem] font-semibold ${
+                                                                            row.ce.changePercent > 0
+                                                                                ? "text-up"
+                                                                                : row.ce.changePercent < 0
+                                                                                ? "text-down"
+                                                                                : "text-fg-subtle"
+                                                                        }`}
+                                                                    >
+                                                                        {row.ce.changePercent > 0 ? "+" : ""}
+                                                                        {Math.round(row.ce.changePercent)}%
+                                                                    </span>
+                                                                )}
                                                             </span>
                                                         </div>
                                                     </td>
@@ -2009,38 +2018,50 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             {/* PUTS (PE) SIDE */}
                                             {(mobileView === "all" || mobileView === "pe") && (
                                                 <>
-                                                    {/* PE LTP with chart icon */}
+                                                    {/* PE LTP with day % change & dark/white Chart icon */}
                                                     <td
-                                                        className={`relative px-1.5 sm:px-2.5 py-2 text-left font-bold border-r border-line whitespace-nowrap ${
+                                                        className={`relative px-1.5 sm:px-2 py-1 text-left font-bold border-r border-line whitespace-nowrap ${
                                                             peItm ? "bg-amber-500/[0.08] dark:bg-amber-400/[0.09]" : "bg-rose-500/[0.04]"
                                                         }`}
                                                     >
-                                                        <div className="flex items-center justify-between gap-1 sm:gap-2">
-                                                            <span className="tabular-nums text-fg font-bold">
-                                                                {fmtPrice(row.pe?.ltp)}
+                                                        <div className="flex items-center justify-between gap-1.5">
+                                                            <span className="inline-flex items-baseline gap-1 tabular-nums">
+                                                                <span className="text-fg font-bold">{fmtPrice(row.pe?.ltp)}</span>
+                                                                {row.pe?.changePercent != null && (
+                                                                    <span
+                                                                        className={`text-[0.625rem] font-semibold ${
+                                                                            row.pe.changePercent > 0
+                                                                                ? "text-up"
+                                                                                : row.pe.changePercent < 0
+                                                                                ? "text-down"
+                                                                                : "text-fg-subtle"
+                                                                        }`}
+                                                                    >
+                                                                        {row.pe.changePercent > 0 ? "+" : ""}
+                                                                        {Math.round(row.pe.changePercent)}%
+                                                                    </span>
+                                                                )}
                                                             </span>
                                                             {/* Chart action icon — dark high-contrast badge with bright white icon */}
-                                                            <div className="flex items-center shrink-0">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        setChartTarget({
-                                                                            symbol,
-                                                                            strike,
-                                                                            expiry: data?.selectedExpiry,
-                                                                            right: "PE",
-                                                                            ceBuildup: row.ce?.buildup,
-                                                                            peBuildup: row.pe?.buildup,
-                                                                        });
-                                                                    }}
-                                                                    className="h-5 w-5 rounded-[5px] flex items-center justify-center bg-slate-900 text-white border border-slate-600 hover:bg-rose-600 dark:bg-slate-950 dark:text-white dark:border-white/35 dark:hover:bg-rose-500 shadow-xs transition-colors cursor-pointer"
-                                                                    title="Open Contract Chart"
-                                                                    aria-label={`Chart ${strike} PE`}
-                                                                >
-                                                                    <FiBarChart2 size={13} strokeWidth={2.5} />
-                                                                </button>
-                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setChartTarget({
+                                                                        symbol,
+                                                                        strike,
+                                                                        expiry: data?.selectedExpiry,
+                                                                        right: "PE",
+                                                                        ceBuildup: row.ce?.buildup,
+                                                                        peBuildup: row.pe?.buildup,
+                                                                    });
+                                                                }}
+                                                                className="h-[18px] w-[18px] rounded-[4px] shrink-0 flex items-center justify-center bg-slate-900 text-white border border-slate-600 hover:bg-rose-600 dark:bg-slate-950 dark:text-white dark:border-white/35 dark:hover:bg-rose-500 shadow-xs transition-colors cursor-pointer"
+                                                                title="Open Contract Chart"
+                                                                aria-label={`Chart ${strike} PE`}
+                                                            >
+                                                                <FiBarChart2 size={11} strokeWidth={2.5} />
+                                                            </button>
                                                         </div>
                                                     </td>
 
@@ -2066,36 +2087,26 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.oiChange && (
                                                         <td
-                                                            title={isMaxPeOiChg ? "Highest Put OI Change" : undefined}
-                                                            className={`px-2.5 py-2 text-left font-bold whitespace-nowrap ${
+                                                            title={
+                                                                row.pe?.oiChange != null
+                                                                    ? `${isMaxPeOiChg ? "Highest Put OI Chg% — " : ""}${row.pe.oiChange > 0 ? "+" : ""}${fmtQty(row.pe.oiChange)} contracts`
+                                                                    : undefined
+                                                            }
+                                                            className={`px-1.5 sm:px-2 py-1 text-left font-bold whitespace-nowrap ${
                                                                 isMaxPeOiChg
                                                                     ? peOiChgBg
                                                                     : `${
-                                                                          row.pe?.oiChange > 0
+                                                                          row.pe?.oiChangePercent > 0
                                                                               ? "text-up"
-                                                                              : row.pe?.oiChange < 0
+                                                                              : row.pe?.oiChangePercent < 0
                                                                               ? "text-down"
                                                                               : "text-fg-muted"
                                                                       } ${peOiChgBg}`
                                                             }`}
                                                         >
-                                                            <span className="inline-flex items-baseline gap-1">
-                                                                <span>
-                                                                    {row.pe?.oiChangePercent != null
-                                                                        ? formatPercent(row.pe.oiChangePercent)
-                                                                        : "-"}
-                                                                </span>
-                                                                {row.pe?.oiChange != null && (
-                                                                    <span
-                                                                        className={`text-micro font-semibold ${
-                                                                            isMaxPeOiChg ? "opacity-90" : "text-fg-subtle"
-                                                                        }`}
-                                                                    >
-                                                                        ({row.pe.oiChange > 0 ? "+" : ""}
-                                                                        {fmtQty(row.pe.oiChange)})
-                                                                    </span>
-                                                                )}
-                                                            </span>
+                                                            {row.pe?.oiChangePercent != null
+                                                                ? `${row.pe.oiChangePercent > 0 ? "+" : ""}${Math.round(row.pe.oiChangePercent)}%`
+                                                                : "-"}
                                                         </td>
                                                     )}
                                                     {columns.buyersSellers && (

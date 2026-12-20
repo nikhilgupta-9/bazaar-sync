@@ -10,6 +10,8 @@
 //     [LTP - EPM, LTP + EPM] bands, and calibrates multipliers across
 //     (ITM/ATM/OTM x 0-1D/2-4D/5+D) buckets using historical backtesting.
 
+const fs = require("fs");
+const path = require("path");
 const db = require("../config/db");
 const optionChainService = require("./optionChainService");
 const marketCache = require("./marketCache");
@@ -36,8 +38,67 @@ let listenerAttached = false;
 // In-memory caches
 let holidayCache = { fetchedAt: 0, map: {} };
 const calibrationCache = new Map(); // symbol -> { fetchedAt, data }
+const calibrationRefreshing = new Set(); // symbols with an in-flight background refresh
 const HOLIDAY_TTL_MS = 60 * 60 * 1000;
 const CALIBRATION_TTL_MS = 15 * 60 * 1000;
+
+// Calibration is a genuinely heavy cold computation — up to 3 expiries, each
+// with a ~25k-row option_chain_history scan plus a rolling-window realized-vol
+// backtest over every contract in that window — which is exactly the kind of
+// multi-second-on-first-hit cost the Simulator's listDates/listSymbols hit
+// before their stale-while-revalidate + disk-cache fix (see CLAUDE.md). Same
+// fix here: a cached (even expired) calibration answers instantly and a
+// background refresh is kicked off if it's past TTL; the disk file survives
+// server restarts so even "first request after a restart" isn't cold.
+const CALIBRATION_CACHE_FILE = path.join(__dirname, "..", "data", "epm-calibration-cache.json");
+
+(function loadCalibrationCacheFromDisk() {
+    try {
+        const raw = JSON.parse(fs.readFileSync(CALIBRATION_CACHE_FILE, "utf8"));
+        for (const [symbol, entry] of Object.entries(raw)) {
+            if (entry && entry.data) {
+                calibrationCache.set(symbol, { fetchedAt: Number(entry.fetchedAt) || 0, data: entry.data });
+            }
+        }
+    } catch {
+        /* no cache file yet, or unreadable — the first request rebuilds it */
+    }
+})();
+
+function persistCalibrationCacheToDisk() {
+    try {
+        const obj = {};
+        for (const [symbol, entry] of calibrationCache) obj[symbol] = entry;
+        fs.writeFileSync(CALIBRATION_CACHE_FILE, JSON.stringify(obj));
+    } catch (err) {
+        console.error("[epmService] calibration cache persist failed:", err.message);
+    }
+}
+
+function refreshCalibrationCache(symbol, holidayMap) {
+    const sym = symbol.toUpperCase();
+    if (calibrationRefreshing.has(sym)) return Promise.resolve();
+    calibrationRefreshing.add(sym);
+    return computeCalibrationForSymbol(sym, holidayMap)
+        .then((data) => {
+            calibrationCache.set(sym, { fetchedAt: Date.now(), data });
+            persistCalibrationCacheToDisk();
+        })
+        .catch((err) => console.error(`[epmService] background calibration refresh failed for ${sym}:`, err.message))
+        .finally(() => calibrationRefreshing.delete(sym));
+}
+
+// Called once on server boot (see server.js) so the first real user never
+// waits on the cold multi-expiry backtest scan for the common index symbols.
+async function warmCalibrationCache(symbols = ["NIFTY", "BANKNIFTY", "FINNIFTY"]) {
+    const holidayMap = await getHolidaysCached();
+    for (const symbol of symbols) {
+        const cached = calibrationCache.get(symbol.toUpperCase());
+        if (!cached || Date.now() - cached.fetchedAt > CALIBRATION_TTL_MS) {
+            await refreshCalibrationCache(symbol, holidayMap);
+        }
+    }
+}
 
 function ensureTickRecorder() {
     if (listenerAttached) return;
@@ -106,13 +167,27 @@ function addDaysStr(ymd, delta) {
  * Compute/cache empirical calibration multipliers per (moneynessBucket x dteBucket)
  * from recorded history (`option_chain_history` first, or `live_option_ticks` if absent).
  */
+// Stale-while-revalidate entry point used by computeChainEpm: an in-memory
+// (or disk-loaded) calibration, however old, answers instantly; a background
+// refresh is kicked off only when it's past TTL. Only a symbol with NOTHING
+// cached yet anywhere (first request ever, no disk cache either) pays the
+// full cold multi-expiry backtest scan inline — warmCalibrationCache() above
+// pre-pays even that for the common index symbols on server boot.
 async function getCalibrationForSymbol(symbol, holidayMap) {
     const sym = symbol.toUpperCase();
     const cached = calibrationCache.get(sym);
-    if (cached && Date.now() - cached.fetchedAt < CALIBRATION_TTL_MS) {
+    if (cached) {
+        if (Date.now() - cached.fetchedAt > CALIBRATION_TTL_MS) refreshCalibrationCache(sym, holidayMap);
         return cached.data;
     }
+    const data = await computeCalibrationForSymbol(sym, holidayMap);
+    calibrationCache.set(sym, { fetchedAt: Date.now(), data });
+    persistCalibrationCacheToDisk();
+    return data;
+}
 
+async function computeCalibrationForSymbol(symbol, holidayMap) {
+    const sym = symbol.toUpperCase();
     const observations = [];
     let sampleSource = "none";
 
@@ -302,13 +377,11 @@ async function getCalibrationForSymbol(symbol, holidayMap) {
     }
 
     const calibrated = calibrateEpmBuckets(observations);
-    const data = {
+    return {
         ...calibrated,
         sampleSource,
         computedAt: new Date().toISOString(),
     };
-    calibrationCache.set(sym, { fetchedAt: Date.now(), data });
-    return data;
 }
 
 /**
@@ -709,4 +782,5 @@ module.exports = {
     computeChainEpm,
     getContractEpmSeries,
     ensureTickRecorder,
+    warmCalibrationCache,
 };
