@@ -698,8 +698,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
         let totPeVol = 0;
         const ceVols = [];
         const peVols = [];
-        const ceOiChgs = [];
-        const peOiChgs = [];
+        let maxAbsCeOiChg = 0;
+        let maxAbsPeOiChg = 0;
 
         for (const r of rows) {
             const ceOi = Number(r.ce?.oi) || 0;
@@ -713,8 +713,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             if (peOi > maxPe) maxPe = peOi;
             if (ceVol > 0) ceVols.push({ strike: r.strike, vol: ceVol });
             if (peVol > 0) peVols.push({ strike: r.strike, vol: peVol });
-            if (Math.abs(ceOiChg) > 0) ceOiChgs.push({ strike: r.strike, vol: Math.abs(ceOiChg), oiChange: ceOiChg, oiChangePercent: r.ce?.oiChangePercent });
-            if (Math.abs(peOiChg) > 0) peOiChgs.push({ strike: r.strike, vol: Math.abs(peOiChg), oiChange: peOiChg, oiChangePercent: r.pe?.oiChangePercent });
+            if (Math.abs(ceOiChg) > maxAbsCeOiChg) maxAbsCeOiChg = Math.abs(ceOiChg);
+            if (Math.abs(peOiChg) > maxAbsPeOiChg) maxAbsPeOiChg = Math.abs(peOiChg);
 
             totCeOi += ceOi;
             totPeOi += peOi;
@@ -723,6 +723,27 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             totCeVol += ceVol;
             totPeVol += peVol;
         }
+
+        // Rank OI Change by |oiChangePercent| among liquid strikes (>= 5% of max |ΔOI|)
+        // so deep-ITM 1-lot +500% noise never displaces real high-impact OI shifts.
+        const ceMinAbs = maxAbsCeOiChg * 0.05;
+        const peMinAbs = maxAbsPeOiChg * 0.05;
+        const ceOiChgs = rows
+            .filter((r) => r.ce?.oiChangePercent != null && Math.abs(Number(r.ce?.oiChange) || 0) >= ceMinAbs && Math.abs(Number(r.ce?.oiChangePercent)) > 0)
+            .map((r) => ({
+                strike: r.strike,
+                vol: Math.abs(Number(r.ce.oiChangePercent)),
+                oiChange: Number(r.ce.oiChange) || 0,
+                oiChangePercent: Number(r.ce.oiChangePercent),
+            }));
+        const peOiChgs = rows
+            .filter((r) => r.pe?.oiChangePercent != null && Math.abs(Number(r.pe?.oiChange) || 0) >= peMinAbs && Math.abs(Number(r.pe?.oiChangePercent)) > 0)
+            .map((r) => ({
+                strike: r.strike,
+                vol: Math.abs(Number(r.pe.oiChangePercent)),
+                oiChange: Number(r.pe.oiChange) || 0,
+                oiChangePercent: Number(r.pe.oiChangePercent),
+            }));
 
         const buildTop3 = (list) => {
             const top = [...list].sort((a, b) => b.vol - a.vol).slice(0, 3);
@@ -1586,8 +1607,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     <span className="text-[0.5625rem] opacity-80">#{idx + 1}</span>
                                     <span>{fmtStrike(item.strike)}</span>
                                     <span className="font-semibold opacity-95">
-                                        {item.oiChange > 0 ? "+" : ""}
-                                        {fmtQty(item.oiChange)}
+                                        {formatPercent(item.oiChangePercent)}
                                     </span>
                                 </button>
                             ))}
@@ -1613,8 +1633,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     <span className="text-[0.5625rem] opacity-80">#{idx + 1}</span>
                                     <span>{fmtStrike(item.strike)}</span>
                                     <span className="font-semibold opacity-95">
-                                        {item.oiChange > 0 ? "+" : ""}
-                                        {fmtQty(item.oiChange)}
+                                        {formatPercent(item.oiChangePercent)}
                                     </span>
                                 </button>
                             ))}
