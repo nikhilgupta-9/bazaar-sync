@@ -136,6 +136,7 @@ export default function SymbolPickerDropdown({
         () => (symbolList.indices || []).filter((s) => s.toLowerCase().includes(query.toLowerCase())),
         [symbolList, query]
     );
+    const hasStocks = (symbolList.stocks || []).length > 0;
     const filteredStocks = useMemo(
         () => (symbolList.stocks || []).filter((s) => s.toLowerCase().includes(query.toLowerCase())),
         [symbolList, query]
@@ -303,13 +304,15 @@ export default function SymbolPickerDropdown({
                                         active={activeTab === "mcx"}
                                         onClick={() => setActiveTab("mcx")}
                                     />
-                                    <SymbolTab
-                                        icon={FiBriefcase}
-                                        label="Stocks"
-                                        count={filteredStocks.length}
-                                        active={activeTab === "stocks"}
-                                        onClick={() => setActiveTab("stocks")}
-                                    />
+                                    {hasStocks && (
+                                        <SymbolTab
+                                            icon={FiBriefcase}
+                                            label="Stocks"
+                                            count={filteredStocks.length}
+                                            active={activeTab === "stocks"}
+                                            onClick={() => setActiveTab("stocks")}
+                                        />
+                                    )}
                                 </div>
                                 <div className="py-1">
                                     {activeTab === "index" &&

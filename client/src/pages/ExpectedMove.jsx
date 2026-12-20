@@ -95,10 +95,12 @@ export default function ExpectedMove() {
         fetchSymbolList()
             .then((res) => {
                 if (!res) return;
+                // Stocks intentionally dropped — this page's symbol picker only
+                // offers Index + MCX, per request.
                 setSymbolList({
                     indices: res.indices?.length ? res.indices : QUICK_SYMBOLS,
                     mcx: res.mcx?.length ? res.mcx : MCX_SYMBOLS,
-                    stocks: res.stocks || [],
+                    stocks: [],
                 });
             })
             .catch(() => {});
