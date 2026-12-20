@@ -554,21 +554,7 @@ export default function ExpectedMove() {
                                                             ceSelected ? "bg-up/15 text-up" : "text-up"
                                                         }`}
                                                     >
-                                                        <span className="inline-flex items-center justify-end gap-1">
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    openEpmChart(row.strike, "CE");
-                                                                }}
-                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-up/55 hover:text-up cursor-pointer"
-                                                                title="View EPM chart"
-                                                                aria-label={`View EPM chart for ${row.strike} CE`}
-                                                            >
-                                                                <FiBarChart2 className="w-3 h-3" />
-                                                            </button>
-                                                            <span>±{formatPrice(ceEpm)}</span>
-                                                        </span>
+                                                        ±{formatPrice(ceEpm)}
                                                     </td>
                                                     <td className="px-2.5 py-2 text-right text-fg-muted">
                                                         {row.ce.oi != null ? row.ce.oi.toLocaleString("en-IN") : "—"}
@@ -597,7 +583,21 @@ export default function ExpectedMove() {
                                                             ceSelected ? "bg-up/15 text-up" : "text-fg hover:text-up"
                                                         }`}
                                                     >
-                                                        {row.ce.ltp ? formatPrice(row.ce.ltp) : "—"}
+                                                        <span className="inline-flex items-center justify-end gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    openEpmChart(row.strike, "CE");
+                                                                }}
+                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-up hover:text-up/70 cursor-pointer"
+                                                                title={`Open 5-min EPM chart for ${row.strike} CE`}
+                                                                aria-label={`Open 5-min EPM chart for ${row.strike} CE`}
+                                                            >
+                                                                <FiBarChart2 className="w-3 h-3" />
+                                                            </button>
+                                                            <span>{row.ce.ltp ? formatPrice(row.ce.ltp) : "—"}</span>
+                                                        </span>
                                                     </td>
                                                 </>
                                             )}
@@ -619,7 +619,21 @@ export default function ExpectedMove() {
                                                             peSelected ? "bg-down/15 text-down" : "text-fg hover:text-down"
                                                         }`}
                                                     >
-                                                        {row.pe.ltp ? formatPrice(row.pe.ltp) : "—"}
+                                                        <span className="inline-flex items-center justify-end gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    openEpmChart(row.strike, "PE");
+                                                                }}
+                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-down hover:text-down/70 cursor-pointer"
+                                                                title={`Open 5-min EPM chart for ${row.strike} PE`}
+                                                                aria-label={`Open 5-min EPM chart for ${row.strike} PE`}
+                                                            >
+                                                                <FiBarChart2 className="w-3 h-3" />
+                                                            </button>
+                                                            <span>{row.pe.ltp ? formatPrice(row.pe.ltp) : "—"}</span>
+                                                        </span>
                                                     </td>
                                                     <td className="px-2.5 py-2 text-right text-fg-muted">
                                                         {row.pe.iv != null ? row.pe.iv.toFixed(1) : "—"}
@@ -648,21 +662,7 @@ export default function ExpectedMove() {
                                                             peSelected ? "bg-down/15 text-down" : "text-down"
                                                         }`}
                                                     >
-                                                        <span className="inline-flex items-center justify-end gap-1">
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    openEpmChart(row.strike, "PE");
-                                                                }}
-                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-down/55 hover:text-down cursor-pointer"
-                                                                title="View EPM chart"
-                                                                aria-label={`View EPM chart for ${row.strike} PE`}
-                                                            >
-                                                                <FiBarChart2 className="w-3 h-3" />
-                                                            </button>
-                                                            <span>±{formatPrice(peEpm)}</span>
-                                                        </span>
+                                                        ±{formatPrice(peEpm)}
                                                     </td>
                                                 </>
                                             )}
