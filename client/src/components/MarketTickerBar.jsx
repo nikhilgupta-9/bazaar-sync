@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { subscribeLiveTicks } from "../services/liveSocket";
 import { fetchIndexQuotes } from "../services/optionChainApi";
 import { formatPrice, formatPercent } from "../utils/format";
@@ -25,33 +25,42 @@ const EMPTY_INDICES = [
 const LIVE_SOCKET_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY"];
 const REST_REFRESH_MS = 15000;
 
-function TickerItem({ idx }) {
+function TickerItem({ idx, onOpen }) {
     const hasChange = idx.change != null;
     const isPositive = hasChange && idx.change >= 0;
     const isVix = idx.symbol === "INDIAVIX";
     const targetUrl = isVix ? "/option-chain/nifty" : `/option-chain/${idx.symbol.toLowerCase()}`;
     return (
-        <Link
-            to={targetUrl}
+        <a
+            href={targetUrl}
+            onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                onOpen(targetUrl);
+            }}
             title={`Open ${isVix ? "NIFTY" : idx.name} Option Chain`}
             className="relative z-10 flex items-center gap-2 hover:bg-gray-800/80 rounded-md transition-colors group shrink-0 px-4 py-0.5 cursor-pointer pointer-events-auto"
         >
-            <SymbolLogo symbol={idx.symbol} size="xs" />
-            <span className="font-semibold text-gray-200 group-hover:text-emerald-400 whitespace-nowrap">{idx.name}</span>
-            <span className="font-bold tabular-nums text-white whitespace-nowrap">{formatPrice(idx.price)}</span>
-            <span
-                className={`flex items-center text-[0.75rem] tabular-nums font-semibold whitespace-nowrap ${
-                    !hasChange ? "text-gray-400" : isPositive ? "text-emerald-400" : "text-rose-400"
-                }`}
-            >
-                {hasChange ? `${isPositive ? "+" : ""}${idx.change.toFixed(2)}` : "—"} ({formatPercent(idx.pChange)})
+            <span className="pointer-events-none flex items-center gap-2">
+                <SymbolLogo symbol={idx.symbol} size="xs" />
+                <span className="font-semibold text-gray-200 group-hover:text-emerald-400 whitespace-nowrap">{idx.name}</span>
+                <span className="font-bold tabular-nums text-white whitespace-nowrap">{formatPrice(idx.price)}</span>
+                <span
+                    className={`flex items-center text-[0.75rem] tabular-nums font-semibold whitespace-nowrap ${
+                        !hasChange ? "text-gray-400" : isPositive ? "text-emerald-400" : "text-rose-400"
+                    }`}
+                >
+                    {hasChange ? `${isPositive ? "+" : ""}${idx.change.toFixed(2)}` : "—"} ({formatPercent(idx.pChange)})
+                </span>
             </span>
-        </Link>
+        </a>
     );
 }
 
 export default function MarketTickerBar() {
+    const navigate = useNavigate();
     const [indices, setIndices] = useState(EMPTY_INDICES);
+    const [paused, setPaused] = useState(false);
 
     // REST is the source of truth here — getIndexQuotes (server side)
     // computes change/changePercent off the real previous close for every
@@ -122,10 +131,19 @@ export default function MarketTickerBar() {
     const marqueeItems = [...indices, ...indices];
 
     return (
-        <div className="relative z-[60] bg-gray-900 text-gray-100 text-xs py-1.5 border-b border-gray-800 select-none overflow-hidden">
-            <div className="market-ticker-track flex items-center gap-2 w-max">
+        <div
+            className="relative z-[60] bg-gray-900 text-gray-100 text-xs py-1.5 border-b border-gray-800 select-none overflow-hidden"
+            onMouseEnter={() => setPaused(true)}
+            onMouseLeave={() => setPaused(false)}
+            onTouchStart={() => setPaused(true)}
+            onTouchEnd={() => setPaused(false)}
+        >
+            <div
+                className="market-ticker-track flex items-center gap-2 w-max"
+                style={{ animationPlayState: paused ? "paused" : "running" }}
+            >
                 {marqueeItems.map((idx, i) => (
-                    <TickerItem key={`${idx.symbol}-${i}`} idx={idx} />
+                    <TickerItem key={`${idx.symbol}-${i}`} idx={idx} onOpen={(url) => navigate(url)} />
                 ))}
             </div>
             <style>{`

@@ -268,7 +268,8 @@ export default function OptionChain() {
         if (!CRYPTO_COINS.some((x) => x.symbol === c)) return <Navigate to="/option-chain/crypto/btc" replace />;
         return <CryptoOptionChainPage key={c} coin={c} />;
     }
-    return <IndianOptionChainPage urlSymbol={urlSymbol} />;
+    const sym = (urlSymbol || "NIFTY").toUpperCase();
+    return <IndianOptionChainPage key={sym} urlSymbol={sym.toLowerCase()} />;
 }
 
 function IndianOptionChainPage({ urlSymbol }) {
