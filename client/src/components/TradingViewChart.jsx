@@ -499,27 +499,14 @@ export default function TradingViewChart({
     );
 
     const activateFixedRangeVp = useCallback(() => {
-        const chart = getActiveChart();
-        if (!chart) return;
-        let activated = false;
-        if (typeof chart.selectLineTool === "function") {
-            try {
-                chart.selectLineTool("LineToolFixedRangeVolumeProfile");
-                activated = true;
-            } catch {
-                activated = false;
-            }
-        }
-        if (!activated) {
-            toggleOrderFlowTool({
-                id: "of_vr_vp",
-                label: "Visible Range VP",
-                tvName: "Volume Profile Visible Range",
-                forceOverlay: true,
-            });
-        }
+        toggleOrderFlowTool({
+            id: "of_vr_vp",
+            label: "Fixed Range VP",
+            tvName: "Volume Profile Visible Range",
+            forceOverlay: true,
+        });
         setOrderFlowOpen(false);
-    }, [getActiveChart, toggleOrderFlowTool]);
+    }, [toggleOrderFlowTool]);
 
     const toggleHideCandles = useCallback(() => {
         const chart = getActiveChart();
@@ -932,22 +919,39 @@ export default function TradingViewChart({
                         "side_toolbar_in_fullscreen_mode",
                     ],
                     overrides: {
-                        "paneProperties.background": isDark ? "#0b1420" : "#ffffff",
+                        "paneProperties.background": isDark ? "#080c14" : "#ffffff",
                         "paneProperties.backgroundType": "solid",
-                        "paneProperties.vertGridProperties.color": isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.04)",
-                        "paneProperties.horzGridProperties.color": isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.04)",
-                        "mainSeriesProperties.candleStyle.upColor": "#059669",
-                        "mainSeriesProperties.candleStyle.downColor": "#e11d48",
-                        "mainSeriesProperties.candleStyle.borderUpColor": "#059669",
-                        "mainSeriesProperties.candleStyle.borderDownColor": "#e11d48",
-                        "mainSeriesProperties.candleStyle.wickUpColor": "#059669",
-                        "mainSeriesProperties.candleStyle.wickDownColor": "#e11d48",
-                        "mainSeriesProperties.hollowCandleStyle.upColor": "#059669",
-                        "mainSeriesProperties.hollowCandleStyle.downColor": "#e11d48",
-                        "mainSeriesProperties.haStyle.upColor": "#059669",
-                        "mainSeriesProperties.haStyle.downColor": "#e11d48",
-                        "mainSeriesProperties.barStyle.upColor": "#059669",
-                        "mainSeriesProperties.barStyle.downColor": "#e11d48",
+                        "paneProperties.vertGridProperties.color": isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)",
+                        "paneProperties.horzGridProperties.color": isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)",
+                        "scalesProperties.fontSize": window.innerWidth >= 2200 ? 13 : window.innerWidth >= 1600 ? 12 : 11,
+                        "mainSeriesProperties.candleStyle.upColor": "#00c853",
+                        "mainSeriesProperties.candleStyle.downColor": "#ff1744",
+                        "mainSeriesProperties.candleStyle.borderUpColor": "#00c853",
+                        "mainSeriesProperties.candleStyle.borderDownColor": "#ff1744",
+                        "mainSeriesProperties.candleStyle.wickUpColor": "#00c853",
+                        "mainSeriesProperties.candleStyle.wickDownColor": "#ff1744",
+                        "mainSeriesProperties.hollowCandleStyle.upColor": "#00c853",
+                        "mainSeriesProperties.hollowCandleStyle.downColor": "#ff1744",
+                        "mainSeriesProperties.hollowCandleStyle.borderUpColor": "#00c853",
+                        "mainSeriesProperties.hollowCandleStyle.borderDownColor": "#ff1744",
+                        "mainSeriesProperties.haStyle.upColor": "#00c853",
+                        "mainSeriesProperties.haStyle.downColor": "#ff1744",
+                        "mainSeriesProperties.haStyle.borderUpColor": "#00c853",
+                        "mainSeriesProperties.haStyle.borderDownColor": "#ff1744",
+                        "mainSeriesProperties.haStyle.wickUpColor": "#00c853",
+                        "mainSeriesProperties.haStyle.wickDownColor": "#ff1744",
+                        "mainSeriesProperties.barStyle.upColor": "#00c853",
+                        "mainSeriesProperties.barStyle.downColor": "#ff1744",
+                    },
+                    studies_overrides: {
+                        "volume.volume.color.0": "#ff1744",
+                        "volume.volume.color.1": "#00c853",
+                        "volume.volume.transparency": 25,
+                        "volume profile visible range.volume profile.upVolumeColor": "rgba(0, 200, 83, 0.55)",
+                        "volume profile visible range.volume profile.downVolumeColor": "rgba(255, 23, 68, 0.55)",
+                        "volume profile visible range.volume profile.valueAreaUpVolumeColor": "rgba(0, 230, 118, 0.78)",
+                        "volume profile visible range.volume profile.valueAreaDownVolumeColor": "rgba(255, 23, 68, 0.78)",
+                        "volume profile visible range.volume profile.pocColor": "#ffb300",
                     },
                 });
 
@@ -957,10 +961,11 @@ export default function TradingViewChart({
                         const chart = widget.activeChart();
                         if (chart && typeof chart.applyOverrides === "function") {
                             chart.applyOverrides({
-                                "paneProperties.background": isDark ? "#0b1420" : "#ffffff",
+                                "paneProperties.background": isDark ? "#080c14" : "#ffffff",
                                 "paneProperties.backgroundType": "solid",
-                                "paneProperties.vertGridProperties.color": isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.04)",
-                                "paneProperties.horzGridProperties.color": isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.04)",
+                                "paneProperties.vertGridProperties.color": isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)",
+                                "paneProperties.horzGridProperties.color": isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)",
+                                "scalesProperties.fontSize": window.innerWidth >= 2200 ? 13 : window.innerWidth >= 1600 ? 12 : 11,
                             });
                         }
                         try {
@@ -1100,7 +1105,7 @@ export default function TradingViewChart({
             {/* Native TradingView Header Toolbar */}
             {libStatus.isLocal && (
                 <div
-                    className="font-tv relative flex flex-wrap items-center justify-between gap-1 px-2 py-1 min-h-[38px] border-b shrink-0 z-50"
+                    className="font-tv relative flex items-center justify-between gap-1 px-1.5 sm:px-2 py-1 min-h-[38px] border-b shrink-0 z-50 overflow-x-auto no-scrollbar sm:overflow-visible"
                     style={{
                         backgroundColor: "var(--tv-tb-bg)",
                         borderColor: "var(--tv-tb-divider)",
@@ -1108,17 +1113,17 @@ export default function TradingViewChart({
                     }}
                 >
                     {/* Left Group: Symbol Search | Timeframes | Chart Style | Indicators | Order flow | Replay */}
-                    <div className="flex flex-wrap items-center gap-0.5 min-w-0">
+                    <div className="flex shrink-0 items-center gap-0.5 min-w-0">
                         {/* Symbol Search (Native TradingView Left Slot) */}
                         <button
                             type="button"
                             onClick={() => setSymbolSearchOpen(true)}
                             data-testid="tv-symbol-change-pill"
                             title="Symbol Search"
-                            className="tv-btn gap-1.5 px-2 max-w-[200px]"
+                            className="tv-btn gap-1 sm:gap-1.5 px-1.5 sm:px-2 max-w-[125px] sm:max-w-[200px]"
                         >
-                            <TvSearchIcon size={16} className="shrink-0 opacity-85" />
-                            <span className="truncate text-sm font-semibold leading-none tracking-tight">
+                            <TvSearchIcon size={15} className="shrink-0 opacity-85" />
+                            <span className="truncate text-xs sm:text-sm font-semibold leading-none tracking-tight">
                                 {formatReadableContract(cleanSymbol)}
                             </span>
                         </button>
@@ -1164,7 +1169,7 @@ export default function TradingViewChart({
                             </button>
 
                             {tfOpen && (
-                                <div className="tv-popup font-tv absolute left-0 top-full mt-1 z-50 w-52 max-h-[70vh] overflow-y-auto py-1.5 divide-y divide-[var(--tv-tb-divider)]">
+                                <div className="tv-popup font-tv fixed left-2 right-2 top-[112px] sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1 z-50 sm:w-52 max-h-[70dvh] overflow-y-auto py-1.5 divide-y divide-[var(--tv-tb-divider)]">
                                     {TV_INTERVAL_GROUPS.map((grp) => {
                                         const isOpen = openTfGroups[grp.id];
                                         return (
@@ -1227,7 +1232,7 @@ export default function TradingViewChart({
                                 <TvChevronDownIcon size={14} className="opacity-75" />
                             </button>
                             {styleOpen && (
-                                <div className="tv-popup font-tv absolute left-0 top-full mt-1 z-50 w-48 py-1.5">
+                                <div className="tv-popup font-tv fixed left-2 right-2 top-[112px] sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1 z-50 sm:w-48 py-1.5">
                                     {CHART_STYLE_OPTIONS.map((st) => {
                                         const active = activeChartStyle === st.id;
                                         return (
@@ -1256,10 +1261,10 @@ export default function TradingViewChart({
                             type="button"
                             onClick={() => setIndicatorsOpen(true)}
                             title="Indicators & Strategies"
-                            className={`tv-btn gap-1 px-2 text-sm font-normal leading-none ${indicatorsOpen ? "tv-btn-active" : ""}`}
+                            className={`tv-btn gap-1 px-1.5 sm:px-2 text-xs sm:text-sm font-normal leading-none ${indicatorsOpen ? "tv-btn-active" : ""}`}
                         >
-                            <TvIndicatorsIcon size={22} className="shrink-0" />
-                            <span>Indicators</span>
+                            <TvIndicatorsIcon size={20} className="shrink-0" />
+                            <span className="hidden sm:inline">Indicators</span>
                             {Object.keys(activeStudies).length > 0 && (
                                 <span
                                     className="ml-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-micro font-medium leading-4 tabular-nums"
@@ -1316,7 +1321,7 @@ export default function TradingViewChart({
                             </button>
 
                             {orderFlowOpen && (
-                                <div className="tv-popup font-tv absolute left-0 top-full mt-1 z-50 w-80 py-1.5 divide-y divide-[var(--tv-tb-divider)]">
+                                <div className="tv-popup font-tv fixed left-2 right-2 top-[112px] sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1 z-50 sm:w-80 max-h-[75dvh] overflow-y-auto py-1.5 divide-y divide-[var(--tv-tb-divider)]">
                                     {/* Footprint Lens Canvas Toggle */}
                                     <div className="px-2 pb-1.5 space-y-1">
                                         <button
@@ -1588,7 +1593,7 @@ export default function TradingViewChart({
                                 <TvChevronDownIcon size={14} className="opacity-75" />
                             </button>
                             {layoutOpen && (
-                                <div className="tv-popup font-tv absolute right-0 top-full mt-1 z-50 w-56 p-2.5">
+                                <div className="tv-popup font-tv fixed left-2 right-2 top-[112px] sm:absolute sm:right-0 sm:left-auto sm:top-full sm:mt-1 z-50 sm:w-56 p-2.5">
                                     <div
                                         className="mb-2 text-label font-normal uppercase leading-4 tracking-[0.4px]"
                                         style={{ color: "var(--tv-tb-text-muted)" }}

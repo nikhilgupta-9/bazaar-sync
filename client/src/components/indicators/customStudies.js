@@ -328,8 +328,8 @@ function makePrevDayHLStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    prevHigh: { linestyle: 1, linewidth: 1, plottype: 0, visible: true, color: "#787b86" },
-                    prevLow: { linestyle: 1, linewidth: 1, plottype: 0, visible: true, color: "#787b86" },
+                    prevHigh: { linestyle: 2, linewidth: 2, plottype: 0, visible: true, color: "#38bdf8" },
+                    prevLow: { linestyle: 2, linewidth: 2, plottype: 0, visible: true, color: "#fb923c" },
                 },
                 precision: 2,
                 inputs: {},
@@ -457,13 +457,13 @@ function makePerCandleDeltaStudy(PineJS) {
                 palettes: {
                     deltaPalette: {
                         colors: {
-                            0: { color: "#059669", width: 1, style: 0 },
-                            1: { color: "#e11d48", width: 1, style: 0 },
+                            0: { color: "#00c853", width: 2, style: 0 },
+                            1: { color: "#ff1744", width: 2, style: 0 },
                         },
                     },
                 },
                 styles: {
-                    delta: { linestyle: 0, linewidth: 2, plottype: 5, trackPrice: false, transparency: 0, visible: true, color: "#059669" },
+                    delta: { linestyle: 0, linewidth: 3, plottype: 5, trackPrice: false, transparency: 0, visible: true, color: "#00c853" },
                 },
                 precision: 0,
                 inputs: {},
@@ -506,18 +506,18 @@ function makeBigTradesStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    bullBig: { color: "#06b6d4", transparency: 0, visible: true, plottype: "shape_circle", location: "BelowBar" },
-                    bearBig: { color: "#f97316", transparency: 0, visible: true, plottype: "shape_circle", location: "AboveBar" },
+                    bullBig: { color: "#00e5ff", transparency: 0, visible: true, plottype: "shape_circle", location: "BelowBar", size: "normal" },
+                    bearBig: { color: "#ff1744", transparency: 0, visible: true, plottype: "shape_circle", location: "AboveBar", size: "normal" },
                 },
                 precision: 2,
-                inputs: { multiplier: 2.0 },
+                inputs: { multiplier: 1.45 },
             },
             styles: {
                 bullBig: { title: "Big Buy Volume" },
                 bearBig: { title: "Big Sell Volume" },
             },
             inputs: [
-                { id: "multiplier", name: "Spike Multiplier", type: "float", defval: 2.0, min: 1.2, max: 10 },
+                { id: "multiplier", name: "Spike Multiplier", type: "float", defval: 1.45, min: 1.1, max: 10 },
             ],
         },
         constructor: function () {
@@ -527,10 +527,10 @@ function makeBigTradesStudy(PineJS) {
             };
             this.main = function (context, inputCallback) {
                 this._context = context;
-                const mult = inputCallback(0) || 2.0;
+                const mult = inputCallback(0) || 1.45;
                 const bar = readBar(context, PineJS);
                 upsertBar(this._bars, bar);
-                if (this._bars.length < 15) return [NaNValue, NaNValue];
+                if (this._bars.length < 8) return [NaNValue, NaNValue];
                 const slice = this._bars.slice(-20);
                 const vol = effectiveVolume(bar);
                 const avg = slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length;
@@ -563,9 +563,9 @@ function makeFootprintStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    pocNode: { linestyle: 0, linewidth: 2, plottype: 3, trackPrice: false, transparency: 0, visible: true, color: "#f59e0b" },
-                    buyImb: { color: "#10b981", transparency: 0, visible: true, plottype: "shape_triangle_up", location: "BelowBar" },
-                    sellImb: { color: "#f43f5e", transparency: 0, visible: true, plottype: "shape_triangle_down", location: "AboveBar" },
+                    pocNode: { linestyle: 0, linewidth: 3, plottype: 3, trackPrice: false, transparency: 0, visible: true, color: "#ffb300" },
+                    buyImb: { color: "#00c853", transparency: 0, visible: true, plottype: "shape_triangle_up", location: "BelowBar", size: "small" },
+                    sellImb: { color: "#ff1744", transparency: 0, visible: true, plottype: "shape_triangle_down", location: "AboveBar", size: "small" },
                 },
                 precision: 2,
                 inputs: {},
@@ -590,7 +590,7 @@ function makeFootprintStudy(PineJS) {
                 const slice = this._bars.slice(-20);
                 const avgVol = slice.length ? slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length : 0;
                 const delta = estimateBarDelta(bar);
-                const imb = avgVol > 0 && Math.abs(delta) >= avgVol * 0.65;
+                const imb = avgVol > 0 && Math.abs(delta) >= avgVol * 0.45;
                 return [
                     barPoc,
                     imb && delta > 0 ? 1 : NaNValue,
@@ -623,9 +623,9 @@ function makeSessionProfileStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    poc: { linestyle: 0, linewidth: 2, plottype: 0, visible: true, color: "#f59e0b" },
-                    vah: { linestyle: 2, linewidth: 1, plottype: 0, visible: true, color: "#3b82f6" },
-                    val: { linestyle: 2, linewidth: 1, plottype: 0, visible: true, color: "#a855f7" },
+                    poc: { linestyle: 0, linewidth: 2, plottype: 0, visible: true, color: "#ffb300" },
+                    vah: { linestyle: 2, linewidth: 2, plottype: 0, visible: true, color: "#2979ff" },
+                    val: { linestyle: 2, linewidth: 2, plottype: 0, visible: true, color: "#c084fc" },
                 },
                 precision: 2,
                 inputs: {},
@@ -742,8 +742,8 @@ function makeCvdStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    cvd: { linestyle: 0, linewidth: 2, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#2962ff" },
-                    zeroLine: { linestyle: 2, linewidth: 1, plottype: 0, trackPrice: false, transparency: 40, visible: true, color: "#787b86" },
+                    cvd: { linestyle: 0, linewidth: 3, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#2979ff" },
+                    zeroLine: { linestyle: 2, linewidth: 1, plottype: 0, trackPrice: false, transparency: 30, visible: true, color: "#64748b" },
                 },
                 precision: 0,
                 inputs: {},
@@ -814,18 +814,18 @@ function makeAbsorptionStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    bullAbsorb: { color: "#00c853", transparency: 0, visible: true, plottype: "shape_diamond", location: "BelowBar" },
-                    bearAbsorb: { color: "#ff1744", transparency: 0, visible: true, plottype: "shape_diamond", location: "AboveBar" },
+                    bullAbsorb: { color: "#00e676", transparency: 0, visible: true, plottype: "shape_diamond", location: "BelowBar", size: "normal" },
+                    bearAbsorb: { color: "#ff1744", transparency: 0, visible: true, plottype: "shape_diamond", location: "AboveBar", size: "normal" },
                 },
                 precision: 2,
-                inputs: { volMult: 1.6 },
+                inputs: { volMult: 1.25 },
             },
             styles: {
                 bullAbsorb: { title: "Bull Absorption" },
                 bearAbsorb: { title: "Bear Absorption" },
             },
             inputs: [
-                { id: "volMult", name: "Volume Multiplier", type: "float", defval: 1.6, min: 1.1, max: 5 },
+                { id: "volMult", name: "Volume Multiplier", type: "float", defval: 1.25, min: 1.05, max: 5 },
             ],
         },
         constructor: function () {
@@ -835,16 +835,16 @@ function makeAbsorptionStudy(PineJS) {
             };
             this.main = function (context, inputCallback) {
                 this._context = context;
-                const volMult = inputCallback(0) || 1.6;
+                const volMult = inputCallback(0) || 1.25;
                 const bar = readBar(context, PineJS);
                 upsertBar(this._bars, bar);
-                if (this._bars.length < 15) return [NaNValue, NaNValue];
+                if (this._bars.length < 8) return [NaNValue, NaNValue];
                 const slice = this._bars.slice(-20);
                 const vol = effectiveVolume(bar);
                 const avgVol = slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length;
                 const range = Math.max(0.0001, bar.high - bar.low);
                 const body = Math.abs(bar.close - bar.open);
-                const isNarrowBody = body <= range * 0.4;
+                const isNarrowBody = body <= range * 0.48;
                 if (vol < avgVol * volMult || !isNarrowBody) return [NaNValue, NaNValue];
                 const lowerWick = Math.min(bar.open, bar.close) - bar.low;
                 const upperWick = bar.high - Math.max(bar.open, bar.close);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 // pages/HistoricalChart.jsx — Fullscreen TradingView Workstation
 // Edge-to-edge chart terminal matching stockmojo.in's Historical Chart page: a single slim
 // market/symbol bar above the native TradingView charting library, which already supplies
@@ -52,12 +52,12 @@ export default function HistoricalChart() {
     };
 
     const isCrypto = marketType === "crypto";
-    const chartHeight = isFullscreen ? "calc(100vh - 44px)" : "calc(100vh - 128px)";
+    const chartHeight = isFullscreen ? "calc(100dvh - 44px)" : "calc(100dvh - 128px)";
 
     return (
         <div
             className={`flex w-full flex-col bg-surface text-fg transition-colors ${
-                isFullscreen ? "fixed inset-0 z-50 h-screen w-screen overflow-hidden" : "h-full min-h-[calc(100vh-84px)] flex-1"
+                isFullscreen ? "fixed inset-0 z-50 h-dvh w-screen overflow-hidden" : "h-full min-h-[calc(100dvh-84px)] flex-1"
             }`}
         >
             {/* SLIM MARKET / SYMBOL BAR — everything else (search, resolution, style, indicators,
@@ -228,7 +228,7 @@ export default function HistoricalChart() {
             </div>
 
             {/* CHART WORKSTATION BODY — the native TradingView toolbar lives inside this */}
-            <div className="relative w-full flex-1 overflow-hidden bg-surface" style={{ height: chartHeight, minHeight: "560px" }}>
+            <div className="relative w-full flex-1 overflow-hidden bg-surface min-h-[460px] sm:min-h-[560px]" style={{ height: chartHeight }}>
                 <TradingViewChart
                     symbol={symbol}
                     interval="D"

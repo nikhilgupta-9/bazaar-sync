@@ -299,6 +299,16 @@ function computeProfile(visibleBars, rows = 28) {
     };
 }
 
+function autoFitCountForWidth(w) {
+    if (w < 480) return 4;
+    if (w < 720) return 6;
+    if (w < 1080) return 8;
+    if (w < 1440) return 11;
+    if (w < 1840) return 13;
+    if (w < 2300) return 15;
+    return 18;
+}
+
 export default function OrderFlowFootprintChart({
     symbol = "NIFTY",
     resolution = "15",
@@ -321,20 +331,26 @@ export default function OrderFlowFootprintChart({
     const [isDragging, setIsDragging] = useState(false);
     const [hoverPos, setHoverPos] = useState(null);
     const dragRef = useRef(null);
+    const manualZoomRef = useRef(false);
     const wheelAccumYRef = useRef(0);
     const wheelAccumXRef = useRef(0);
     const lastZoomAtRef = useRef(0);
     const ocUrl = optionChainUrl || getOptionChainUrl(symbol);
 
-    // Auto-fit bar count once on mount so big monitors show rich, crisp VolumeLens spacing.
+    // Auto-fit bar count on mount & viewport resize (mobile -> 32-inch 4K) until user manually zooms.
     useEffect(() => {
-        if (autoFittedRef.current || !wrapRef.current) return;
-        const w = wrapRef.current.getBoundingClientRect().width;
-        if (w >= 1760) setVisibleCount(13);
-        else if (w >= 1380) setVisibleCount(12);
-        else if (w >= 1100) setVisibleCount(11);
-        else setVisibleCount(8);
+        const el = wrapRef.current;
+        if (!el) return;
+        const applyFit = () => {
+            if (manualZoomRef.current) return;
+            const w = el.getBoundingClientRect().width;
+            if (w > 0) setVisibleCount(autoFitCountForWidth(w));
+        };
+        applyFit();
         autoFittedRef.current = true;
+        const ro = new ResizeObserver(applyFit);
+        ro.observe(el);
+        return () => ro.disconnect();
     }, []);
 
     const effective = useMemo(
@@ -435,7 +451,8 @@ export default function OrderFlowFootprintChart({
                 const zoomStep = wheelAccumYRef.current > 0 ? 1 : -1;
                 wheelAccumYRef.current = 0;
                 lastZoomAtRef.current = now;
-                setVisibleCount((prev) => Math.max(5, Math.min(36, prev + zoomStep)));
+                manualZoomRef.current = true;
+                setVisibleCount((prev) => Math.max(4, Math.min(36, prev + zoomStep)));
             }
         };
         el.addEventListener("wheel", onWheel, { passive: false });
@@ -506,9 +523,16 @@ export default function OrderFlowFootprintChart({
 
             const ctx = canvas.getContext("2d");
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            try {
+                if ("textRendering" in ctx) ctx.textRendering = "optimizeLegibility";
+            } catch {
+                /* older browsers */
+            }
 
+            const isMobile = width < 640;
             const isWide = width >= 1360;
             const isXL = width >= 1720;
+            const is2K = width >= 2200;
             const isClean = effective.viewMode === "clean";
 
             const bg = isDark ? (isClean ? "#080c14" : "#0b1420") : "#ffffff";
@@ -523,27 +547,31 @@ export default function OrderFlowFootprintChart({
 
             if (!visibleBars.length) return;
 
-            const rightAxisW = isXL ? 94 : isWide ? 84 : 76;
-            const profileW = effective.showProfile ? Math.round(Math.min(210, Math.max(100, width * 0.135))) : 0;
-            const plotLeft = 14;
+            const rightAxisW = isMobile ? 68 : is2K ? 104 : isXL ? 94 : isWide ? 84 : 76;
+            const profileW = effective.showProfile
+                ? isMobile
+                    ? 56
+                    : Math.round(Math.min(is2K ? 260 : 210, Math.max(100, width * (is2K ? 0.115 : 0.135))))
+                : 0;
+            const plotLeft = isMobile ? 6 : 14;
             const plotRight = width - rightAxisW - profileW;
             const plotW = Math.max(120, plotRight - plotLeft);
 
-            const timeAxisH = isWide ? 26 : 22;
-            const deltaH = effective.showDelta ? Math.round(Math.min(180, height * 0.165)) : 0;
-            const cvdH = effective.showCvd ? Math.round(Math.min(145, height * 0.13)) : 0;
-            const mainTop = isWide ? 56 : 48;
+            const timeAxisH = is2K ? 28 : isWide ? 26 : 22;
+            const deltaH = effective.showDelta ? Math.round(Math.min(is2K ? 210 : 180, height * 0.165)) : 0;
+            const cvdH = effective.showCvd ? Math.round(Math.min(is2K ? 165 : 145, height * 0.13)) : 0;
+            const mainTop = is2K ? 62 : isWide ? 56 : isMobile ? 42 : 48;
             const mainBottom = height - timeAxisH - deltaH - cvdH - 12;
-            const mainH = Math.max(150, mainBottom - mainTop);
-            const volBandH = effective.showVolume ? Math.round(Math.min(130, mainH * 0.21)) : 0;
+            const mainH = Math.max(130, mainBottom - mainTop);
+            const volBandH = effective.showVolume ? Math.round(Math.min(is2K ? 155 : 130, mainH * 0.21)) : 0;
             const candleBottom = mainBottom - volBandH - (volBandH ? 10 : 0);
-            const candleH = Math.max(120, candleBottom - mainTop);
+            const candleH = Math.max(100, candleBottom - mainTop);
 
-            const axisFontPx = isXL ? 12 : isWide ? 11.5 : 10.5;
+            const axisFontPx = isMobile ? 9.5 : is2K ? 13 : isXL ? 12 : isWide ? 11.5 : 10.5;
             const slotW = plotW / visibleBars.length;
-            const numFontPx = slotW >= 145 ? 12.5 : slotW >= 112 ? 11.5 : slotW >= 82 ? 11 : slotW >= 60 ? 10 : 9;
-            const deltaFontPx = isXL ? 11.5 : isWide ? 11 : 10;
-            const volFontPx = slotW >= 115 ? 10.5 : slotW >= 78 ? 10 : 9;
+            const numFontPx = is2K && slotW >= 150 ? 13.5 : slotW >= 145 ? 12.5 : slotW >= 112 ? 11.5 : slotW >= 82 ? 11 : slotW >= 60 ? 10 : 9;
+            const deltaFontPx = is2K ? 12 : isXL ? 11.5 : isWide ? 11 : 10;
+            const volFontPx = is2K && slotW >= 130 ? 11.5 : slotW >= 115 ? 10.5 : slotW >= 78 ? 10 : 9;
 
             let minP = Infinity;
             let maxP = -Infinity;
@@ -659,15 +687,19 @@ export default function OrderFlowFootprintChart({
                 ctx.lineTo(width - rightAxisW, pocY);
                 ctx.stroke();
                 ctx.restore();
-                // POC price pill on axis
+                // POC price pill on axis (clipped-safe on narrow mobile screens)
                 drawRoundedRect(ctx, width - rightAxisW + 2, pocY - 9, rightAxisW - 5, 18, 3);
                 ctx.fillStyle = effective.pocColor;
                 ctx.fill();
                 ctx.fillStyle = "#0b1420";
-                ctx.textAlign = "left";
+                ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.font = `700 10px ${fontStack}`;
-                ctx.fillText(`POC ${profile.pocPrice.toFixed(0)}`, width - rightAxisW + 6, pocY + 0.5);
+                ctx.font = `700 ${isMobile ? 9 : 10}px ${fontStack}`;
+                ctx.fillText(
+                    isMobile ? `P ${profile.pocPrice.toFixed(0)}` : `POC ${profile.pocPrice.toFixed(0)}`,
+                    width - rightAxisW / 2 - 0.5,
+                    pocY + 0.5
+                );
             }
 
             // Bars: Footprint Bid × Ask + Candles + Buyer/Seller pills + Big Trades + Absorption
@@ -922,14 +954,17 @@ export default function OrderFlowFootprintChart({
                     }
                 }
 
-                // Time axis ticks
-                const stepEvery = visibleBars.length > 22 ? 4 : visibleBars.length > 15 ? 2 : 1;
+                // Pixel-aware time axis ticks (NEVER overlap on mobile or wide screens)
+                const minTickPx = isMobile ? 54 : 74;
+                const stepEvery = Math.max(1, Math.ceil(minTickPx / Math.max(1, slotW)));
                 if (i % stepEvery === 0) {
+                    const label = fmtBarTime(b.time, isDaily);
+                    const compactLabel = isMobile && !isDaily ? label.split(" ").pop() : label;
                     ctx.fillStyle = mutedCol;
                     ctx.textAlign = "center";
                     ctx.textBaseline = "top";
-                    ctx.font = `600 ${isWide ? 11 : 10}px ${fontStack}`;
-                    ctx.fillText(fmtBarTime(b.time, isDaily), cx, height - timeAxisH + 6);
+                    ctx.font = `600 ${isWide ? 11 : isMobile ? 9.5 : 10}px ${fontStack}`;
+                    ctx.fillText(compactLabel, cx, height - timeAxisH + 6);
                 }
             }
 
@@ -1168,11 +1203,18 @@ export default function OrderFlowFootprintChart({
     const handlePointerMove = (e) => {
         const rect = wrapRef.current?.getBoundingClientRect();
         if (!rect || !visibleBars.length) return;
+        const isMobile = rect.width < 640;
         const isWide = rect.width >= 1360;
         const isXL = rect.width >= 1720;
-        const rightAxisW = isXL ? 94 : isWide ? 84 : 76;
-        const profileW = effective.showProfile ? Math.round(Math.min(210, Math.max(100, rect.width * 0.135))) : 0;
-        const plotW = Math.max(120, rect.width - rightAxisW - profileW - 14);
+        const is2K = rect.width >= 2200;
+        const rightAxisW = isMobile ? 60 : is2K ? 104 : isXL ? 94 : isWide ? 84 : 76;
+        const profileW = effective.showProfile
+            ? isMobile
+                ? 56
+                : Math.round(Math.min(is2K ? 260 : 210, Math.max(100, rect.width * (is2K ? 0.115 : 0.135))))
+            : 0;
+        const plotLeft = isMobile ? 6 : 14;
+        const plotW = Math.max(120, rect.width - rightAxisW - profileW - plotLeft);
         if (dragRef.current) {
             const dx = e.clientX - dragRef.current.x;
             const slotW = plotW / visibleBars.length;
@@ -1180,7 +1222,7 @@ export default function OrderFlowFootprintChart({
             setPanOffset(Math.max(0, dragRef.current.startOffset + deltaBars));
             return;
         }
-        const x = e.clientX - rect.left - 14;
+        const x = e.clientX - rect.left - plotLeft;
         const y = e.clientY - rect.top;
         if (x < 0 || x > plotW) {
             setHoverPos(null);
@@ -1200,20 +1242,20 @@ export default function OrderFlowFootprintChart({
         >
             {/* Top Order Flow HUD Bar with Up/Down, Buyers/Sellers & Layer Toggles */}
             <div
-                className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs shrink-0"
+                className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 sm:gap-2 border-b px-2 sm:px-3 py-1.5 text-xs shrink-0"
                 style={{ borderColor: "var(--tv-tb-divider)", backgroundColor: "var(--tv-tb-popup-bg)" }}
             >
-                <div className="flex flex-wrap items-center gap-2.5">
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-semibold">{formatReadableContract(symbol)}</span>
+                <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+                        <span className="text-sm font-semibold whitespace-nowrap">{formatReadableContract(symbol)}</span>
                         <span
-                            className="rounded-[3px] px-1.5 py-0.5 text-micro font-medium uppercase tracking-[0.4px]"
+                            className="rounded-[3px] px-1.5 py-0.5 text-micro font-medium uppercase tracking-[0.4px] whitespace-nowrap"
                             style={{ backgroundColor: "var(--tv-tb-active-bg)", color: "var(--tv-tb-active-text)" }}
                         >
                             Footprint · {resolution === "60" ? "1h" : /^\d+$/.test(resolution) ? `${resolution}m` : resolution}
                         </span>
                         <span
-                            className="rounded-[3px] border px-1.5 py-0.5 text-micro"
+                            className="rounded-[3px] border px-1.5 py-0.5 text-micro whitespace-nowrap"
                             style={{ borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-text-muted)" }}
                             title="Bid × Ask split is estimated from OHLCV candles (not exchange tick-by-tick trade-aggressor prints)."
                         >
@@ -1222,9 +1264,9 @@ export default function OrderFlowFootprintChart({
                     </div>
 
                     {/* Up / Down + High / Low */}
-                    <div className="flex items-center gap-2 tabular-nums text-xs">
+                    <div className="flex shrink-0 items-center gap-2 tabular-nums text-xs whitespace-nowrap">
                         <span
-                            className="rounded-[4px] px-1.5 py-0.5 font-semibold"
+                            className="rounded-[4px] px-1.5 py-0.5 font-semibold whitespace-nowrap"
                             style={{
                                 backgroundColor: isRangeUp ? "rgba(0, 200, 83, 0.22)" : "rgba(255, 23, 68, 0.22)",
                                 color: isRangeUp ? effective.askColor : effective.bidColor,
@@ -1234,7 +1276,7 @@ export default function OrderFlowFootprintChart({
                             {stats.rangeChg.toFixed(1)} ({isRangeUp ? "+" : ""}
                             {stats.rangeChgPct.toFixed(2)}%)
                         </span>
-                        <span className="hidden xl:inline text-micro" style={{ color: "var(--tv-tb-text-muted)" }}>
+                        <span className="hidden xl:inline text-micro whitespace-nowrap" style={{ color: "var(--tv-tb-text-muted)" }}>
                             H <span className="font-medium" style={{ color: effective.askColor }}>{fmtPrice(stats.hi)}</span>
                             {" · "}
                             L <span className="font-medium" style={{ color: effective.bidColor }}>{fmtPrice(stats.lo)}</span>
@@ -1242,15 +1284,15 @@ export default function OrderFlowFootprintChart({
                     </div>
 
                     {/* Buyers vs Sellers pills */}
-                    <div className="flex items-center gap-1.5 tabular-nums text-micro">
+                    <div className="flex shrink-0 items-center gap-1.5 tabular-nums text-micro whitespace-nowrap">
                         <span
-                            className="rounded-[4px] px-1.5 py-0.5 font-semibold"
+                            className="rounded-[4px] px-1.5 py-0.5 font-semibold whitespace-nowrap"
                             style={{ backgroundColor: "rgba(0, 200, 83, 0.22)", color: effective.askColor }}
                         >
                             Buyers {fmtVol(stats.buyVol)} ({stats.buyPct}%)
                         </span>
                         <span
-                            className="rounded-[4px] px-1.5 py-0.5 font-semibold"
+                            className="rounded-[4px] px-1.5 py-0.5 font-semibold whitespace-nowrap"
                             style={{ backgroundColor: "rgba(255, 23, 68, 0.22)", color: effective.bidColor }}
                         >
                             Sellers {fmtVol(stats.sellVol)} ({stats.sellPct}%)
@@ -1271,7 +1313,7 @@ export default function OrderFlowFootprintChart({
                 </div>
 
                 {/* Quick Colorful Layer Toggles & Controls */}
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1">
                     {[
                         { key: "showVolume", visId: "volume_bars", label: "Volume" },
                         { key: "showFootprint", visId: "of_footprint", label: "Footprint" },
@@ -1288,7 +1330,7 @@ export default function OrderFlowFootprintChart({
                                 key={tog.key}
                                 type="button"
                                 onClick={() => toggleLayer(tog.key)}
-                                className="inline-flex h-7 items-center gap-1.5 rounded-[5px] border px-2 text-xs transition-all cursor-pointer"
+                                className="inline-flex h-7 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[5px] border px-2 text-xs transition-all cursor-pointer"
                                 style={{
                                     backgroundColor: on ? vis?.bg : "transparent",
                                     borderColor: on ? vis?.border : "var(--tv-tb-divider)",
@@ -1306,7 +1348,7 @@ export default function OrderFlowFootprintChart({
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Open Option Chain"
-                        className="inline-flex h-7 items-center gap-1 rounded-[5px] border px-2 text-xs font-semibold transition-all hover:opacity-90"
+                        className="inline-flex h-7 shrink-0 whitespace-nowrap items-center gap-1 rounded-[5px] border px-2 text-xs font-semibold transition-all hover:opacity-90"
                         style={{
                             backgroundColor: ORDER_FLOW_VISUALS.option_chain.bg,
                             borderColor: ORDER_FLOW_VISUALS.option_chain.border,
@@ -1321,7 +1363,7 @@ export default function OrderFlowFootprintChart({
                         type="button"
                         onClick={() => setSettings((s) => ({ ...s, viewMode: s.viewMode === "clean" ? "heatmap" : "clean" }))}
                         title="Switch between VolumeLens Clean and Heatmap cells"
-                        className="inline-flex h-7 items-center gap-1 rounded-[5px] border px-2 text-xs font-semibold cursor-pointer"
+                        className="inline-flex h-7 shrink-0 whitespace-nowrap items-center gap-1 rounded-[5px] border px-2 text-xs font-semibold cursor-pointer"
                         style={{
                             backgroundColor: settings.viewMode === "clean" ? "rgba(255,179,0,0.18)" : "rgba(41,121,255,0.18)",
                             borderColor: settings.viewMode === "clean" ? "rgba(255,179,0,0.5)" : "rgba(41,121,255,0.5)",
@@ -1333,17 +1375,23 @@ export default function OrderFlowFootprintChart({
                     </button>
                     <button
                         type="button"
-                        onClick={() => setVisibleCount((c) => Math.max(5, c - 1))}
+                        onClick={() => {
+                            manualZoomRef.current = true;
+                            setVisibleCount((c) => Math.max(4, c - 1));
+                        }}
                         title="Zoom In"
-                        className="tv-btn h-7 w-7"
+                        className="tv-btn h-7 w-7 shrink-0"
                     >
                         <FiZoomIn size={14} />
                     </button>
                     <button
                         type="button"
-                        onClick={() => setVisibleCount((c) => Math.min(36, c + 1))}
+                        onClick={() => {
+                            manualZoomRef.current = true;
+                            setVisibleCount((c) => Math.min(36, c + 1));
+                        }}
                         title="Zoom Out"
-                        className="tv-btn h-7 w-7"
+                        className="tv-btn h-7 w-7 shrink-0"
                     >
                         <FiZoomOut size={14} />
                     </button>
@@ -1358,7 +1406,7 @@ export default function OrderFlowFootprintChart({
                     >
                         <FiSettings size={14} />
                     </button>
-                    <button type="button" onClick={onClose} className="tv-btn h-7 gap-1 px-2 text-xs font-medium">
+                    <button type="button" onClick={onClose} className="tv-btn h-7 shrink-0 whitespace-nowrap gap-1 px-2 text-xs font-medium">
                         <FiX size={14} />
                         <span>TV Chart</span>
                     </button>
