@@ -1824,7 +1824,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             ref={isAtm ? atmRowRef : null}
                                             className={`group ${
                                                 isAtm
-                                                    ? "oc-atm-row bg-emerald-500/12 dark:bg-emerald-500/18 font-semibold border-y-2 border-emerald-500/75"
+                                                    ? "oc-atm-row bg-gray-400/25 dark:bg-gray-400/20 font-semibold border-y-2 border-gray-400/75 dark:border-gray-500/70"
                                                     : isEpmLower || isEpmUpper
                                                     ? "border-y border-dashed border-purple-400/70 dark:border-purple-500/60"
                                                     : ""
@@ -2018,7 +2018,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             <td
                                                 className={`px-2.5 py-2 text-center font-black border-r border-line whitespace-nowrap ${
                                                     isAtm
-                                                        ? "bg-emerald-500/15 dark:bg-emerald-500/20"
+                                                        ? "bg-gray-400/30 dark:bg-gray-400/25"
                                                         : isMaxPain
                                                         ? "bg-blue-500/10 dark:bg-blue-500/15"
                                                         : "bg-surface-raised/85"
@@ -2030,7 +2030,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     <div className="flex items-center gap-1">
                                                         <span className="text-xs sm:text-[0.8125rem] font-semibold text-fg">{fmtStrike(strike)}</span>
                                                         {isAtm && (
-                                                            <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[0.5625rem] font-black text-emerald-700 dark:text-emerald-300 leading-none">
+                                                            <span className="rounded bg-gray-500/30 px-1.5 py-0.5 text-[0.5625rem] font-black text-gray-700 dark:text-gray-200 leading-none">
                                                                 ATM
                                                             </span>
                                                         )}
