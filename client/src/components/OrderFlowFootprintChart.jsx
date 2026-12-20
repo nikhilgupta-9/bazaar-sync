@@ -555,7 +555,7 @@ export default function OrderFlowFootprintChart({
             const vGridCol = isDark ? "rgba(255,255,255,0.032)" : "rgba(15,23,42,0.035)";
             const mutedCol = isDark ? "#8b94a5" : "#475569";
             const sepCol = isDark ? "#1e293b" : "#dbe3ef";
-            const fontStack = '"Roboto", -apple-system, BlinkMacSystemFont, "Trebuchet MS", sans-serif';
+            const fontStack = '"Poppins", -apple-system, BlinkMacSystemFont, "Trebuchet MS", sans-serif';
 
             ctx.fillStyle = bg;
             ctx.fillRect(0, 0, width, height);
