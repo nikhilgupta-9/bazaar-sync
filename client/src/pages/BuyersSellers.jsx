@@ -162,6 +162,23 @@ export default function BuyersSellers() {
         return rows;
     }, [rows, atmStrike, strikesAroundAtm]);
 
+    // The single highest Buy Qty and single highest Sell Qty across BOTH CE and PE sides
+    // (every strike), per request — only these two cells get highlighted, not every cell.
+    const maxQty = useMemo(() => {
+        let best = { buyStrike: null, buySide: null, buyQty: -1, sellStrike: null, sellSide: null, sellQty: -1 };
+        for (const r of rows) {
+            const ceBuy = Number(r.ce?.buyQty) || 0;
+            const ceSell = Number(r.ce?.sellQty) || 0;
+            const peBuy = Number(r.pe?.buyQty) || 0;
+            const peSell = Number(r.pe?.sellQty) || 0;
+            if (ceBuy > best.buyQty) best = { ...best, buyStrike: r.strike, buySide: "ce", buyQty: ceBuy };
+            if (peBuy > best.buyQty) best = { ...best, buyStrike: r.strike, buySide: "pe", buyQty: peBuy };
+            if (ceSell > best.sellQty) best = { ...best, sellStrike: r.strike, sellSide: "ce", sellQty: ceSell };
+            if (peSell > best.sellQty) best = { ...best, sellStrike: r.strike, sellSide: "pe", sellQty: peSell };
+        }
+        return best;
+    }, [rows]);
+
     // Compute aggregate metrics
     const totals = useMemo(() => {
         let ceBuy = 0, ceSell = 0, peBuy = 0, peSell = 0;
@@ -504,16 +521,24 @@ export default function BuyersSellers() {
                                                             <BuildupBadge code={row.ce?.buildup} />
                                                         </td>
 
-                                                        {/* CE Buy Qty */}
+                                                        {/* CE Buy Qty — only the single highest Buy Qty cell (CE or PE, any strike) gets the highlight */}
                                                         <td className="px-2 py-1.5 text-right">
-                                                            <span className="inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-up bg-up/15">
+                                                            <span
+                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-up ${
+                                                                    maxQty.buyStrike === row.strike && maxQty.buySide === "ce" ? "bg-up/25 ring-1 ring-up/50" : ""
+                                                                }`}
+                                                            >
                                                                 {fmtQty(row.ce?.buyQty)}
                                                             </span>
                                                         </td>
 
-                                                        {/* CE Sell Qty */}
+                                                        {/* CE Sell Qty — only the single highest Sell Qty cell (CE or PE, any strike) gets the highlight */}
                                                         <td className="px-2 py-1.5 text-right">
-                                                            <span className="inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-down bg-down/15">
+                                                            <span
+                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-down ${
+                                                                    maxQty.sellStrike === row.strike && maxQty.sellSide === "ce" ? "bg-down/25 ring-1 ring-down/50" : ""
+                                                                }`}
+                                                            >
                                                                 {fmtQty(row.ce?.sellQty)}
                                                             </span>
                                                         </td>
@@ -578,16 +603,24 @@ export default function BuyersSellers() {
                                                             <BuySellBar buyQty={peBuy} sellQty={peSell} />
                                                         </td>
 
-                                                        {/* PE Buy Qty */}
+                                                        {/* PE Buy Qty — only the single highest Buy Qty cell (CE or PE, any strike) gets the highlight */}
                                                         <td className="px-2 py-1.5 text-left">
-                                                            <span className="inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-up bg-up/15">
+                                                            <span
+                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-up ${
+                                                                    maxQty.buyStrike === row.strike && maxQty.buySide === "pe" ? "bg-up/25 ring-1 ring-up/50" : ""
+                                                                }`}
+                                                            >
                                                                 {fmtQty(row.pe?.buyQty)}
                                                             </span>
                                                         </td>
 
-                                                        {/* PE Sell Qty */}
+                                                        {/* PE Sell Qty — only the single highest Sell Qty cell (CE or PE, any strike) gets the highlight */}
                                                         <td className="px-2 py-1.5 text-left">
-                                                            <span className="inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-down bg-down/15">
+                                                            <span
+                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-down ${
+                                                                    maxQty.sellStrike === row.strike && maxQty.sellSide === "pe" ? "bg-down/25 ring-1 ring-down/50" : ""
+                                                                }`}
+                                                            >
                                                                 {fmtQty(row.pe?.sellQty)}
                                                             </span>
                                                         </td>
