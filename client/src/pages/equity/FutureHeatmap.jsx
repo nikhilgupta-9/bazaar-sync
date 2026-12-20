@@ -700,7 +700,7 @@ export default function FutureHeatmap() {
                             }}
                             onMouseLeave={() => setHoveredRow(null)}
                             className={`relative w-full select-none overflow-hidden bg-page p-1.5 ${
-                                isFullscreen ? "flex-1 min-h-[480px]" : "h-[600px] lg:h-[70vh] xl:h-[75vh]"
+                                isFullscreen ? "flex-1 min-h-[480px]" : "h-[600px] lg:h-[78vh] xl:h-[85vh] 2xl:h-[88vh]"
                             }`}
                         >
                             {treemapLayout.length > 0 ? (
