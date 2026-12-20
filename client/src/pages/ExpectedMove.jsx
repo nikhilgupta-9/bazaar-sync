@@ -590,7 +590,7 @@ export default function ExpectedMove() {
                                                                     e.stopPropagation();
                                                                     openEpmChart(row.strike, "CE");
                                                                 }}
-                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-up hover:text-up/70 cursor-pointer"
+                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all flex items-center justify-center rounded-md bg-emerald-600 hover:bg-emerald-700 text-white p-0.5 cursor-pointer"
                                                                 title={`Open 5-min EPM chart for ${row.strike} CE`}
                                                                 aria-label={`Open 5-min EPM chart for ${row.strike} CE`}
                                                             >
@@ -626,7 +626,7 @@ export default function ExpectedMove() {
                                                                     e.stopPropagation();
                                                                     openEpmChart(row.strike, "PE");
                                                                 }}
-                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-down hover:text-down/70 cursor-pointer"
+                                                                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all flex items-center justify-center rounded-md bg-emerald-600 hover:bg-emerald-700 text-white p-0.5 cursor-pointer"
                                                                 title={`Open 5-min EPM chart for ${row.strike} PE`}
                                                                 aria-label={`Open 5-min EPM chart for ${row.strike} PE`}
                                                             >
@@ -730,7 +730,7 @@ export default function ExpectedMove() {
                                                         e.stopPropagation();
                                                         openEpmChart(row.strike, "CE");
                                                     }}
-                                                    className="absolute top-2 right-2 p-1 rounded text-up/70 active:text-up cursor-pointer"
+                                                    className="absolute top-2 right-2 flex items-center justify-center rounded-md bg-emerald-600 active:bg-emerald-700 text-white p-1 cursor-pointer"
                                                     aria-label={`View EPM chart for ${row.strike} CE`}
                                                 >
                                                     <FiBarChart2 className="w-3.5 h-3.5" />
@@ -770,7 +770,7 @@ export default function ExpectedMove() {
                                                         e.stopPropagation();
                                                         openEpmChart(row.strike, "PE");
                                                     }}
-                                                    className="absolute top-2 right-2 p-1 rounded text-down/70 active:text-down cursor-pointer"
+                                                    className="absolute top-2 right-2 flex items-center justify-center rounded-md bg-emerald-600 active:bg-emerald-700 text-white p-1 cursor-pointer"
                                                     aria-label={`View EPM chart for ${row.strike} PE`}
                                                 >
                                                     <FiBarChart2 className="w-3.5 h-3.5" />
@@ -883,7 +883,9 @@ export default function ExpectedMove() {
                         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-line bg-surface/95 backdrop-blur">
                             <div className="min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                    <FiBarChart2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                                    <span className="flex items-center justify-center w-6 h-6 rounded-md bg-emerald-600 text-white shrink-0">
+                                        <FiBarChart2 className="w-3.5 h-3.5" />
+                                    </span>
                                     <span className="text-sm sm:text-base font-bold text-fg truncate">
                                         {chartTarget ? `${symbol} ${chartTarget.strike}` : symbol}
                                     </span>
