@@ -18,7 +18,6 @@ import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
 import { formatPrice, formatRupees } from "../utils/format";
 import { daysUntilExpiry } from "../utils/blackScholes";
 import { computeGreekEpc, estimateOneSigmaSpotMove } from "../utils/epmGreekMath";
-import EpmCandleBandChart from "../components/EpmCandleBandChart";
 import ThemeSelect from "../components/ThemeSelect";
 
 const QUICK_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
@@ -39,14 +38,6 @@ function formatExpiryLabel(exp) {
     if (!exp) return "—";
     const dte = daysUntilExpiry(exp);
     return `${exp} (${dte}d)`;
-}
-
-function sourceBadgeLabel(src) {
-    if (src === "live_ticks+history" || src === "intraday+historical") return "5m Live + Hist";
-    if (src === "bs_ohlcv_fallback") return "OHLCV + BS Model";
-    if (src === "intraday" || src === "intraday_thin") return "5m Intraday";
-    if (src === "historical") return "5m Historical";
-    return "Model Baseline";
 }
 
 function SortableHeader({ label, sortKey, currentSort, onSort, align = "right" }) {
@@ -294,7 +285,6 @@ export default function ExpectedMove() {
     const rawEpm = contract?.epm?.rawEpm ?? 0;
     const activeUpper = contract ? (calibrated ? contract.epm.upperBand : contract.epm.rawUpperBand) : 0;
     const activeLower = contract ? (calibrated ? contract.epm.lowerBand : contract.epm.rawLowerBand) : 0;
-    const epmPct = activeLtp > 0 ? (activeEpm / activeLtp) * 100 : 0;
     const sqrtTime = Math.sqrt(Math.max(0, remTime?.effectiveHorizonDays || 0));
 
     return (
@@ -528,88 +518,13 @@ export default function ExpectedMove() {
                     </div>
                 )}
 
-                {/* Main Analytical Workspace: 5m Candle+Band Chart (Left) + EPM Telemetry Card (Right) */}
+                {/* EPM Telemetry Card (chart + Symmetric Expected Range summary removed per request) */}
                 {loading && !epmData ? (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                        <div className="lg:col-span-8 h-[420px] rounded-xl bg-surface border border-line animate-pulse" />
-                        <div className="lg:col-span-4 h-[420px] rounded-xl bg-surface border border-line animate-pulse" />
-                    </div>
+                    <div className="h-[260px] rounded-xl bg-surface border border-line animate-pulse" />
                 ) : (
-                    <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                        {/* Left 8 Columns: 5-Minute Candlestick & Symmetric Band Chart */}
-                        <div className="lg:col-span-8 rounded-xl bg-surface border border-line p-3.5 sm:p-4 flex flex-col gap-3 min-w-0">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                    <h2 className="text-sm sm:text-base font-bold text-fg flex flex-wrap items-center gap-2">
-                                        <span>
-                                            {symbol} {contract?.strike ?? ""} {contract?.right ?? ""} — 5m Premium & EPM Bands
-                                        </span>
-                                        {contract && (
-                                            <span className="px-2 py-0.5 rounded-md text-micro font-semibold bg-surface-muted border border-line text-fg-muted">
-                                                {contract.moneynessBucket} · {contract.dteBucket}
-                                            </span>
-                                        )}
-                                    </h2>
-                                    <p className="text-xs text-fg-muted mt-0.5">
-                                        5-minute OHLC premium candles with rolling symmetric{" "}
-                                        <span className="font-mono tabular-nums text-up">LTP + EPM</span> and{" "}
-                                        <span className="font-mono tabular-nums text-down">LTP − EPM</span> bands
-                                    </p>
-                                </div>
-
-                                {contract && (
-                                    <div className="flex items-center gap-2 text-micro font-mono tabular-nums">
-                                        <span className="px-2 py-1 rounded-md bg-surface-muted border border-line text-fg-muted">
-                                            {contract.candleCount} bars · {sourceBadgeLabel(contract.dataSource)}
-                                        </span>
-                                    </div>
-                                )}
-                            </div>
-
-                            <EpmCandleBandChart
-                                candles={contract?.candles || []}
-                                currentLtp={activeLtp}
-                                upperBand={activeUpper}
-                                lowerBand={activeLower}
-                                calibrated={calibrated}
-                                contractLabel={contract ? `${symbol} ${contract.strike} ${contract.right}` : ""}
-                                height={355}
-                            />
-                        </div>
-
-                        {/* Right 4 Columns: EPM Telemetry, Symmetric Range & Formula Readout */}
-                        <div className="lg:col-span-4 rounded-xl bg-surface border border-line p-3.5 sm:p-4 flex flex-col justify-between gap-3.5">
+                    <section className="rounded-xl bg-surface border border-line p-3.5 sm:p-4 flex flex-col gap-3.5">
                             {contract ? (
                                 <>
-                                    {/* Top Contract Summary */}
-                                    <div className="flex items-start justify-between gap-2 pb-3 border-b border-line">
-                                        <div>
-                                            <div className="text-label font-semibold uppercase tracking-wider text-fg-muted">
-                                                Symmetric Expected Range
-                                            </div>
-                                            <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-fg mt-0.5">
-                                                ± {formatRupees(activeEpm)}
-                                            </div>
-                                            <div className="text-xs text-fg-muted font-mono tabular-nums mt-0.5">
-                                                ±{epmPct.toFixed(1)}% of LTP ({formatRupees(activeLtp)})
-                                            </div>
-                                        </div>
-                                        <div className="text-right">
-                                            <span
-                                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold ${
-                                                    contract.right === "CE" ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                                                }`}
-                                            >
-                                                {contract.strike} {contract.right}
-                                            </span>
-                                            {contract.iv != null && (
-                                                <div className="text-label text-fg-muted font-mono tabular-nums mt-1">
-                                                    Chain IV {Number(contract.iv).toFixed(1)}%
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-
                                     {/* Symmetric Band Visual Box */}
                                     <div className="rounded-lg bg-surface-muted/60 border border-line p-3 flex flex-col gap-2.5">
                                         <div className="grid grid-cols-3 gap-2 text-center font-mono tabular-nums">
@@ -734,7 +649,6 @@ export default function ExpectedMove() {
                                     Select a strike below to inspect EPM range telemetry.
                                 </div>
                             )}
-                        </div>
                     </section>
                 )}
 
