@@ -13,7 +13,6 @@ import {
     FiSkipBack,
     FiSkipForward,
     FiSliders,
-    FiGrid,
     FiX,
 } from "react-icons/fi";
 import {
@@ -1322,64 +1321,7 @@ export default function TradingViewChart({
 
                             {orderFlowOpen && (
                                 <div className="tv-popup font-tv fixed left-2 right-2 top-[112px] sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1 z-50 sm:w-80 max-h-[75dvh] overflow-y-auto py-1.5 divide-y divide-[var(--tv-tb-divider)]">
-                                    {/* Footprint Lens Canvas Toggle */}
-                                    <div className="px-2 pb-1.5 space-y-1">
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                if (!footprintViewOpen) {
-                                                    for (const id of ["volume_bars", "of_footprint", "of_big_trades", "of_session_vp", "of_delta", "of_cvd", "of_absorption"]) {
-                                                        if (activeStudiesRef.current[id] == null) {
-                                                            const spec = ORDER_FLOW_STUDIES.find((o) => o.id === id);
-                                                            if (spec) handleAddIndicator(spec);
-                                                        }
-                                                    }
-                                                }
-                                                setFootprintViewOpen((v) => !v);
-                                                setOrderFlowOpen(false);
-                                            }}
-                                            className={`flex w-full items-center justify-between rounded-[6px] px-2.5 py-2 text-sm leading-5 cursor-pointer transition-all ${
-                                                footprintViewOpen ? "text-white font-semibold shadow-sm" : "tv-popup-item font-semibold"
-                                            }`}
-                                            style={
-                                                footprintViewOpen
-                                                    ? { background: "linear-gradient(135deg, #2979ff, #00a152)" }
-                                                    : {
-                                                          background: isDark
-                                                              ? "linear-gradient(135deg, rgba(41,121,255,0.16), rgba(0,200,83,0.14))"
-                                                              : "linear-gradient(135deg, rgba(41,121,255,0.10), rgba(0,200,83,0.09))",
-                                                          border: "1px solid rgba(41,121,255,0.32)",
-                                                      }
-                                            }
-                                        >
-                                            <span className="flex items-center gap-2">
-                                                <span
-                                                    className="inline-flex h-6 w-6 items-center justify-center rounded-[5px]"
-                                                    style={{
-                                                        background: footprintViewOpen
-                                                            ? "rgba(255,255,255,0.22)"
-                                                            : "linear-gradient(135deg, #ffb300, #00c853)",
-                                                        color: "#fff",
-                                                    }}
-                                                >
-                                                    <FiGrid size={13} className="shrink-0" />
-                                                </span>
-                                                <span>{footprintViewOpen ? "Back to TV Chart" : "Footprint Lens View"}</span>
-                                            </span>
-                                            <span
-                                                className="rounded-[4px] px-1.5 py-0.5 text-micro font-bold uppercase tracking-[0.4px]"
-                                                style={
-                                                    footprintViewOpen
-                                                        ? { backgroundColor: "rgba(255,255,255,0.22)", color: "#fff" }
-                                                        : { backgroundColor: "rgba(255,179,0,0.22)", color: isDark ? "#ffd54f" : "#b45309" }
-                                                }
-                                            >
-                                                Bid×Ask
-                                            </span>
-                                        </button>
-                                    </div>
-
-                                    <div className="py-1">
+                                    <div className="pb-1">
                                         <div className="flex items-center justify-between px-3 py-1">
                                             <span
                                                 className="text-label font-semibold uppercase leading-4 tracking-[0.5px]"
