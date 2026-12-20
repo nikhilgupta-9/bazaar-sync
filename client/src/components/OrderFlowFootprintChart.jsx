@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { FiSettings, FiX, FiRotateCcw, FiZoomIn, FiZoomOut, FiRefreshCw, FiExternalLink, FiLayers } from "react-icons/fi";
 import { useTheme } from "../context/ThemeContext";
-import { formatReadableContract } from "../lib/tvDatafeed";
 import { ORDER_FLOW_VISUALS, getOptionChainUrl } from "./orderFlowConfig";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
@@ -1293,85 +1292,20 @@ export default function OrderFlowFootprintChart({
     };
 
     const hoveredBar = hoverIdx != null ? visibleBars[hoverIdx] : null;
-    const isRangeUp = stats.rangeChg >= 0;
 
     return (
         <div
             className="font-tv relative flex h-full w-full flex-col overflow-hidden"
             style={{ backgroundColor: "var(--tv-tb-bg)", color: "var(--tv-tb-text)" }}
         >
-            {/* Top Order Flow HUD Bar with Up/Down, Buyers/Sellers & Layer Toggles */}
+            {/* Layer Toggles & Controls — the old symbol/Footprint badge/OHLCV-est/
+                change%/H-L/Buyers-Sellers/Δ/POC stat row was removed on request:
+                it was unnecessary clutter above a chart that already shows all of
+                this visually. Only the functional toggle/zoom/settings row stays. */}
             <div
-                className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5 sm:gap-2 border-b px-2 sm:px-3 py-1.5 text-xs shrink-0"
+                className="flex items-center gap-1.5 border-b px-2 sm:px-3 py-1.5 text-xs shrink-0"
                 style={{ borderColor: "var(--tv-tb-divider)", backgroundColor: "var(--tv-tb-popup-bg)" }}
             >
-                <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-2">
-                    <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-                        <span className="text-sm font-semibold whitespace-nowrap">{formatReadableContract(symbol)}</span>
-                        <span
-                            className="rounded-[3px] px-1.5 py-0.5 text-micro font-medium uppercase tracking-[0.4px] whitespace-nowrap"
-                            style={{ backgroundColor: "var(--tv-tb-active-bg)", color: "var(--tv-tb-active-text)" }}
-                        >
-                            Footprint · {resolution === "60" ? "1h" : /^\d+$/.test(resolution) ? `${resolution}m` : resolution}
-                        </span>
-                        <span
-                            className="rounded-[3px] border px-1.5 py-0.5 text-micro whitespace-nowrap"
-                            style={{ borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-text-muted)" }}
-                            title="Bid × Ask split is estimated from OHLCV candles (not exchange tick-by-tick trade-aggressor prints)."
-                        >
-                            OHLCV-est.
-                        </span>
-                    </div>
-
-                    {/* Up / Down + High / Low */}
-                    <div className="flex shrink-0 items-center gap-2 tabular-nums text-xs whitespace-nowrap">
-                        <span
-                            className="rounded-[4px] px-1.5 py-0.5 font-semibold whitespace-nowrap"
-                            style={{
-                                backgroundColor: isRangeUp ? "rgba(0, 200, 83, 0.22)" : "rgba(255, 23, 68, 0.22)",
-                                color: isRangeUp ? effective.askColor : effective.bidColor,
-                            }}
-                        >
-                            {isRangeUp ? "▲" : "▼"} {isRangeUp ? "+" : ""}
-                            {stats.rangeChg.toFixed(1)} ({isRangeUp ? "+" : ""}
-                            {stats.rangeChgPct.toFixed(2)}%)
-                        </span>
-                        <span className="hidden xl:inline text-micro whitespace-nowrap" style={{ color: "var(--tv-tb-text-muted)" }}>
-                            H <span className="font-medium" style={{ color: effective.askColor }}>{fmtPrice(stats.hi)}</span>
-                            {" · "}
-                            L <span className="font-medium" style={{ color: effective.bidColor }}>{fmtPrice(stats.lo)}</span>
-                        </span>
-                    </div>
-
-                    {/* Buyers vs Sellers pills */}
-                    <div className="flex shrink-0 items-center gap-1.5 tabular-nums text-micro whitespace-nowrap">
-                        <span
-                            className="rounded-[4px] px-1.5 py-0.5 font-semibold whitespace-nowrap"
-                            style={{ backgroundColor: "rgba(0, 200, 83, 0.22)", color: effective.askColor }}
-                        >
-                            Buyers {fmtVol(stats.buyVol)} ({stats.buyPct}%)
-                        </span>
-                        <span
-                            className="rounded-[4px] px-1.5 py-0.5 font-semibold whitespace-nowrap"
-                            style={{ backgroundColor: "rgba(255, 23, 68, 0.22)", color: effective.bidColor }}
-                        >
-                            Sellers {fmtVol(stats.sellVol)} ({stats.sellPct}%)
-                        </span>
-                        <span className="hidden lg:inline">
-                            <span style={{ color: "var(--tv-tb-text-muted)" }}>Δ </span>
-                            <span className="font-semibold" style={{ color: stats.netDelta >= 0 ? effective.askColor : effective.bidColor }}>
-                                {fmtSigned(stats.netDelta)}
-                            </span>
-                        </span>
-                        <span className="hidden xl:inline">
-                            <span style={{ color: "var(--tv-tb-text-muted)" }}>POC </span>
-                            <span className="font-semibold" style={{ color: effective.pocColor }}>
-                                {profile.pocPrice ? fmtPrice(profile.pocPrice) : "—"}
-                            </span>
-                        </span>
-                    </div>
-                </div>
-
                 {/* Quick Colorful Layer Toggles & Controls */}
                 <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1">
                     {[
