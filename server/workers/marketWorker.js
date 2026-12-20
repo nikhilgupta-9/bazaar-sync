@@ -46,7 +46,12 @@ const SYMBOLS = (process.env.WORKER_SYMBOLS || DEFAULT_SYMBOLS)
 // How many strikes either side of ATM to subscribe per symbol. Capped to 20
 // strikes per side (±20 ATM window = ~41 strikes = 82 contracts per expiry)
 // to strictly respect Angel One's ~1000-token limit across all active indices.
-const STRIKES_PER_SIDE = Number(process.env.WORKER_STRIKES_PER_SIDE || 20);
+// 20/side (480 option tokens across 6 symbols, ~493 total) was too narrow —
+// brokers (Upstox/Angel One's own app) and stockmojo both publish PCR off
+// the much wider real NSE OI chain, so a ±20-strike window gave a visibly
+// different PCR (found 2026-12-20). 30/side (~733 total, still ~270 under
+// quota) widens OI coverage by 50% while staying safely inside the budget.
+const STRIKES_PER_SIDE = Number(process.env.WORKER_STRIKES_PER_SIDE || 30);
 
 const GREEKS_INTERVAL_MS = 5000;
 const MINUTE_INTERVAL_MS = 60000;

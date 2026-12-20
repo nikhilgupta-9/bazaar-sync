@@ -26,7 +26,10 @@ const SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY"];
 
 // Bound the per-night API-call volume: only pull contracts within this many
 // strikes of the day's closing spot (each contract = 2 API calls: candles+OI).
-const HIST_STRIKES_PER_SIDE = Number(process.env.HIST_STRIKES_PER_SIDE || 20);
+// Matches the live worker's WORKER_STRIKES_PER_SIDE default (see
+// marketWorker.js) — 20 gave a visibly narrower OI total (and so a different
+// PCR) than brokers/stockmojo, which publish off the full NSE OI chain.
+const HIST_STRIKES_PER_SIDE = Number(process.env.HIST_STRIKES_PER_SIDE || 30);
 
 // Years between (dateStr, timeStr) and expirySql, both IST wall-clock,
 // expiry cutoff 15:30 IST. Same Date.UTC-only approach as
