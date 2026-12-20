@@ -18,6 +18,7 @@ const MCX_MASTER_CACHE_FILE = path.join(__dirname, "..", "data", "upstox-mcx-ins
 const MASTER_TTL_MS = 12 * 60 * 60 * 1000;
 const CHAIN_CACHE_TTL_MS = 4 * 1000; // 4s micro-cache so rapid polls don't spam Upstox
 const CANDLE_CACHE_TTL_MS = 30 * 1000;
+const DAILY_SNAP_CACHE_TTL_MS = 10 * 60 * 1000; // 10m cache for previous-day EOD closing candles
 
 let parsedMaster = null; // { loadedAt, bySymbol: Map }
 let masterLoadPromise = null;
@@ -25,6 +26,7 @@ const chainCache = new Map(); // `${sym}|${exp}` -> { at, payload }
 const chainInflight = new Map();
 const oiBaseline = new Map(); // instrument_key -> { date, firstOi }
 const candleCache = new Map(); // key -> { at, bars }
+const dailySnapCache = new Map(); // instrument_key -> { at, latest, prev }
 
 function isMcxSymbol(sym) {
     return MCX_SYMBOL_SET.has(String(sym || "").trim().toUpperCase());
@@ -276,13 +278,65 @@ function pctChange(current, previous) {
     return Number((((current - previous) / previous) * 100).toFixed(1));
 }
 
+// Matches BuildupBadge.jsx & optionChainService.js short codes: L | SC | S | LU
 function classifyBuildup(priceChangePct, oiChangePct) {
-    if (priceChangePct == null || oiChangePct == null || oiChangePct === 0 || priceChangePct === 0) return null;
-    if (priceChangePct > 0 && oiChangePct > 0) return "Long Buildup";
-    if (priceChangePct < 0 && oiChangePct > 0) return "Short Buildup";
-    if (priceChangePct > 0 && oiChangePct < 0) return "Short Covering";
-    if (priceChangePct < 0 && oiChangePct < 0) return "Long Unwinding";
-    return null;
+    if (priceChangePct == null || oiChangePct == null) return null;
+    if (priceChangePct >= 0) return oiChangePct >= 0 ? "L" : "SC";
+    return oiChangePct >= 0 ? "S" : "LU";
+}
+
+async function fetchContractDailySnapshot(instrumentKey, today) {
+    const cached = dailySnapCache.get(instrumentKey);
+    if (cached && Date.now() - cached.at < DAILY_SNAP_CACHE_TTL_MS) {
+        return cached;
+    }
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token || !instrumentKey) return { at: Date.now(), latest: null, prev: null };
+    const fromDt = new Date(Date.now() - 25 * 86400000).toISOString().slice(0, 10);
+    const url = `https://api.upstox.com/v2/historical-candle/${encodeURIComponent(instrumentKey)}/day/${today}/${fromDt}`;
+    try {
+        const res = await fetch(url, {
+            headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) {
+            const miss = { at: Date.now(), latest: null, prev: null };
+            dailySnapCache.set(instrumentKey, miss);
+            return miss;
+        }
+        const json = await res.json();
+        const candles = Array.isArray(json?.data?.candles) ? json.data.candles : [];
+        // Upstox returns newest-first: [tsIso, open, high, low, close, volume, oi]
+        const parse = (c) =>
+            c && c.length >= 5
+                ? {
+                      date: String(c[0]).slice(0, 10),
+                      close: c[4] != null ? Number(c[4]) : null,
+                      volume: c[5] != null ? Number(c[5]) : null,
+                      oi: c[6] != null ? Number(c[6]) : null,
+                  }
+                : null;
+        const latest = parse(candles[0]);
+        const prev = parse(candles[1]);
+        const out = { at: Date.now(), latest, prev };
+        dailySnapCache.set(instrumentKey, out);
+        return out;
+    } catch {
+        const miss = { at: Date.now(), latest: null, prev: null };
+        dailySnapCache.set(instrumentKey, miss);
+        return miss;
+    }
+}
+
+async function fetchDailySnapshotsBatched(keys, today, concurrency = 14) {
+    const out = new Map();
+    const unique = [...new Set(keys.filter(Boolean))];
+    for (let i = 0; i < unique.length; i += concurrency) {
+        const chunk = unique.slice(i, i + concurrency);
+        const results = await Promise.all(chunk.map((k) => fetchContractDailySnapshot(k, today)));
+        chunk.forEach((k, idx) => out.set(k, results[idx]));
+    }
+    return out;
 }
 
 function computeAtmStrike(strikes, spot) {
@@ -331,7 +385,7 @@ function trackOiChange(instrumentKey, currentOi) {
     return { oiChange: diff, oiChangePercent: pct };
 }
 
-function parseQuoteSide(contract, quote) {
+function parseQuoteSide(contract, quote, dailySnap = null, today = todayIstStr()) {
     if (!contract) {
         return {
             ltp: null,
@@ -350,6 +404,8 @@ function parseQuoteSide(contract, quote) {
             theta: null,
             vega: null,
             buildup: null,
+            isClosingFallback: false,
+            closingDate: null,
         };
     }
 
@@ -357,23 +413,70 @@ function parseQuoteSide(contract, quote) {
     const liveLtp = q && Number(q.last_price) > 0 ? Number(q.last_price) : null;
     const ohlcClose = q?.ohlc?.close && Number(q.ohlc.close) > 0 ? Number(q.ohlc.close) : null;
     const csvLtp = contract.lastPrice > 0 ? Number(contract.lastPrice) : null;
+    const latestDay = dailySnap?.latest || null;
+    const prevDay = dailySnap?.prev || null;
+    // Reference previous trading session: if the latest candle IS today (or we're showing
+    // the latest completed session on weekend/closed hours), compare against prevDay;
+    // if live trading day is newer than latestDay.date, compare against latestDay.
+    const quoteDay = q?.last_trade_time
+        ? new Date(Number(q.last_trade_time) + 5.5 * 3600 * 1000).toISOString().slice(0, 10)
+        : null;
+    const compareDay =
+        latestDay && quoteDay && quoteDay > latestDay.date
+            ? latestDay
+            : prevDay || latestDay;
 
-    // Best real price: live trade price -> quote previous close -> instrument master last settlement
-    const ltp = liveLtp ?? ohlcClose ?? csvLtp;
+    // Best real price: live trade price -> last closing candle -> quote close -> instrument master last settlement
+    const ltp = liveLtp ?? latestDay?.close ?? ohlcClose ?? csvLtp;
 
     let changePercent = null;
-    if (liveLtp != null && q.net_change != null) {
+    if (liveLtp != null && q.net_change != null && Number(q.net_change) !== 0) {
         const prev = liveLtp - Number(q.net_change);
         if (prev > 0) changePercent = Number(((Number(q.net_change) / prev) * 100).toFixed(1));
     }
+    if (changePercent == null && ltp != null && compareDay?.close > 0) {
+        changePercent = pctChange(ltp, compareDay.close);
+    }
 
-    const oi = q?.oi != null ? Number(q.oi) : null;
-    const volume = q?.volume != null ? Number(q.volume) : null;
+    let oi = q?.oi != null && Number(q.oi) > 0 ? Number(q.oi) : null;
+    let volume = q?.volume != null && Number(q.volume) > 0 ? Number(q.volume) : null;
+    let isClosingFallback = false;
+
+    // Never leave OI or Volume blank if the previous closing candle has real data
+    if (oi == null && latestDay?.oi != null) {
+        oi = latestDay.oi;
+        isClosingFallback = true;
+    } else if (oi == null && q?.oi != null) {
+        oi = Number(q.oi);
+    }
+    if (volume == null && latestDay?.volume != null) {
+        volume = latestDay.volume;
+        isClosingFallback = true;
+    } else if (volume == null && q?.volume != null) {
+        volume = Number(q.volume);
+    }
+
     const buyQty = q?.total_buy_quantity != null ? Number(q.total_buy_quantity) : null;
     const sellQty = q?.total_sell_quantity != null ? Number(q.total_sell_quantity) : null;
     const ts = q?.last_trade_time ? Number(q.last_trade_time) : null;
 
-    const { oiChange, oiChangePercent } = trackOiChange(contract.instrumentKey, oi);
+    // Prefer REAL previous-day closing OI delta from Upstox daily candles;
+    // fall back to intraday in-memory tracker only when no daily candle exists.
+    let oiChange = null;
+    let oiChangePercent = null;
+    if (oi != null && compareDay?.oi != null && compareDay.oi > 0 && compareDay !== latestDay || (oi != null && compareDay === latestDay && quoteDay && latestDay && quoteDay > latestDay.date && compareDay.oi > 0)) {
+        oiChange = oi - compareDay.oi;
+        oiChangePercent = Number(((oiChange / compareDay.oi) * 100).toFixed(1));
+    } else if (oi != null && latestDay?.oi != null && prevDay?.oi != null && prevDay.oi > 0) {
+        oiChange = oi - prevDay.oi;
+        oiChangePercent = Number(((oiChange / prevDay.oi) * 100).toFixed(1));
+    } else {
+        const tracked = trackOiChange(contract.instrumentKey, oi);
+        oiChange = tracked.oiChange;
+        oiChangePercent = tracked.oiChangePercent;
+    }
+
+    const closingDate = latestDay?.date || (quoteDay && quoteDay < today ? quoteDay : null);
 
     return {
         ltp: ltp != null ? Number(ltp.toFixed(2)) : null,
@@ -392,6 +495,8 @@ function parseQuoteSide(contract, quote) {
         theta: null,
         vega: null,
         buildup: classifyBuildup(changePercent, oiChangePercent),
+        isClosingFallback,
+        closingDate,
     };
 }
 
@@ -536,16 +641,28 @@ async function getMcxOptionChain(symbol, requestedExpiry, forceLive = false) {
             if (pair?.pe?.instrumentKey) optKeys.push(pair.pe.instrumentKey);
         }
 
-        const optQuotes = await fetchUpstoxQuotes(optKeys).catch(() => new Map());
+        const [optQuotes, dailySnaps] = await Promise.all([
+            fetchUpstoxQuotes(optKeys).catch(() => new Map()),
+            fetchDailySnapshotsBatched(optKeys, today, 14).catch(() => new Map()),
+        ]);
         const tYears = yearsToMcxExpiry(selectedExpiry);
+
+        let latestClosingDate = null;
+        let usedClosingFallback = false;
 
         const rows = selectedStrikes.map((strike) => {
             const pair = expBucket.strikes.get(strike);
             const ceQuote = pair?.ce ? optQuotes.get(pair.ce.instrumentKey) : null;
             const peQuote = pair?.pe ? optQuotes.get(pair.pe.instrumentKey) : null;
+            const ceSnap = pair?.ce ? dailySnaps.get(pair.ce.instrumentKey) : null;
+            const peSnap = pair?.pe ? dailySnaps.get(pair.pe.instrumentKey) : null;
 
-            const ce = parseQuoteSide(pair?.ce, ceQuote);
-            const pe = parseQuoteSide(pair?.pe, peQuote);
+            const ce = parseQuoteSide(pair?.ce, ceQuote, ceSnap, today);
+            const pe = parseQuoteSide(pair?.pe, peQuote, peSnap, today);
+
+            if (ce.isClosingFallback || pe.isClosingFallback) usedClosingFallback = true;
+            if (ce.closingDate && (!latestClosingDate || ce.closingDate > latestClosingDate)) latestClosingDate = ce.closingDate;
+            if (pe.closingDate && (!latestClosingDate || pe.closingDate > latestClosingDate)) latestClosingDate = pe.closingDate;
 
             enrichBlackScholes(ce, { spotPrice, strike, tYears, right: "call" });
             enrichBlackScholes(pe, { spotPrice, strike, tYears, right: "put" });
@@ -572,6 +689,11 @@ async function getMcxOptionChain(symbol, requestedExpiry, forceLive = false) {
 
         const lotSize = expBucket.lotSize || matchedFutureMeta?.lotSize || meta.lotSize || 1;
         const mcOpen = isMcxMarketOpen();
+        const isLastDayFallback = !mcOpen || usedClosingFallback;
+        const dataAsOfDate = latestClosingDate || today;
+        const dataAlert = isLastDayFallback
+            ? `MCX market closed — showing last trading day closing data (${dataAsOfDate}). OI change & buildup are computed vs the prior session close.`
+            : null;
 
         const payload = {
             symbol: sym,
@@ -596,6 +718,11 @@ async function getMcxOptionChain(symbol, requestedExpiry, forceLive = false) {
             daysToExpiry: daysToExpiry(selectedExpiry, today),
             rows,
             isHistorical: false,
+            isLastDayFallback,
+            dataAsOfDate,
+            dataAlert,
+            notice: dataAlert,
+            tradeDate: dataAsOfDate,
             marketStatus: {
                 isOpen: mcOpen,
                 isMcx: true,

@@ -174,24 +174,59 @@ class OptionChainService {
                 `SELECT MAX(trade_date) AS d FROM option_chain_history WHERE symbol = ? AND expiry = ? AND trade_date < ?`,
                 [displaySymbol, expiry, beforeDateStr]
             );
-            const prevDate = dateRows?.[0]?.d;
-            if (!prevDate) return {};
+            const prevDate = dateRows?.[0]?.d ? String(dateRows[0].d).slice(0, 10) : null;
 
-            const timeRows = await db.query(
-                `SELECT MAX(trade_time) AS t FROM option_chain_history WHERE symbol = ? AND expiry = ? AND trade_date = ?`,
-                [displaySymbol, expiry, prevDate]
-            );
-            const prevTime = timeRows?.[0]?.t;
-            if (!prevTime) return {};
+            if (prevDate) {
+                const timeRows = await db.query(
+                    `SELECT MAX(trade_time) AS t FROM option_chain_history WHERE symbol = ? AND expiry = ? AND trade_date = ?`,
+                    [displaySymbol, expiry, prevDate]
+                );
+                const prevTime = timeRows?.[0]?.t;
+                if (prevTime) {
+                    const rows = await db.query(
+                        `SELECT strike, ce_ltp, ce_oi, ce_iv, pe_ltp, pe_oi, pe_iv FROM option_chain_history
+                         WHERE symbol = ? AND expiry = ? AND trade_date = ? AND trade_time = ?`,
+                        [displaySymbol, expiry, prevDate, prevTime]
+                    );
+                    if (rows?.length) {
+                        const map = {};
+                        for (const r of rows) {
+                            const key = Number(r.strike);
+                            map[key] = {
+                                ceLtp: r.ce_ltp != null ? Number(r.ce_ltp) : null,
+                                ceOi: r.ce_oi != null ? Number(r.ce_oi) : null,
+                                ceIv: r.ce_iv != null ? Number(r.ce_iv) : null,
+                                peLtp: r.pe_ltp != null ? Number(r.pe_ltp) : null,
+                                peOi: r.pe_oi != null ? Number(r.pe_oi) : null,
+                                peIv: r.pe_iv != null ? Number(r.pe_iv) : null,
+                            };
+                        }
+                        return map;
+                    }
+                }
+            }
 
-            const rows = await db.query(
-                `SELECT strike, ce_ltp, ce_iv, pe_ltp, pe_iv FROM option_chain_history
-                 WHERE symbol = ? AND expiry = ? AND trade_date = ? AND trade_time = ?`,
-                [displaySymbol, expiry, prevDate, prevTime]
-            );
+            // Fallback: read the previous session's closing snapshot from live_option_ticks
+            // (used when option_chain_history has no EOD row for this expiry yet).
+            const tickDateRows = await db.query(
+                `SELECT MAX(tick_date) AS d FROM live_option_ticks
+                 WHERE underlying = ? AND expiry = ? AND tick_date < ? AND tick_time BETWEEN ? AND ?`,
+                [displaySymbol, expiry, beforeDateStr, liveDayChain.SESSION_START, liveDayChain.SESSION_END]
+            ).catch(() => []);
+            const prevTickDate = tickDateRows?.[0]?.d ? String(tickDateRows[0].d).slice(0, 10) : null;
+            if (!prevTickDate) return {};
+            const day = await liveDayChain.liveDayLatest(displaySymbol, prevTickDate, expiry).catch(() => null);
             const map = {};
-            for (const r of rows || []) {
-                map[r.strike] = { ceLtp: r.ce_ltp, ceIv: r.ce_iv, peLtp: r.pe_ltp, peIv: r.pe_iv };
+            for (const r of day?.rows || []) {
+                const key = Number(r.strike);
+                map[key] = {
+                    ceLtp: r.ce_ltp != null ? Number(r.ce_ltp) : null,
+                    ceOi: r.ce_oi != null ? Number(r.ce_oi) : null,
+                    ceIv: r.ce_iv != null ? Number(r.ce_iv) : null,
+                    peLtp: r.pe_ltp != null ? Number(r.pe_ltp) : null,
+                    peOi: r.pe_oi != null ? Number(r.pe_oi) : null,
+                    peIv: r.pe_iv != null ? Number(r.pe_iv) : null,
+                };
             }
             return map;
         } catch (err) {
@@ -1028,23 +1063,40 @@ class OptionChainService {
                     r = { ...r, [`${side}_iv`]: Number((iv * 100).toFixed(1)), [`${side}_delta`]: Number(g.delta.toFixed(3)), [`${side}_gamma`]: Number(g.gamma.toFixed(6)), [`${side}_theta`]: Number(g.theta.toFixed(3)), [`${side}_vega`]: Number(g.vega.toFixed(3)) };
                 }
             }
-            const ceOiChangePercent = r.ce_oi_change && r.ce_oi ? this.pctChange(r.ce_oi, r.ce_oi - r.ce_oi_change) : null;
-            const peOiChangePercent = r.pe_oi_change && r.pe_oi ? this.pctChange(r.pe_oi, r.pe_oi - r.pe_oi_change) : null;
-            const ceDepth = this.estimateDepthQty(r.ce_volume ?? 0, r.ce_oi ?? 0, this.pctChange(r.ce_ltp, prev?.ceLtp), r.strike);
-            const peDepth = this.estimateDepthQty(r.pe_volume ?? 0, r.pe_oi ?? 0, this.pctChange(r.pe_ltp, prev?.peLtp), r.strike);
+            const ceOiVal = r.ce_oi != null ? Number(r.ce_oi) : 0;
+            const peOiVal = r.pe_oi != null ? Number(r.pe_oi) : 0;
+            const ceOiChangeVal =
+                r.ce_oi_change != null
+                    ? Number(r.ce_oi_change)
+                    : prev?.ceOi != null && ceOiVal > 0
+                    ? ceOiVal - prev.ceOi
+                    : null;
+            const peOiChangeVal =
+                r.pe_oi_change != null
+                    ? Number(r.pe_oi_change)
+                    : prev?.peOi != null && peOiVal > 0
+                    ? peOiVal - prev.peOi
+                    : null;
+            const ceOiChangePercent =
+                ceOiChangeVal != null && ceOiVal
+                    ? this.pctChange(ceOiVal, ceOiVal - ceOiChangeVal)
+                    : null;
+            const peOiChangePercent =
+                peOiChangeVal != null && peOiVal
+                    ? this.pctChange(peOiVal, peOiVal - peOiChangeVal)
+                    : null;
+            const cePriceChgPct = this.pctChange(r.ce_ltp, prev?.ceLtp);
+            const pePriceChgPct = this.pctChange(r.pe_ltp, prev?.peLtp);
+            const ceDepth = this.estimateDepthQty(r.ce_volume ?? 0, ceOiVal, cePriceChgPct, r.strike);
+            const peDepth = this.estimateDepthQty(r.pe_volume ?? 0, peOiVal, pePriceChgPct, r.strike);
             return {
                 strike: r.strike,
                 iv: r.ce_iv ?? r.pe_iv ?? null,
                 ce: {
                     ltp: r.ce_ltp != null ? Number(r.ce_ltp) : null,
-                    changePercent: this.pctChange(r.ce_ltp, prev?.ceLtp),
-                    oi: r.ce_oi ?? 0,
-                    // Honest null, not a fabricated 0 — a row with no stored
-                    // oi_change (true for every live_option_ticks-sourced row
-                    // before the liveDayChain.js fix above) means "unknown",
-                    // not "confirmed no change". The frontend already renders
-                    // null as "-".
-                    oiChange: r.ce_oi_change ?? null,
+                    changePercent: cePriceChgPct,
+                    oi: ceOiVal,
+                    oiChange: ceOiChangeVal,
                     oiChangePercent: ceOiChangePercent,
                     volume: r.ce_volume ?? 0,
                     buyQty: r.ce_total_buy_qty != null ? Number(r.ce_total_buy_qty) : ceDepth.buyQty,
@@ -1055,13 +1107,13 @@ class OptionChainService {
                     gamma: r.ce_gamma ?? null,
                     theta: r.ce_theta ?? null,
                     vega: r.ce_vega ?? null,
-                    buildup: this.classifyBuildup(this.pctChange(r.ce_ltp, prev?.ceLtp), ceOiChangePercent),
+                    buildup: this.classifyBuildup(cePriceChgPct, ceOiChangePercent),
                 },
                 pe: {
                     ltp: r.pe_ltp != null ? Number(r.pe_ltp) : null,
-                    changePercent: this.pctChange(r.pe_ltp, prev?.peLtp),
-                    oi: r.pe_oi ?? 0,
-                    oiChange: r.pe_oi_change ?? null,
+                    changePercent: pePriceChgPct,
+                    oi: peOiVal,
+                    oiChange: peOiChangeVal,
                     oiChangePercent: peOiChangePercent,
                     volume: r.pe_volume ?? 0,
                     buyQty: r.pe_total_buy_qty != null ? Number(r.pe_total_buy_qty) : peDepth.buyQty,
@@ -1072,7 +1124,7 @@ class OptionChainService {
                     gamma: r.pe_gamma ?? null,
                     theta: r.pe_theta ?? null,
                     vega: r.pe_vega ?? null,
-                    buildup: this.classifyBuildup(this.pctChange(r.pe_ltp, prev?.peLtp), peOiChangePercent),
+                    buildup: this.classifyBuildup(pePriceChgPct, peOiChangePercent),
                 },
             };
         });
@@ -1095,6 +1147,12 @@ class OptionChainService {
         );
         const pcr = this.computePcr(mappedRows.map((r) => ({ ceOi: r.ce.oi, peOi: r.pe.oi })));
 
+        const tradeDateVal = rows[0]?.trade_date ? String(rows[0].trade_date).slice(0, 10) : null;
+        const tradeTimeVal = rows[0]?.trade_time || null;
+        const alertMsg = tradeDateVal
+            ? `Showing last trading day closing data (${tradeDateVal}${tradeTimeVal ? ` ${String(tradeTimeVal).slice(0, 5)}` : ""}).`
+            : "Showing last available closing snapshot.";
+
         return {
             symbol: displaySymbol,
             spotPrice,
@@ -1105,12 +1163,15 @@ class OptionChainService {
             pcr,
             expiries,
             selectedExpiry,
-            daysToExpiry: daysToExpiry(selectedExpiry, rows[0]?.trade_date || todayIstStr()),
+            daysToExpiry: daysToExpiry(selectedExpiry, tradeDateVal || todayIstStr()),
             rows: mappedRows,
             isHistorical: true,
+            isLastDayFallback: true,
+            dataAsOfDate: tradeDateVal,
+            dataAlert: alertMsg,
             timestamp: new Date().toISOString(),
-            tradeDate: rows[0]?.trade_date || null,
-            tradeTime: rows[0]?.trade_time || null,
+            tradeDate: tradeDateVal,
+            tradeTime: tradeTimeVal,
         };
     }
 

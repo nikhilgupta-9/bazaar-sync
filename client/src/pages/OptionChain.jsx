@@ -49,7 +49,7 @@ import {
     TbTrendingUp,
     TbTrendingDown,
 } from "react-icons/tb";
-import { FiMaximize2, FiTrash2, FiExternalLink, FiX, FiZap, FiBarChart2, FiStar, FiTrendingUp, FiDroplet, FiBriefcase, FiDownload, FiChevronDown } from "react-icons/fi";
+import { FiMaximize2, FiTrash2, FiExternalLink, FiX, FiZap, FiBarChart2, FiStar, FiTrendingUp, FiDroplet, FiBriefcase, FiDownload, FiChevronDown, FiAlertTriangle } from "react-icons/fi";
 import { SymbolLogo, getSymbolMeta, MCX_SYMBOLS } from "../utils/symbolIcons";
 import ThemeSelect from "../components/ThemeSelect";
 
@@ -486,7 +486,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     // actually added via Settings — narrower by default, exactly the
     // 2026-11-10 request.
     const tableMinWidth = useMemo(() => {
-        const CORE = 410; // Strike spine + CE/PE LTP with action slots + table borders
+        const CORE = 360; // Strike spine + CE/PE LTP with chart icon + table borders
         const PX = {
             epm: 60,
             buildup: 64,
@@ -1523,6 +1523,24 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                     </div>
                 )}
 
+                {/* Last Trading Day / Closing Data Alert Banner */}
+                {!error && data && (data.dataAlert || data.notice || data.isLastDayFallback || (viewMode === "live" && data.isHistorical)) && (
+                    <div
+                        role="status"
+                        className="flex items-start sm:items-center gap-2 rounded-[5px] border border-amber-400/50 bg-amber-50 dark:bg-amber-950/35 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300 shadow-2xs"
+                    >
+                        <FiAlertTriangle className="h-4 w-4 shrink-0 mt-0.5 sm:mt-0 text-amber-600 dark:text-amber-400" />
+                        <div className="min-w-0 leading-snug">
+                            <span className="font-bold">Closing Data Alert: </span>
+                            <span>
+                                {data.dataAlert ||
+                                    data.notice ||
+                                    `Live market data unavailable — showing last trading day closing data${data.dataAsOfDate || data.tradeDate ? ` (${data.dataAsOfDate || data.tradeDate})` : ""}.`}
+                            </span>
+                        </div>
+                    </div>
+                )}
+
                 {/* OPTION CHAIN DATA TABLE */}
                 <div className="oc-table-wrap rounded-[5px] border border-line bg-surface shadow-xs overflow-hidden flex-1 flex flex-col relative">
                     <style>{`
@@ -1712,20 +1730,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     const atmOffset = effectiveAtmStrike != null ? strike - effectiveAtmStrike : 0;
                                     const atmPct = effectiveAtmStrike ? ((atmOffset / effectiveAtmStrike) * 100).toFixed(1) : 0;
 
-                                    // Active leg check
-                                    const ceBuyActive = selectedLegs.some(
-                                        (l) => l.strike === strike && l.right === "CE" && l.type === "BUY"
-                                    );
-                                    const ceSellActive = selectedLegs.some(
-                                        (l) => l.strike === strike && l.right === "CE" && l.type === "SELL"
-                                    );
-                                    const peBuyActive = selectedLegs.some(
-                                        (l) => l.strike === strike && l.right === "PE" && l.type === "BUY"
-                                    );
-                                    const peSellActive = selectedLegs.some(
-                                        (l) => l.strike === strike && l.right === "PE" && l.type === "SELL"
-                                    );
-
                                     return (
                                         <tr
                                             key={strike}
@@ -1876,46 +1880,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                         }`}
                                                     >
                                                         <div className="flex items-center justify-end gap-1">
-                                                            {/* Action buttons (B, S, chart icon) visible on hover or if leg is active */}
-                                                            <div
-                                                                className={`flex items-center gap-0.5 sm:gap-1 transition-opacity duration-150 ${
-                                                                    ceBuyActive || ceSellActive
-                                                                        ? "opacity-100"
-                                                                        : "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-                                                                }`}
-                                                            >
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        toggleLeg(strike, "CE", "BUY", row.ce?.ltp);
-                                                                    }}
-                                                                    className={`h-5 w-5 rounded-[5px] text-micro font-black flex items-center justify-center transition-colors cursor-pointer ${
-                                                                        ceBuyActive
-                                                                            ? "bg-emerald-600 text-white shadow-2xs"
-                                                                            : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white"
-                                                                    }`}
-                                                                    title={`Buy ${strike} CE`}
-                                                                    aria-label={`Buy ${strike} CE`}
-                                                                >
-                                                                    B
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        toggleLeg(strike, "CE", "SELL", row.ce?.ltp);
-                                                                    }}
-                                                                    className={`h-5 w-5 rounded-[5px] text-micro font-black flex items-center justify-center transition-colors cursor-pointer ${
-                                                                        ceSellActive
-                                                                            ? "bg-rose-600 text-white shadow-2xs"
-                                                                            : "bg-rose-500/15 text-rose-700 dark:text-rose-400 hover:bg-rose-600 hover:text-white"
-                                                                    }`}
-                                                                    title={`Sell ${strike} CE`}
-                                                                    aria-label={`Sell ${strike} CE`}
-                                                                >
-                                                                    S
-                                                                </button>
+                                                            {/* Chart action icon */}
+                                                            <div className="flex items-center transition-opacity duration-150 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
                                                                 <button
                                                                     type="button"
                                                                     onClick={(e) => {
@@ -1936,15 +1902,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                                     <FiBarChart2 size={12} />
                                                                 </button>
                                                             </div>
-                                                            <span
-                                                                className={`tabular-nums ${
-                                                                    ceBuyActive
-                                                                        ? "text-emerald-600 dark:text-emerald-400 font-black underline"
-                                                                        : ceSellActive
-                                                                        ? "text-rose-600 dark:text-rose-400 font-black underline"
-                                                                        : "text-fg font-bold"
-                                                                }`}
-                                                            >
+                                                            <span className="tabular-nums text-fg font-bold">
                                                                 {fmtPrice(row.ce?.ltp)}
                                                             </span>
                                                         </div>
@@ -1989,64 +1947,18 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             {/* PUTS (PE) SIDE */}
                                             {(mobileView === "all" || mobileView === "pe") && (
                                                 <>
-                                                    {/* PE LTP with fixed-slot Buy/Sell/Chart controls (zero hover shift) */}
+                                                    {/* PE LTP with chart icon */}
                                                     <td
                                                         className={`relative px-1.5 sm:px-2.5 py-2 text-left font-bold border-r border-line whitespace-nowrap ${
                                                             peItm ? "bg-amber-500/[0.08] dark:bg-amber-400/[0.09]" : "bg-rose-500/[0.04]"
                                                         }`}
                                                     >
                                                         <div className="flex items-center justify-between gap-1 sm:gap-2">
-                                                            <span
-                                                                className={`tabular-nums ${
-                                                                    peBuyActive
-                                                                        ? "text-emerald-600 dark:text-emerald-400 font-black underline"
-                                                                        : peSellActive
-                                                                        ? "text-rose-600 dark:text-rose-400 font-black underline"
-                                                                        : "text-fg font-bold"
-                                                                }`}
-                                                            >
+                                                            <span className="tabular-nums text-fg font-bold">
                                                                 {fmtPrice(row.pe?.ltp)}
                                                             </span>
-                                                            {/* Action buttons (B, S, chart icon) */}
-                                                            <div
-                                                                className={`flex items-center gap-0.5 sm:gap-1 transition-opacity duration-150 ${
-                                                                    peBuyActive || peSellActive
-                                                                        ? "opacity-100"
-                                                                        : "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-                                                                }`}
-                                                            >
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        toggleLeg(strike, "PE", "BUY", row.pe?.ltp);
-                                                                    }}
-                                                                    className={`h-5 w-5 rounded-[5px] text-micro font-black flex items-center justify-center transition-colors cursor-pointer ${
-                                                                        peBuyActive
-                                                                            ? "bg-emerald-600 text-white shadow-2xs"
-                                                                            : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white"
-                                                                    }`}
-                                                                    title={`Buy ${strike} PE`}
-                                                                    aria-label={`Buy ${strike} PE`}
-                                                                >
-                                                                    B
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        toggleLeg(strike, "PE", "SELL", row.pe?.ltp);
-                                                                    }}
-                                                                    className={`h-5 w-5 rounded-[5px] text-micro font-black flex items-center justify-center transition-colors cursor-pointer ${
-                                                                        peSellActive
-                                                                            ? "bg-rose-600 text-white shadow-2xs"
-                                                                            : "bg-rose-500/15 text-rose-700 dark:text-rose-400 hover:bg-rose-600 hover:text-white"
-                                                                    }`}
-                                                                    title={`Sell ${strike} PE`}
-                                                                    aria-label={`Sell ${strike} PE`}
-                                                                >
-                                                                    S
-                                                                </button>
+                                                            {/* Chart action icon */}
+                                                            <div className="flex items-center transition-opacity duration-150 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
                                                                 <button
                                                                     type="button"
                                                                     onClick={(e) => {
