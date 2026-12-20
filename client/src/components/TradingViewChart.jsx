@@ -5,7 +5,10 @@ import { useEffect, useRef, useState, useCallback } from "react";
 // TradingView intervals dropdown, and full Order Flow Tools (Volume, Per-Candle Delta,
 // Big Trades, Footprint POC, Session Profile, MTF Analysis, Fixed Range VP, Hide Candles).
 import {
+    FiCalendar,
     FiChevronDown,
+    FiChevronLeft,
+    FiChevronRight,
     FiChevronUp,
     FiPlay,
     FiPause,
@@ -270,6 +273,7 @@ export default function TradingViewChart({
     const [candlesHidden, setCandlesHidden] = useState(() => !!persisted?.candlesHidden);
     const [footprintViewOpen, setFootprintViewOpen] = useState(() => !!persisted?.footprintViewOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
+    const [selectedDate, setSelectedDate] = useState("");
     const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
     const [activeStudies, setActiveStudies] = useState({});
     const [saveToast, setSaveToast] = useState("");
@@ -1136,6 +1140,60 @@ export default function TradingViewChart({
         };
     }, [libStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    const jumpToDate = useCallback(
+        (dateStr) => {
+            setSelectedDate(dateStr);
+            const chart = getActiveChart();
+            if (!chart || typeof chart.setVisibleRange !== "function") return;
+            if (!dateStr) {
+                if (typeof chart.resetData === "function") {
+                    try {
+                        chart.executeActionById?.("chartReset");
+                    } catch {
+                        /* safe */
+                    }
+                }
+                return;
+            }
+            const [yy, mm, dd] = dateStr.split("-").map(Number);
+            if (!yy || !mm || !dd) return;
+            const isDaily = /^(1D|1W|1M|3M|6M|12M)$/i.test(normalizedInterval);
+            let from;
+            let to;
+            if (isDaily) {
+                const endUtc = Math.floor(Date.UTC(yy, mm - 1, dd, 23, 59, 59) / 1000);
+                from = endUtc - 60 * 86400;
+                to = endUtc + 2 * 86400;
+            } else {
+                // Full IST trading session for chosen date (padded ±15m)
+                const istOffset = 19800;
+                from = Math.floor(Date.UTC(yy, mm - 1, dd, 9, 0, 0) / 1000) - istOffset;
+                to = Math.floor(Date.UTC(yy, mm - 1, dd, 15, 45, 0) / 1000) - istOffset;
+            }
+            try {
+                Promise.resolve(chart.setVisibleRange({ from, to })).catch(() => {});
+            } catch {
+                /* safe */
+            }
+        },
+        [getActiveChart, normalizedInterval]
+    );
+
+    const shiftSelectedDate = useCallback(
+        (deltaDays) => {
+            const base = selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
+                ? new Date(`${selectedDate}T00:00:00Z`)
+                : new Date();
+            base.setUTCDate(base.getUTCDate() + deltaDays);
+            const next = base.toISOString().slice(0, 10);
+            const todayIso = new Date(Date.now() + 19800 * 1000).toISOString().slice(0, 10);
+            jumpToDate(next > todayIso ? todayIso : next);
+        },
+        [selectedDate, jumpToDate]
+    );
+
+    const [todayIstIso] = useState(() => new Date(Date.now() + 19800 * 1000).toISOString().slice(0, 10));
+
     const activeOrderFlowCount = ORDER_FLOW_STUDIES.filter((o) => activeStudies[o.id] != null).length + (activeStudies.of_vr_vp != null ? 1 : 0);
     const enableAllOrderFlow = () => {
         for (const tool of ORDER_FLOW_STUDIES) {
@@ -1832,6 +1890,7 @@ export default function TradingViewChart({
                         <OrderFlowFootprintChart
                             symbol={cleanSymbol}
                             resolution={normalizedInterval}
+                            selectedDate={selectedDate}
                             layers={{
                                 showVolume:
                                     (ofUserVolume || (activeStudies.of_big_trades != null && activeStudies.of_footprint == null)) &&
@@ -1847,6 +1906,93 @@ export default function TradingViewChart({
                         />
                     </div>
                 )}
+            </div>
+
+            {/* Bottom Date / Calendar Selector Bar — visible on BOTH TradingView & Order Flow / Footprint */}
+            <div
+                className="font-tv flex flex-wrap items-center justify-between gap-2 border-t px-2.5 sm:px-3 py-1.5 text-xs shrink-0 z-20"
+                style={{
+                    backgroundColor: "var(--tv-tb-popup-bg)",
+                    borderColor: "var(--tv-tb-divider)",
+                    color: "var(--tv-tb-text)",
+                }}
+            >
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide shrink-0" style={{ color: "var(--tv-tb-text-muted)" }}>
+                        <FiCalendar size={12} className="text-emerald-500" />
+                        <span className="hidden sm:inline">Go to date</span>
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => shiftSelectedDate(-1)}
+                        title="Previous day"
+                        aria-label="Previous day"
+                        className="tv-btn h-6 w-6 shrink-0"
+                    >
+                        <FiChevronLeft size={14} />
+                    </button>
+                    <input
+                        type="date"
+                        value={selectedDate}
+                        max={todayIstIso}
+                        onChange={(e) => jumpToDate(e.target.value)}
+                        aria-label="Select chart date"
+                        className="h-6 rounded-[4px] border px-2 text-xs font-medium tabular-nums cursor-pointer focus:outline-none focus:border-emerald-500"
+                        style={{
+                            backgroundColor: "var(--tv-tb-bg)",
+                            borderColor: "var(--tv-tb-divider)",
+                            color: "var(--tv-tb-text)",
+                            colorScheme: isDark ? "dark" : "light",
+                        }}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => shiftSelectedDate(1)}
+                        title="Next day"
+                        aria-label="Next day"
+                        className="tv-btn h-6 w-6 shrink-0"
+                    >
+                        <FiChevronRight size={14} />
+                    </button>
+                    {[
+                        { label: "1D", days: 0 },
+                        { label: "1W", days: -7 },
+                        { label: "1M", days: -30 },
+                    ].map((preset) => (
+                        <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                                const d = new Date(Date.now() + 19800 * 1000);
+                                d.setUTCDate(d.getUTCDate() + preset.days);
+                                jumpToDate(d.toISOString().slice(0, 10));
+                            }}
+                            className="tv-btn h-6 px-2 text-[11px] font-medium shrink-0"
+                        >
+                            {preset.label}
+                        </button>
+                    ))}
+                    {selectedDate && (
+                        <button
+                            type="button"
+                            onClick={() => jumpToDate("")}
+                            className="inline-flex h-6 items-center gap-1 rounded-[4px] border px-2 text-[11px] font-semibold shrink-0 cursor-pointer"
+                            style={{
+                                borderColor: "rgba(0, 200, 83, 0.45)",
+                                backgroundColor: "rgba(0, 200, 83, 0.14)",
+                                color: isDark ? "#69f0ae" : "#00702e",
+                            }}
+                        >
+                            <FiX size={11} />
+                            Latest
+                        </button>
+                    )}
+                </div>
+                <div className="hidden md:flex items-center gap-2 text-[11px] tabular-nums" style={{ color: "var(--tv-tb-text-muted)" }}>
+                    <span>{footprintViewOpen ? "Order Flow Mode" : "Candlestick Mode"}</span>
+                    <span>•</span>
+                    <span>{selectedDate ? `Showing up to ${selectedDate}` : "Live / Latest bars"}</span>
+                </div>
             </div>
 
             <IndicatorsModal

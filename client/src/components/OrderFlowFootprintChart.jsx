@@ -330,6 +330,7 @@ function loadSavedOfSettings() {
 export default function OrderFlowFootprintChart({
     symbol = "NIFTY",
     resolution = "15",
+    selectedDate = "",
     layers = null,
     onClose,
 }) {
@@ -396,20 +397,26 @@ export default function OrderFlowFootprintChart({
         setLoading(true);
         setErr("");
         try {
-            const now = Math.floor(Date.now() / 1000);
-            const lookback = resolution === "1D" || resolution === "1W" ? 365 * 86400 : 12 * 86400;
+            const isDailyRes = resolution === "1D" || resolution === "1W";
+            const lookback = isDailyRes ? 365 * 86400 : 12 * 86400;
+            let toSec = Math.floor(Date.now() / 1000) + 86400;
+            if (selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
+                const [yy, mm, dd] = selectedDate.split("-").map(Number);
+                // Exact end of chosen IST calendar date (23:59:59 IST = 18:29:59 UTC)
+                toSec = Math.floor(Date.UTC(yy, mm - 1, dd, 18, 29, 59) / 1000);
+            }
             const qs = new URLSearchParams({
                 symbol,
                 resolution: String(resolution || "15"),
-                from: String(now - lookback),
-                to: String(now + 86400),
+                from: String(toSec - lookback),
+                to: String(toSec),
             });
             const res = await fetch(`${API_URL}/api/tv/history?${qs}`);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (data.s !== "ok" || !Array.isArray(data.t) || !data.t.length) {
                 setRawBars([]);
-                setErr("No bars available for this symbol/timeframe.");
+                setErr(selectedDate ? `No bars available up to ${selectedDate}.` : "No bars available for this symbol/timeframe.");
                 return;
             }
             const parsed = data.t.map((t, i) => ({
@@ -428,7 +435,7 @@ export default function OrderFlowFootprintChart({
         } finally {
             setLoading(false);
         }
-    }, [symbol, resolution]);
+    }, [symbol, resolution, selectedDate]);
 
     useEffect(() => {
         loadBars();

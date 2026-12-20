@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { FiBarChart2 } from "react-icons/fi";
 import { subscribeLiveTicks } from "../services/liveSocket";
 import { fetchIndexQuotes } from "../services/optionChainApi";
 import { formatPrice, formatPercent } from "../utils/format";
@@ -25,35 +26,35 @@ const EMPTY_INDICES = [
 const LIVE_SOCKET_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY"];
 const REST_REFRESH_MS = 15000;
 
-function TickerItem({ idx, onOpen }) {
+function TickerItem({ idx, onOpenChart }) {
     const hasChange = idx.change != null;
     const isPositive = hasChange && idx.change >= 0;
-    const isVix = idx.symbol === "INDIAVIX";
-    const targetUrl = isVix ? "/option-chain/nifty" : `/option-chain/${idx.symbol.toLowerCase()}`;
+    const chartUrl = `/historical-chart?symbol=${encodeURIComponent(idx.symbol)}`;
     return (
-        <a
-            href={targetUrl}
-            onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                e.preventDefault();
-                onOpen(targetUrl);
-            }}
-            title={`Open ${isVix ? "NIFTY" : idx.name} Option Chain`}
-            className="relative z-10 flex items-center gap-2 hover:bg-gray-800/80 rounded-md transition-colors group shrink-0 px-4 py-0.5 cursor-pointer pointer-events-auto"
-        >
-            <span className="pointer-events-none flex items-center gap-2">
-                <SymbolLogo symbol={idx.symbol} size="xs" />
-                <span className="font-semibold text-gray-200 group-hover:text-emerald-400 whitespace-nowrap">{idx.name}</span>
-                <span className="font-bold tabular-nums text-white whitespace-nowrap">{formatPrice(idx.price)}</span>
-                <span
-                    className={`flex items-center text-[0.75rem] tabular-nums font-semibold whitespace-nowrap ${
-                        !hasChange ? "text-gray-400" : isPositive ? "text-emerald-400" : "text-rose-400"
-                    }`}
-                >
-                    {hasChange ? `${isPositive ? "+" : ""}${idx.change.toFixed(2)}` : "—"} ({formatPercent(idx.pChange)})
-                </span>
+        <div className="relative z-10 flex items-center gap-2 hover:bg-gray-800/80 rounded-md transition-colors group shrink-0 px-4 py-0.5 select-none">
+            <SymbolLogo symbol={idx.symbol} size="xs" />
+            <span className="font-semibold text-gray-200 whitespace-nowrap">{idx.name}</span>
+            <span className="font-bold tabular-nums text-white whitespace-nowrap">{formatPrice(idx.price)}</span>
+            <span
+                className={`flex items-center text-[0.75rem] tabular-nums font-semibold whitespace-nowrap ${
+                    !hasChange ? "text-gray-400" : isPositive ? "text-emerald-400" : "text-rose-400"
+                }`}
+            >
+                {hasChange ? `${isPositive ? "+" : ""}${idx.change.toFixed(2)}` : "—"} ({formatPercent(idx.pChange)})
             </span>
-        </a>
+            <button
+                type="button"
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenChart(chartUrl);
+                }}
+                title={`Open ${idx.name} Candlestick Chart`}
+                aria-label={`Open ${idx.name} Candlestick Chart`}
+                className="inline-flex h-5 w-5 items-center justify-center rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 hover:bg-emerald-500 hover:text-white transition-all cursor-pointer opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 focus-visible:opacity-100 focus-visible:scale-100"
+            >
+                <FiBarChart2 size={12} strokeWidth={2.5} />
+            </button>
+        </div>
     );
 }
 
@@ -143,7 +144,7 @@ export default function MarketTickerBar() {
                 style={{ animationPlayState: paused ? "paused" : "running" }}
             >
                 {marqueeItems.map((idx, i) => (
-                    <TickerItem key={`${idx.symbol}-${i}`} idx={idx} onOpen={(url) => navigate(url)} />
+                    <TickerItem key={`${idx.symbol}-${i}`} idx={idx} onOpenChart={(url) => navigate(url)} />
                 ))}
             </div>
             <style>{`

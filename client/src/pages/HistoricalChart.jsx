@@ -37,6 +37,18 @@ export default function HistoricalChart() {
     const [showShortcutsModal, setShowShortcutsModal] = useState(false);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
 
+    // Sync symbol & market whenever URL query params change (e.g. clicking marquee chart icon)
+    const paramMarket = searchParams.get("market");
+    const paramSymbol = searchParams.get("symbol");
+    useEffect(() => {
+        if (paramMarket === "crypto" || paramMarket === "indian") {
+            setMarketType(paramMarket);
+        }
+        if (paramSymbol) {
+            setSymbol(paramSymbol.toUpperCase());
+        }
+    }, [paramMarket, paramSymbol]);
+
     useEffect(() => {
         fetchSymbolList()
             .then((res) => {
