@@ -1976,14 +1976,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                                 Max<br />Pain
                                                             </span>
                                                         )}
-                                                        {!isAtm && !isMaxPain && (isEpmLower || isEpmUpper) && (
-                                                            <span
-                                                                className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[0.5625rem] font-black text-purple-700 dark:text-purple-300 leading-none"
-                                                                title={`EPM ${isEpmUpper ? "upper" : "lower"} bound — sentiment-skewed expected-move band, not a forecast`}
-                                                            >
-                                                                EPM
-                                                            </span>
-                                                        )}
                                                     </div>
                                                     {columns.showAtmDistance && !isAtm && (
                                                         <span className="text-micro font-mono text-fg-subtle mt-0.5">
