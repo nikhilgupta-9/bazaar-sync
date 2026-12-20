@@ -77,7 +77,7 @@ describe("buildCustomIndicators", () => {
     const PineJS = makeFakePineJS(bars);
     const studies = buildCustomIndicators(PineJS);
 
-    test("returns all 11 documented studies (7 SMC/MTF + 4 Order Flow) with real metainfo ids", () => {
+    test("returns all 13 documented studies (7 SMC/MTF + 6 Order Flow) with real metainfo ids", () => {
         const ids = studies.map((s) => s.metainfo.id);
         expect(ids).toEqual([
             "fvg@bazaar-sync-1",
@@ -88,9 +88,11 @@ describe("buildCustomIndicators", () => {
             "mtf-ema@bazaar-sync-1",
             "mtf-sma@bazaar-sync-1",
             "order-flow-delta@bazaar-sync-1",
+            "order-flow-cvd@bazaar-sync-1",
             "order-flow-big-trades@bazaar-sync-1",
             "order-flow-footprint@bazaar-sync-1",
             "order-flow-session-vp@bazaar-sync-1",
+            "order-flow-absorption@bazaar-sync-1",
         ]);
     });
 

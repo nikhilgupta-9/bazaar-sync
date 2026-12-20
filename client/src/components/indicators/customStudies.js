@@ -721,6 +721,141 @@ function makeSessionProfileStudy(PineJS) {
     };
 }
 
+function makeCvdStudy(PineJS) {
+    const title = "AI Order Flow: Cumulative Volume Delta (CVD)";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "order-flow-cvd@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI CVD",
+            is_price_study: false,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "volume", precision: 0 },
+            plots: [
+                { id: "cvd", type: "line" },
+                { id: "zeroLine", type: "line" },
+            ],
+            defaults: {
+                styles: {
+                    cvd: { linestyle: 0, linewidth: 2, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#2962ff" },
+                    zeroLine: { linestyle: 2, linewidth: 1, plottype: 0, trackPrice: false, transparency: 40, visible: true, color: "#787b86" },
+                },
+                precision: 0,
+                inputs: {},
+            },
+            styles: {
+                cvd: { title: "CVD", histogramBase: 0, joinPoints: true },
+                zeroLine: { title: "Zero", histogramBase: 0, joinPoints: true },
+            },
+            inputs: [],
+        },
+        constructor: function () {
+            this._day = null;
+            this._prevTime = 0;
+            this._isDailyPlus = false;
+            this._cum = 0;
+            this._lastBarDelta = 0;
+            this.init = function () {
+                this._day = null;
+                this._prevTime = 0;
+                this._isDailyPlus = false;
+                this._cum = 0;
+                this._lastBarDelta = 0;
+            };
+            this.main = function (context) {
+                this._context = context;
+                const bar = readBar(context, PineJS);
+                const tMs = toEpochMs(bar.time);
+                const dk = istDateKey(tMs);
+                if (this._prevTime > 0 && tMs > this._prevTime && (tMs - this._prevTime) >= 18 * 3600 * 1000) {
+                    this._isDailyPlus = true;
+                }
+                const d = estimateBarDelta(bar);
+                if (tMs === this._prevTime) {
+                    this._cum = this._cum - this._lastBarDelta + d;
+                } else {
+                    if (!this._isDailyPlus && dk !== this._day) {
+                        this._day = dk;
+                        this._cum = 0;
+                    }
+                    this._prevTime = tMs;
+                    this._cum += d;
+                }
+                this._lastBarDelta = d;
+                return [this._cum, 0];
+            };
+        },
+    };
+}
+
+function makeAbsorptionStudy(PineJS) {
+    const title = "AI Order Flow: Absorption & Exhaustion";
+    return {
+        name: title,
+        metainfo: {
+            _metainfoVersion: 52,
+            id: "order-flow-absorption@bazaar-sync-1",
+            scriptIdPart: "",
+            name: title,
+            description: title,
+            shortDescription: "AI Absorption",
+            is_price_study: true,
+            is_hidden_study: false,
+            isCustomIndicator: true,
+            format: { type: "price", precision: 2 },
+            plots: [
+                { id: "bullAbsorb", type: "shapes" },
+                { id: "bearAbsorb", type: "shapes" },
+            ],
+            defaults: {
+                styles: {
+                    bullAbsorb: { color: "#00c853", transparency: 0, visible: true, plottype: "shape_diamond", location: "BelowBar" },
+                    bearAbsorb: { color: "#ff1744", transparency: 0, visible: true, plottype: "shape_diamond", location: "AboveBar" },
+                },
+                precision: 2,
+                inputs: { volMult: 1.6 },
+            },
+            styles: {
+                bullAbsorb: { title: "Bull Absorption" },
+                bearAbsorb: { title: "Bear Absorption" },
+            },
+            inputs: [
+                { id: "volMult", name: "Volume Multiplier", type: "float", defval: 1.6, min: 1.1, max: 5 },
+            ],
+        },
+        constructor: function () {
+            this._bars = [];
+            this.init = function () {
+                this._bars = [];
+            };
+            this.main = function (context, inputCallback) {
+                this._context = context;
+                const volMult = inputCallback(0) || 1.6;
+                const bar = readBar(context, PineJS);
+                upsertBar(this._bars, bar);
+                if (this._bars.length < 15) return [NaNValue, NaNValue];
+                const slice = this._bars.slice(-20);
+                const vol = effectiveVolume(bar);
+                const avgVol = slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length;
+                const range = Math.max(0.0001, bar.high - bar.low);
+                const body = Math.abs(bar.close - bar.open);
+                const isNarrowBody = body <= range * 0.4;
+                if (vol < avgVol * volMult || !isNarrowBody) return [NaNValue, NaNValue];
+                const lowerWick = Math.min(bar.open, bar.close) - bar.low;
+                const upperWick = bar.high - Math.max(bar.open, bar.close);
+                if (lowerWick > upperWick) return [1, NaNValue];
+                if (upperWick > lowerWick) return [NaNValue, 1];
+                return bar.close >= bar.open ? [1, NaNValue] : [NaNValue, 1];
+            };
+        },
+    };
+}
+
 export function buildCustomIndicators(PineJS) {
     return [
         makeFvgStudy(PineJS),
@@ -731,8 +866,10 @@ export function buildCustomIndicators(PineJS) {
         makeMtfStudy(PineJS, { id: "mtf-ema", name: "AI MTF EMA", shortDescription: "AI MTF EMA", compute: computeEMA, lengthInput: 20 }),
         makeMtfStudy(PineJS, { id: "mtf-sma", name: "AI MTF SMA", shortDescription: "AI MTF SMA", compute: computeSMA, lengthInput: 20 }),
         makePerCandleDeltaStudy(PineJS),
+        makeCvdStudy(PineJS),
         makeBigTradesStudy(PineJS),
         makeFootprintStudy(PineJS),
         makeSessionProfileStudy(PineJS),
+        makeAbsorptionStudy(PineJS),
     ];
 }

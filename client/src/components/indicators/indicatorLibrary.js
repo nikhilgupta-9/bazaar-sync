@@ -200,6 +200,15 @@ export const INDICATORS = [
         forceOverlay: false,
     },
     {
+        id: "of_cvd",
+        label: "AI CVD",
+        description: "Cumulative Volume Delta (session-anchored)",
+        category: "order_flow",
+        tvName: "AI Order Flow: Cumulative Volume Delta (CVD)",
+        custom: true,
+        forceOverlay: false,
+    },
+    {
         id: "of_big_trades",
         label: "AI Big Trades",
         description: "Institutional volume spike markers",
@@ -223,6 +232,15 @@ export const INDICATORS = [
         description: "Session Volume Profile (POC / VAH / VAL)",
         category: "order_flow",
         tvName: "AI Order Flow: Session Volume Profile",
+        custom: true,
+        forceOverlay: true,
+    },
+    {
+        id: "of_absorption",
+        label: "AI Absorption & Exhaustion",
+        description: "High-volume narrow-body absorption markers",
+        category: "order_flow",
+        tvName: "AI Order Flow: Absorption & Exhaustion",
         custom: true,
         forceOverlay: true,
     },
@@ -296,6 +314,33 @@ export const INDICATORS = [
         tvName: "AI MTF SMA",
         custom: true,
         forceOverlay: true,
+    },
+];
+
+export const INDICATOR_TEMPLATES = [
+    {
+        id: "order_flow_pro",
+        name: "Order Flow Pro",
+        description: "Volume, Per-Candle Delta, CVD, Big Trades, Footprint & Session Profile",
+        ids: ["volume_bars", "of_delta", "of_cvd", "of_big_trades", "of_footprint", "of_session_vp"],
+    },
+    {
+        id: "smart_money",
+        name: "Smart Money (SMC)",
+        description: "Fair Value Gap, Order Blocks, Market Structure & Prev Day H/L",
+        ids: ["fvg", "order_blocks", "structure", "prev_day_hl"],
+    },
+    {
+        id: "intraday_scalper",
+        name: "Intraday Scalper",
+        description: "VWAP, EMA, SuperTrend, RSI & Absorption markers",
+        ids: ["vwap", "ema", "supertrend", "rsi", "of_absorption"],
+    },
+    {
+        id: "momentum_volatility",
+        name: "Momentum & Volatility",
+        description: "Bollinger Bands, MACD, ATR & OBV",
+        ids: ["bollinger", "macd", "atr", "obv"],
     },
 ];
 
