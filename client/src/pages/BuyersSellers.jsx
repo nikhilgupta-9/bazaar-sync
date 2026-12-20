@@ -433,8 +433,8 @@ export default function BuyersSellers() {
                                                 LTP
                                             </th>
                                             <th className="px-2 py-2 text-center w-14">Buildup</th>
-                                            <th className="px-2 py-2 text-right w-24">Buy Qty</th>
-                                            <th className="px-2 py-2 text-right w-24">Sell Qty</th>
+                                            <th className="px-2 py-2 text-right w-24 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10">Buy Qty</th>
+                                            <th className="px-2 py-2 text-right w-24 text-rose-700 dark:text-rose-400 bg-rose-500/10">Sell Qty</th>
                                             <th className="px-2 py-2 text-center w-28">Depth Split</th>
                                             <th className="px-2 py-2 text-right w-24 border-r border-line">Imbalance</th>
                                         </>
@@ -448,8 +448,8 @@ export default function BuyersSellers() {
                                         <>
                                             <th className="px-2 py-2 text-left w-24 border-r border-line">Imbalance</th>
                                             <th className="px-2 py-2 text-center w-28">Depth Split</th>
-                                            <th className="px-2 py-2 text-left w-24">Buy Qty</th>
-                                            <th className="px-2 py-2 text-left w-24">Sell Qty</th>
+                                            <th className="px-2 py-2 text-left w-24 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10">Buy Qty</th>
+                                            <th className="px-2 py-2 text-left w-24 text-rose-700 dark:text-rose-400 bg-rose-500/10">Sell Qty</th>
                                             <th className="px-2 py-2 text-center w-14">Buildup</th>
                                             <th className="px-2.5 py-2 text-left text-rose-700 dark:text-rose-400 bg-rose-500/10 w-24 border-r border-line">
                                                 LTP
