@@ -654,14 +654,16 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     const effectiveAtmStrike = data?.atmStrike ?? null;
     const rawRows = useMemo(() => data?.rows || [], [data]);
 
-    // Compute max OI & top-3 Call/Put Volume ranks (StockMojo-style graded green/red shades)
-    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, filteredRows, totals } = useMemo(() => {
+    // Compute max OI & top-3 Call/Put Volume + OI Change ranks (StockMojo-style graded green/red shades)
+    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, ceOiChgRankMap, peOiChgRankMap, filteredRows, totals } = useMemo(() => {
         if (!rawRows.length) {
             return {
                 maxCeOi: 1,
                 maxPeOi: 1,
                 ceVolRankMap: new Map(),
                 peVolRankMap: new Map(),
+                ceOiChgRankMap: new Map(),
+                peOiChgRankMap: new Map(),
                 filteredRows: [],
                 totals: null,
             };
@@ -694,6 +696,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
         let totPeVol = 0;
         const ceVols = [];
         const peVols = [];
+        const ceOiChgs = [];
+        const peOiChgs = [];
 
         for (const r of rows) {
             const ceOi = Number(r.ce?.oi) || 0;
@@ -707,6 +711,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             if (peOi > maxPe) maxPe = peOi;
             if (ceVol > 0) ceVols.push({ strike: r.strike, vol: ceVol });
             if (peVol > 0) peVols.push({ strike: r.strike, vol: peVol });
+            if (Math.abs(ceOiChg) > 0) ceOiChgs.push({ strike: r.strike, vol: Math.abs(ceOiChg) });
+            if (Math.abs(peOiChg) > 0) peOiChgs.push({ strike: r.strike, vol: Math.abs(peOiChg) });
 
             totCeOi += ceOi;
             totPeOi += peOi;
@@ -732,6 +738,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             maxPeOi: maxPe || 1,
             ceVolRankMap: buildTop3Map(ceVols),
             peVolRankMap: buildTop3Map(peVols),
+            ceOiChgRankMap: buildTop3Map(ceOiChgs),
+            peOiChgRankMap: buildTop3Map(peOiChgs),
             filteredRows: rows,
             totals: {
                 ceOi: totCeOi,
@@ -1736,29 +1744,35 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     const atmOffset = effectiveAtmStrike != null ? strike - effectiveAtmStrike : 0;
                                     const atmPct = effectiveAtmStrike ? ((atmOffset / effectiveAtmStrike) * 100).toFixed(1) : 0;
 
-                                    // Top-3 Call (green) & Put (red) volume shade ranks (StockMojo-style)
+                                    // Top-3 Call (green) & Put (red) volume & OI Change shade ranks (StockMojo-style)
                                     const ceVolRank = ceVolRankMap.get(strike) || 0;
                                     const peVolRank = peVolRankMap.get(strike) || 0;
-                                    const ceVolShade =
-                                        ceVolRank === 1
+                                    const ceOiChgRank = ceOiChgRankMap.get(strike) || 0;
+                                    const peOiChgRank = peOiChgRankMap.get(strike) || 0;
+                                    const greenRankClass = (rank, isItm) =>
+                                        rank === 1
                                             ? "bg-emerald-600/35 dark:bg-emerald-500/40 text-emerald-950 dark:text-emerald-50 font-black ring-1 ring-inset ring-emerald-500/55"
-                                            : ceVolRank === 2
+                                            : rank === 2
                                             ? "bg-emerald-500/22 dark:bg-emerald-500/25 text-emerald-900 dark:text-emerald-200 font-bold"
-                                            : ceVolRank === 3
+                                            : rank === 3
                                             ? "bg-emerald-500/12 dark:bg-emerald-500/14 text-emerald-800 dark:text-emerald-300 font-bold"
-                                            : ceItm
+                                            : isItm
                                             ? "font-bold text-fg-muted bg-amber-500/[0.045] dark:bg-amber-400/[0.06]"
                                             : "font-bold text-fg-muted";
-                                    const peVolShade =
-                                        peVolRank === 1
+                                    const redRankClass = (rank, isItm) =>
+                                        rank === 1
                                             ? "bg-rose-600/35 dark:bg-rose-500/40 text-rose-950 dark:text-rose-50 font-black ring-1 ring-inset ring-rose-500/55"
-                                            : peVolRank === 2
+                                            : rank === 2
                                             ? "bg-rose-500/22 dark:bg-rose-500/25 text-rose-900 dark:text-rose-200 font-bold"
-                                            : peVolRank === 3
+                                            : rank === 3
                                             ? "bg-rose-500/12 dark:bg-rose-500/14 text-rose-800 dark:text-rose-300 font-bold"
-                                            : peItm
+                                            : isItm
                                             ? "font-bold text-fg-muted bg-amber-500/[0.045] dark:bg-amber-400/[0.06]"
                                             : "font-bold text-fg-muted";
+                                    const ceVolShade = greenRankClass(ceVolRank, ceItm);
+                                    const peVolShade = redRankClass(peVolRank, peItm);
+                                    const ceOiChgBg = ceOiChgRank ? greenRankClass(ceOiChgRank, false) : ceItm ? "bg-amber-500/[0.045] dark:bg-amber-400/[0.06]" : "";
+                                    const peOiChgBg = peOiChgRank ? redRankClass(peOiChgRank, false) : peItm ? "bg-amber-500/[0.045] dark:bg-amber-400/[0.06]" : "";
 
                                     return (
                                         <tr
@@ -1858,13 +1872,18 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.oiChange && (
                                                         <td
+                                                            title={ceOiChgRank ? `#${ceOiChgRank} Highest Call OI Change` : undefined}
                                                             className={`px-2.5 py-2 text-right font-bold whitespace-nowrap ${
-                                                                row.ce?.oiChange > 0
-                                                                    ? "text-up"
-                                                                    : row.ce?.oiChange < 0
-                                                                    ? "text-down"
-                                                                    : "text-fg-muted"
-                                                            } ${ceItm ? "bg-amber-500/[0.045] dark:bg-amber-400/[0.06]" : ""}`}
+                                                                ceOiChgRank
+                                                                    ? ceOiChgBg
+                                                                    : `${
+                                                                          row.ce?.oiChange > 0
+                                                                              ? "text-up"
+                                                                              : row.ce?.oiChange < 0
+                                                                              ? "text-down"
+                                                                              : "text-fg-muted"
+                                                                      } ${ceOiChgBg}`
+                                                            }`}
                                                         >
                                                             <span className="inline-flex items-baseline gap-1">
                                                                 <span>
@@ -1873,7 +1892,11 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                                         : "-"}
                                                                 </span>
                                                                 {row.ce?.oiChange != null && (
-                                                                    <span className="text-micro font-semibold text-fg-subtle">
+                                                                    <span
+                                                                        className={`text-micro font-semibold ${
+                                                                            ceOiChgRank ? "opacity-90" : "text-fg-subtle"
+                                                                        }`}
+                                                                    >
                                                                         ({row.ce.oiChange > 0 ? "+" : ""}
                                                                         {fmtQty(row.ce.oiChange)})
                                                                     </span>
@@ -1909,8 +1932,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                         }`}
                                                     >
                                                         <div className="flex items-center justify-end gap-1">
-                                                            {/* Chart action icon */}
-                                                            <div className="flex items-center transition-opacity duration-150 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                                                            {/* Chart action icon — dark high-contrast badge with bright white icon */}
+                                                            <div className="flex items-center shrink-0">
                                                                 <button
                                                                     type="button"
                                                                     onClick={(e) => {
@@ -1924,11 +1947,11 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                                             peBuildup: row.pe?.buildup,
                                                                         });
                                                                     }}
-                                                                    className="h-5 w-5 rounded-[5px] flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-surface-raised transition-colors cursor-pointer"
+                                                                    className="h-5 w-5 rounded-[5px] flex items-center justify-center bg-slate-900 text-white border border-slate-600 hover:bg-emerald-600 dark:bg-slate-950 dark:text-white dark:border-white/35 dark:hover:bg-emerald-500 shadow-xs transition-colors cursor-pointer"
                                                                     title="Open Contract Chart"
                                                                     aria-label={`Chart ${strike} CE`}
                                                                 >
-                                                                    <FiBarChart2 size={12} />
+                                                                    <FiBarChart2 size={13} strokeWidth={2.5} />
                                                                 </button>
                                                             </div>
                                                             <span className="tabular-nums text-fg font-bold">
@@ -1986,8 +2009,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             <span className="tabular-nums text-fg font-bold">
                                                                 {fmtPrice(row.pe?.ltp)}
                                                             </span>
-                                                            {/* Chart action icon */}
-                                                            <div className="flex items-center transition-opacity duration-150 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                                                            {/* Chart action icon — dark high-contrast badge with bright white icon */}
+                                                            <div className="flex items-center shrink-0">
                                                                 <button
                                                                     type="button"
                                                                     onClick={(e) => {
@@ -2001,11 +2024,11 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                                             peBuildup: row.pe?.buildup,
                                                                         });
                                                                     }}
-                                                                    className="h-5 w-5 rounded-[5px] flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-surface-raised transition-colors cursor-pointer"
+                                                                    className="h-5 w-5 rounded-[5px] flex items-center justify-center bg-slate-900 text-white border border-slate-600 hover:bg-rose-600 dark:bg-slate-950 dark:text-white dark:border-white/35 dark:hover:bg-rose-500 shadow-xs transition-colors cursor-pointer"
                                                                     title="Open Contract Chart"
                                                                     aria-label={`Chart ${strike} PE`}
                                                                 >
-                                                                    <FiBarChart2 size={12} />
+                                                                    <FiBarChart2 size={13} strokeWidth={2.5} />
                                                                 </button>
                                                             </div>
                                                         </div>
@@ -2033,13 +2056,18 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.oiChange && (
                                                         <td
+                                                            title={peOiChgRank ? `#${peOiChgRank} Highest Put OI Change` : undefined}
                                                             className={`px-2.5 py-2 text-left font-bold whitespace-nowrap ${
-                                                                row.pe?.oiChange > 0
-                                                                    ? "text-up"
-                                                                    : row.pe?.oiChange < 0
-                                                                    ? "text-down"
-                                                                    : "text-fg-muted"
-                                                            } ${peItm ? "bg-amber-500/[0.045] dark:bg-amber-400/[0.06]" : ""}`}
+                                                                peOiChgRank
+                                                                    ? peOiChgBg
+                                                                    : `${
+                                                                          row.pe?.oiChange > 0
+                                                                              ? "text-up"
+                                                                              : row.pe?.oiChange < 0
+                                                                              ? "text-down"
+                                                                              : "text-fg-muted"
+                                                                      } ${peOiChgBg}`
+                                                            }`}
                                                         >
                                                             <span className="inline-flex items-baseline gap-1">
                                                                 <span>
@@ -2048,7 +2076,11 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                                         : "-"}
                                                                 </span>
                                                                 {row.pe?.oiChange != null && (
-                                                                    <span className="text-micro font-semibold text-fg-subtle">
+                                                                    <span
+                                                                        className={`text-micro font-semibold ${
+                                                                            peOiChgRank ? "opacity-90" : "text-fg-subtle"
+                                                                        }`}
+                                                                    >
                                                                         ({row.pe.oiChange > 0 ? "+" : ""}
                                                                         {fmtQty(row.pe.oiChange)})
                                                                     </span>
