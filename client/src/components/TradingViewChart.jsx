@@ -1724,11 +1724,10 @@ export default function TradingViewChart({
             <div className="relative flex-1 flex flex-col min-h-0 w-full overflow-hidden">
                 <div id={containerId} ref={containerRef} style={{ height: "100%", width: "100%" }} className="flex-1 h-full w-full" />
                 {footprintViewOpen && (
-                    /* Keep TradingView's left drawing toolbar (~56px) and bottom range bar (~38px) visible & interactive */
-                    <div
-                        className="absolute top-0 right-0 left-0 sm:left-[56px] bottom-0 sm:bottom-[38px] z-10 border-l border-b"
-                        style={{ borderColor: "var(--tv-tb-divider)" }}
-                    >
+                    /* Full takeover — the native TradingView chart (candles, its own
+                       left drawing toolbar, bottom range bar) must not show through
+                       around the edges while the order-flow/footprint view is open. */
+                    <div className="absolute inset-0 z-10">
                         <OrderFlowFootprintChart
                             symbol={cleanSymbol}
                             resolution={normalizedInterval}
