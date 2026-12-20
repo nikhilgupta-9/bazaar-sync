@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { FiSearch, FiX, FiChevronDown } from "react-icons/fi";
 import { optionTicker, formatReadableContract } from "../lib/tvDatafeed";
+import { MCX_SYMBOLS } from "../utils/symbolIcons";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
@@ -13,7 +14,7 @@ const SEARCH_TABS = [
     { id: "crypto", label: "Crypto" },
 ];
 
-const FNO_UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
+const FNO_UNDERLYINGS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", ...MCX_SYMBOLS];
 
 export default function SymbolSearchModal({ open, currentSymbol = "NIFTY", onClose, onSelect }) {
     const [tab, setTab] = useState("");

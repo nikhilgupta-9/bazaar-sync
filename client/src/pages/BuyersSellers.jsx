@@ -128,6 +128,7 @@ export default function BuyersSellers() {
                     setSymbolList({
                         indices: res.indices || FALLBACK_SYMBOLS.indices,
                         stocks: res.stocks || [],
+                        mcx: res.mcx || [],
                     });
                 }
             })

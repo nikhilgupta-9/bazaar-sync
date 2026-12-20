@@ -465,7 +465,13 @@ export default function StrategyBuilder() {
 
     useEffect(() => {
         fetchSymbolList()
-            .then((res) => setSymbolList({ indices: res.indices?.length ? res.indices : DEFAULT_FAVORITES, stocks: res.stocks || [] }))
+            .then((res) =>
+                setSymbolList({
+                    indices: res.indices?.length ? res.indices : DEFAULT_FAVORITES,
+                    stocks: res.stocks || [],
+                    mcx: res.mcx?.length ? res.mcx : MCX_SYMBOLS,
+                })
+            )
             .catch(() => { /* keep the fallback list */ });
     }, []);
 
@@ -486,8 +492,8 @@ export default function StrategyBuilder() {
         [symbolList, pickerQuery]
     );
     const filteredMcx = useMemo(
-        () => MCX_SYMBOLS.filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
-        [pickerQuery]
+        () => (symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
+        [symbolList, pickerQuery]
     );
 
     function toggleCategory(key) {
@@ -1219,7 +1225,7 @@ export default function StrategyBuilder() {
                                         <>
                                             <div className="sticky top-[41px] z-10 flex border-b border-gray-100 dark:border-white/10 bg-white dark:bg-surface">
                                                 <SymbolTab icon={FiTrendingUp} label="Index" count={symbolList.indices.length} active={expandedCategory === "index"} onClick={() => toggleCategory("index")} />
-                                                <SymbolTab icon={FiDroplet} label="MCX" count={MCX_SYMBOLS.length} active={expandedCategory === "mcx"} onClick={() => toggleCategory("mcx")} />
+                                                <SymbolTab icon={FiDroplet} label="MCX" count={(symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).length} active={expandedCategory === "mcx"} onClick={() => toggleCategory("mcx")} />
                                                 <SymbolTab icon={FiBriefcase} label="Stocks" count={symbolList.stocks.length} active={expandedCategory === "stocks"} onClick={() => toggleCategory("stocks")} />
                                             </div>
                                             <div className="py-1">

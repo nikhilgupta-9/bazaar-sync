@@ -135,8 +135,8 @@ export default function SymbolPickerDropdown({
         [symbolList, query]
     );
     const filteredMcx = useMemo(
-        () => MCX_SYMBOLS.filter((s) => s.toLowerCase().includes(query.toLowerCase())),
-        [query]
+        () => (symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).filter((s) => s.toLowerCase().includes(query.toLowerCase())),
+        [symbolList, query]
     );
 
     function toggleFavorite(sym) {
@@ -173,7 +173,18 @@ export default function SymbolPickerDropdown({
                 )}
                 <button
                     type="button"
-                    onClick={() => setOpen((v) => !v)}
+                    onClick={() => {
+                        setOpen((v) => {
+                            const opening = !v;
+                            if (opening) {
+                                const mcxList = symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS;
+                                if (mcxList.includes(upperSym)) setActiveTab("mcx");
+                                else if ((symbolList.stocks || []).includes(upperSym)) setActiveTab("stocks");
+                                else setActiveTab("index");
+                            }
+                            return opening;
+                        });
+                    }}
                     aria-expanded={open}
                     aria-label="Select symbol"
                     className="font-bold text-xs text-fg flex items-center gap-1 cursor-pointer pr-1 transition hover:text-emerald-600 dark:hover:text-emerald-400"

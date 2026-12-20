@@ -26,6 +26,17 @@ const { impliedVolatility, greeks, RISK_FREE_RATE } = require("../utils/blackSch
 const liveDayChain = require("../services/liveDayChain");
 const marketCache = require("../services/marketCache");
 const nseHolidayService = require("../services/nseHolidayService");
+const mcxOptionChainService = require("../services/mcxOptionChainService");
+
+function mcxBarTime(bar) {
+    return new Date(bar.t * 1000).toISOString().slice(11, 19);
+}
+
+async function getMcxBarsForDate(symbol, date) {
+    const all = await mcxOptionChainService.getMcxUnderlyingBars(symbol, true);
+    const bars = all.filter((b) => b.day === date).sort((a, b) => a.t - b.t);
+    return { all, bars };
+}
 
 // GET /api/simulator/holidays?years=2023,2026 — {date: holidayName} map for
 // the requested years, used by the calendar popover's holiday tooltip/color.
@@ -315,6 +326,22 @@ async function listDates(req, res) {
         const symbol = resolveSymbol(req, res);
         if (!symbol) return;
 
+        if (mcxOptionChainService.isMcxSymbol(symbol)) {
+            const bars = await mcxOptionChainService.getMcxUnderlyingBars(symbol, true);
+            const dates = [...new Set(bars.map((b) => b.day).filter(Boolean))].sort().reverse();
+            const dateStatus = {};
+            for (const d of dates) dateStatus[d] = "full";
+            return res.json({
+                v: DATES_PAYLOAD_VERSION,
+                symbol,
+                isMcx: true,
+                dates,
+                sparseDates: [],
+                allDates: dates,
+                dateStatus,
+            });
+        }
+
         const cached = datesCache.get(symbol);
         if (cached && cached.payload?.v === DATES_PAYLOAD_VERSION) {
             // Stale-while-revalidate: answer instantly, refresh in the
@@ -389,6 +416,20 @@ async function getFuturesAt(symbol, date, time) {
 async function getFuturesList(req, res) {
     const symbol = resolveSymbol(req, res);
     if (!symbol) return;
+    if (mcxOptionChainService.isMcxSymbol(symbol)) {
+        try {
+            const chain = await mcxOptionChainService.getMcxOptionChain(symbol);
+            const futures = (chain.futures || []).map((f) => ({
+                expiry: f.expiry,
+                ltp: f.price != null ? Number(f.price) : null,
+                oi: f.oi != null ? Number(f.oi) : null,
+            }));
+            return res.json({ futures });
+        } catch (err) {
+            console.error("[simulator/futures/mcx] failed:", err.message);
+            return res.status(500).json({ error: "Failed to load MCX futures list" });
+        }
+    }
     const { date, time } = req.query;
     if (!date || !time) {
         return res.status(400).json({ error: "date and time are required" });
@@ -465,6 +506,84 @@ async function getChainAtTime(req, res) {
         if (!symbol) return;
         const { date, expiry, time } = req.query;
         if (!date) return res.status(400).json({ error: "date is required (see /api/simulator/dates/:symbol)" });
+
+        if (mcxOptionChainService.isMcxSymbol(symbol)) {
+            const [chain, { bars }] = await Promise.all([
+                mcxOptionChainService.getMcxOptionChain(symbol, expiry || undefined),
+                getMcxBarsForDate(symbol, date),
+            ]);
+            const times = bars.map(mcxBarTime);
+            let selectedTime = times[0] || "09:00:00";
+            if (time && times.includes(time)) selectedTime = time;
+            else if (time && times.length) selectedTime = [...times].reverse().find((t) => t <= time) || times[0];
+            const bar = bars.find((b) => mcxBarTime(b) === selectedTime) || bars[bars.length - 1] || null;
+            const spotOpen = bars[0]?.o ?? chain.spotPrevClose ?? chain.spotPrice ?? null;
+            const spotPrice = bar?.c ?? chain.spotPrice ?? null;
+            const spotChange = spotPrice != null && spotOpen != null ? Number((spotPrice - spotOpen).toFixed(2)) : chain.spotChange ?? 0;
+            const spotChangePct =
+                spotPrice != null && spotOpen != null && spotOpen > 0
+                    ? Number((((spotPrice - spotOpen) / spotOpen) * 100).toFixed(2))
+                    : chain.spotChangePercent ?? 0;
+            const rows = (chain.rows || []).map((r) => ({
+                strike: r.strike,
+                ce: {
+                    ltp: r.ce?.ltp ?? null,
+                    oi: r.ce?.oi ?? null,
+                    oiChange: r.ce?.oiChange ?? null,
+                    iv: r.ce?.iv ?? null,
+                    volume: r.ce?.volume ?? null,
+                    delta: r.ce?.delta ?? null,
+                    gamma: r.ce?.gamma ?? null,
+                    theta: r.ce?.theta ?? null,
+                    vega: r.ce?.vega ?? null,
+                },
+                pe: {
+                    ltp: r.pe?.ltp ?? null,
+                    oi: r.pe?.oi ?? null,
+                    oiChange: r.pe?.oiChange ?? null,
+                    iv: r.pe?.iv ?? null,
+                    volume: r.pe?.volume ?? null,
+                    delta: r.pe?.delta ?? null,
+                    gamma: r.pe?.gamma ?? null,
+                    theta: r.pe?.theta ?? null,
+                    vega: r.pe?.vega ?? null,
+                },
+            }));
+            const futPrice = chain.futurePrice ?? spotPrice;
+            const futBasis = futPrice != null && spotPrice != null ? Number((futPrice - spotPrice).toFixed(2)) : 0;
+            const futBasisPct = futPrice != null && spotPrice != null && spotPrice > 0 ? Number((((futPrice - spotPrice) / spotPrice) * 100).toFixed(2)) : 0;
+            return res.json({
+                symbol,
+                isMcx: true,
+                exchange: "MCX",
+                date,
+                expiries: chain.expiries || [],
+                selectedExpiry: chain.selectedExpiry || expiry || "",
+                times: times.length ? times : [selectedTime],
+                selectedTime,
+                spotPrice,
+                spotStored: spotPrice,
+                spotSource: bars.length ? "upstox_mcx_1m" : "upstox_mcx_live",
+                spotOpen,
+                spotChange,
+                spotChangePct,
+                futPrice,
+                futExpiry: chain.futureExpiry || chain.selectedExpiry || null,
+                futSource: "upstox_mcx",
+                futBasis,
+                futBasisPct,
+                vix: null,
+                vixSource: "none",
+                vixOpen: null,
+                vixChange: 0,
+                vixChangePct: 0,
+                lotSize: chain.lotSize || 1,
+                atmStrike: chain.atmStrike ?? findAtm(rows.map((r) => r.strike), spotPrice),
+                maxPainStrike: chain.maxPainStrike ?? computeMaxPain(rows.map((r) => ({ strike: r.strike, ceOi: r.ce.oi, peOi: r.pe.oi }))),
+                pcr: chain.pcr ?? computePcr(rows.map((r) => ({ ceOi: r.ce.oi, peOi: r.pe.oi }))),
+                rows,
+            });
+        }
 
         let [expiryRows] = await pool.query(
             `SELECT DISTINCT expiry FROM option_chain_history USE INDEX (idx_sym_date_expiry) WHERE symbol = ? AND trade_date = ? ORDER BY expiry ASC`,
@@ -822,6 +941,102 @@ async function replay(req, res) {
             }
         }
 
+        if (mcxOptionChainService.isMcxSymbol(symbol)) {
+            const [chain, { bars: undBars }] = await Promise.all([
+                mcxOptionChainService.getMcxOptionChain(symbol, expiry),
+                getMcxBarsForDate(symbol, date),
+            ]);
+            const lotSize = chain.lotSize || 1;
+            const times = undBars.map(mcxBarTime);
+            if (!times.length) {
+                return res.status(404).json({ error: `No MCX intraday bars for ${symbol} on ${date}` });
+            }
+            const spotByTime = new Map(undBars.map((b) => [mcxBarTime(b), b.c]));
+            const entryTime =
+                requestedEntryTime && times.includes(requestedEntryTime)
+                    ? requestedEntryTime
+                    : (requestedEntryTime && [...times].reverse().find((t) => t <= requestedEntryTime)) || times[0];
+
+            const chainByStrike = new Map((chain.rows || []).map((r) => [Number(r.strike), r]));
+            const legBars = await Promise.all(
+                legs.map(async (leg) => {
+                    const strike = Number(leg.strike);
+                    const right = leg.type === "CE" ? "CE" : "PE";
+                    const bars = await mcxOptionChainService
+                        .getMcxContractBars({ underlying: symbol, expiry, strike, right }, true)
+                        .catch(() => []);
+                    const dayBars = bars.filter((b) => b.day === date).sort((a, b) => a.t - b.t);
+                    const byTime = new Map(dayBars.map((b) => [mcxBarTime(b), b]));
+                    const snapRow = chainByStrike.get(strike);
+                    const snapLtp = snapRow ? Number(right === "CE" ? snapRow.ce?.ltp : snapRow.pe?.ltp) : null;
+                    return { byTime, snapLtp: Number.isFinite(snapLtp) && snapLtp > 0 ? snapLtp : null };
+                })
+            );
+
+            const lastKnown = legBars.map((lb) => {
+                let first = null;
+                for (const t of times) {
+                    const b = lb.byTime.get(t);
+                    if (b?.c != null) {
+                        first = b.c;
+                        break;
+                    }
+                }
+                return first ?? lb.snapLtp;
+            });
+
+            const legsWithEntry = legs.map((leg, i) => {
+                const strike = Number(leg.strike);
+                const qty = Math.max(1, Number(leg.qty) || 1);
+                let entryPrice = null;
+                for (const t of times) {
+                    if (t > entryTime) break;
+                    const b = legBars[i].byTime.get(t);
+                    if (b?.c != null) entryPrice = b.c;
+                }
+                if (entryPrice == null) entryPrice = lastKnown[i];
+                return {
+                    strike,
+                    type: leg.type,
+                    action: leg.action,
+                    qty,
+                    entryPrice,
+                    slPercent: leg.slPercent != null ? Number(leg.slPercent) : null,
+                    tgPercent: leg.tgPercent != null ? Number(leg.tgPercent) : null,
+                    exitTime: null,
+                    exitReason: null,
+                    exitPrice: null,
+                };
+            });
+
+            const runningPrices = [...lastKnown];
+            const series = times.map((t) => {
+                const spot = spotByTime.get(t) ?? null;
+                if (t < entryTime) return { time: t, spot, pnl: null, volume: null, oi: null };
+                let pnl = 0;
+                let volume = 0;
+                let anyMissing = false;
+                legsWithEntry.forEach((leg, i) => {
+                    const b = legBars[i].byTime.get(t);
+                    if (b?.c != null) {
+                        runningPrices[i] = b.c;
+                        volume += Number(b.v || 0);
+                    }
+                    const price = runningPrices[i];
+                    if (price == null || leg.entryPrice == null) {
+                        anyMissing = true;
+                        return;
+                    }
+                    const diff = leg.action === "buy" ? price - leg.entryPrice : leg.entryPrice - price;
+                    pnl += diff * leg.qty * lotSize;
+                });
+                if (anyMissing) return { time: t, spot, pnl: null, volume: null, oi: null };
+                return { time: t, spot, pnl: Number(pnl.toFixed(2)), volume, oi: 0 };
+            });
+
+            return res.json({ symbol, isMcx: true, date, expiry, entryTime, lotSize, legs: legsWithEntry, series });
+        }
+
         const strikes = [...new Set(legs.map((l) => Number(l.strike)))];
 
         // Real lot size AS OF `date` (see getChainAtTime above) — every leg's
@@ -1056,6 +1271,22 @@ async function getCandles(req, res) {
         if (!symbol) return;
         const { date } = req.query;
         if (!date) return res.status(400).json({ error: "date is required (see /api/simulator/dates/:symbol)" });
+
+        if (mcxOptionChainService.isMcxSymbol(symbol)) {
+            const { bars } = await getMcxBarsForDate(symbol, date);
+            if (!bars.length) {
+                return res.status(404).json({ error: `No MCX candle data for ${symbol} on ${date}` });
+            }
+            const candles = bars.map((b) => ({
+                time: mcxBarTime(b),
+                open: Number(b.o),
+                high: Number(b.h),
+                low: Number(b.l),
+                close: Number(b.c),
+                volume: b.v != null ? Number(b.v) : null,
+            }));
+            return res.json({ symbol, date, isMcx: true, candles });
+        }
 
         const [rows] = await pool.query(
             `SELECT trade_time, open, high, low, close, volume FROM ohlcv_data

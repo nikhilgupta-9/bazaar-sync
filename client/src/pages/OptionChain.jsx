@@ -347,8 +347,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
         [symbolList, pickerQuery]
     );
     const filteredMcx = useMemo(
-        () => MCX_SYMBOLS.filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
-        [pickerQuery]
+        () => (symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
+        [symbolList, pickerQuery]
     );
 
     // Column Settings state
@@ -1070,7 +1070,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                         {filteredMcx.length > 0 && (
                                                             <SymbolCategoryGroup icon={FiDroplet} label="MCX">
                                                                 {filteredMcx.map((s) => (
-                                                                    <SymbolOption key={s} sym={s} active={s === symbol.toUpperCase()} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} disabled />
+                                                                    <SymbolOption key={s} sym={s} active={s === symbol.toUpperCase()} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
                                                                 ))}
                                                             </SymbolCategoryGroup>
                                                         )}
@@ -1099,7 +1099,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                                 ))}
                                                             {expandedCategory === "mcx" &&
                                                                 filteredMcx.map((s) => (
-                                                                    <SymbolOption key={s} sym={s} active={s === symbol.toUpperCase()} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} disabled />
+                                                                    <SymbolOption key={s} sym={s} active={s === symbol.toUpperCase()} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
                                                                 ))}
                                                             {expandedCategory === "stocks" &&
                                                                 filteredStocks.map((s) => (

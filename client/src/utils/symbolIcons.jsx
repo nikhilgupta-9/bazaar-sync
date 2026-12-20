@@ -9,14 +9,13 @@ import React from "react";
 
 // Theme-consistent badge tones, one per category (bazaar-ui rules.md §3):
 // Index -> blue (info/neutral accent), Volatility -> amber (warning/highlight),
-// MCX -> neutral gray (these aren't tradeable yet — see MCX_SYMBOLS below,
-// so they deliberately don't get a "live" brand colour), Stocks -> emerald
-// (the app's one brand/primary colour). Same 4 tones everywhere, not a
-// different hand-picked shade per company.
+// MCX -> warm orange (active live commodity feeds — see MCX_SYMBOLS below),
+// Stocks -> emerald (the app's one brand/primary colour). Same 4 tones
+// everywhere, not a different hand-picked shade per company.
 const TYPE_TONE = {
     Index: "bg-blue-600 text-white",
     Volatility: "bg-amber-600 text-white",
-    MCX: "bg-surface-raised text-fg-subtle",
+    MCX: "bg-orange-600 text-white",
     Stock: "bg-emerald-600 text-white",
 };
 

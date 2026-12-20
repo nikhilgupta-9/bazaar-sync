@@ -14,7 +14,7 @@ import {
     FiArrowDown,
 } from "react-icons/fi";
 import { fetchSymbolList, fetchEpmAnalysis } from "../services/optionChainApi";
-import { SymbolLogo } from "../utils/symbolIcons";
+import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
 import { formatPrice, formatRupees } from "../utils/format";
 import { daysUntilExpiry } from "../utils/blackScholes";
 import { computeGreekEpc, estimateOneSigmaSpotMove } from "../utils/epmGreekMath";
@@ -92,7 +92,7 @@ export default function ExpectedMove() {
     const [epcUserEditedSpot, setEpcUserEditedSpot] = useState(false);
     const [epcUserEditedDays, setEpcUserEditedDays] = useState(false);
 
-    const [availableSymbols, setAvailableSymbols] = useState([]);
+    const [symbolList, setSymbolList] = useState({ indices: QUICK_SYMBOLS, mcx: MCX_SYMBOLS, stocks: [] });
     const [epmData, setEpmData] = useState(null);
     const hasDataRef = React.useRef(false);
     const reqIdRef = React.useRef(0);
@@ -112,7 +112,14 @@ export default function ExpectedMove() {
 
     useEffect(() => {
         fetchSymbolList()
-            .then((res) => setAvailableSymbols(res?.symbols || []))
+            .then((res) => {
+                if (!res) return;
+                setSymbolList({
+                    indices: res.indices?.length ? res.indices : QUICK_SYMBOLS,
+                    mcx: res.mcx?.length ? res.mcx : MCX_SYMBOLS,
+                    stocks: res.stocks || [],
+                });
+            })
             .catch(() => {});
     }, []);
 
@@ -293,10 +300,16 @@ export default function ExpectedMove() {
         return list;
     }, [epmData?.strikes, sortState, calibrated, getRowGreekEpc]);
 
-    const otherSymbols = useMemo(() => {
+    const otherIndices = useMemo(() => {
         const quickSet = new Set(QUICK_SYMBOLS);
-        return availableSymbols.filter((s) => !quickSet.has(s.symbol));
-    }, [availableSymbols]);
+        return (symbolList.indices || []).filter((s) => !quickSet.has(s));
+    }, [symbolList.indices]);
+    const mcxSymbols = useMemo(
+        () => (symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS),
+        [symbolList.mcx]
+    );
+    const stockSymbols = useMemo(() => symbolList.stocks || [], [symbolList.stocks]);
+    const hasDropdownSymbols = otherIndices.length > 0 || mcxSymbols.length > 0 || stockSymbols.length > 0;
 
     // Active range metrics for selected contract
     const activeLtp = contract?.ltp ?? 0;
@@ -371,19 +384,41 @@ export default function ExpectedMove() {
                                 );
                             })}
 
-                            {otherSymbols.length > 0 && (
+                            {hasDropdownSymbols && (
                                 <ThemeSelect
-                                    aria-label="Select equity or index symbol"
+                                    aria-label="Select MCX, index, or equity symbol"
                                     value={QUICK_SYMBOLS.includes(symbol) ? "" : symbol}
                                     onChange={(e) => e.target.value && handleSymbolChange(e.target.value)}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface-muted border border-line text-fg max-w-[140px]"
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface-muted border border-line text-fg max-w-[160px]"
                                 >
-                                    <option value="">More F&O...</option>
-                                    {otherSymbols.map((s) => (
-                                        <option key={s.symbol} value={s.symbol}>
-                                            {s.symbol}
-                                        </option>
-                                    ))}
+                                    <option value="">MCX / F&O...</option>
+                                    {mcxSymbols.length > 0 && (
+                                        <optgroup label="MCX Commodities">
+                                            {mcxSymbols.map((s) => (
+                                                <option key={s} value={s}>
+                                                    {s} (MCX)
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    {otherIndices.length > 0 && (
+                                        <optgroup label="Indices">
+                                            {otherIndices.map((s) => (
+                                                <option key={s} value={s}>
+                                                    {s}
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    {stockSymbols.length > 0 && (
+                                        <optgroup label="F&O Stocks">
+                                            {stockSymbols.map((s) => (
+                                                <option key={s} value={s}>
+                                                    {s}
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )}
                                 </ThemeSelect>
                             )}
 

@@ -827,10 +827,16 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
   // Breeze backfilled) — same endpoint the live Option Chain's Select Asset
   // dropdown uses. Falls back to the original 3 indices if this fails, so
   // symbol switching still works even if the list endpoint is down.
-  const [symbolList, setSymbolList] = useState({ indices: SYMBOLS, stocks: [] });
+  const [symbolList, setSymbolList] = useState({ indices: SYMBOLS, stocks: [], mcx: MCX_SYMBOLS });
   useEffect(() => {
     fetchSymbolList()
-      .then((res) => setSymbolList({ indices: res.indices?.length ? res.indices : SYMBOLS, stocks: res.stocks || [] }))
+      .then((res) =>
+        setSymbolList({
+          indices: res.indices?.length ? res.indices : SYMBOLS,
+          stocks: res.stocks || [],
+          mcx: res.mcx?.length ? res.mcx : MCX_SYMBOLS,
+        }),
+      )
       .catch(() => { /* keep the fallback list */ });
   }, []);
 
@@ -878,8 +884,8 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
     [symbolList, pickerQuery],
   );
   const filteredMcx = useMemo(
-    () => MCX_SYMBOLS.filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
-    [pickerQuery],
+    () => (symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
+    [symbolList, pickerQuery],
   );
 
   function toggleCategory(key) {
@@ -2462,7 +2468,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           {filteredMcx.length > 0 && (
                             <SymbolCategoryGroup icon={FiDroplet} label="MCX">
                               {filteredMcx.map((s) => (
-                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} disabled />
+                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
                               ))}
                             </SymbolCategoryGroup>
                           )}
@@ -2481,7 +2487,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                         <>
                           <div className="sticky top-[41px] z-10 flex border-b border-gray-100 dark:border-white/10 bg-surface">
                             <SymbolTab icon={FiTrendingUp} label="Index" count={symbolList.indices.length} active={expandedCategory === "index"} onClick={() => toggleCategory("index")} />
-                            <SymbolTab icon={FiDroplet} label="MCX" count={MCX_SYMBOLS.length} active={expandedCategory === "mcx"} onClick={() => toggleCategory("mcx")} />
+                            <SymbolTab icon={FiDroplet} label="MCX" count={(symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).length} active={expandedCategory === "mcx"} onClick={() => toggleCategory("mcx")} />
                             <SymbolTab icon={FiBriefcase} label="Stocks" count={symbolList.stocks.length} active={expandedCategory === "stocks"} onClick={() => toggleCategory("stocks")} />
                           </div>
                           <div className="py-1">
@@ -2491,7 +2497,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                               ))}
                             {expandedCategory === "mcx" &&
                               filteredMcx.map((s) => (
-                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} disabled />
+                                <SymbolOption key={s} sym={s} active={s === symbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
                               ))}
                             {expandedCategory === "stocks" &&
                               filteredStocks.map((s) => (

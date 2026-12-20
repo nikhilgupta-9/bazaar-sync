@@ -427,7 +427,7 @@ export default function PaperTrade() {
     }
 
     // Symbol Picker
-    const [symbolList, setSymbolList] = useState({ indices: DEFAULT_FAVORITES, stocks: [] });
+    const [symbolList, setSymbolList] = useState({ indices: DEFAULT_FAVORITES, stocks: [], mcx: MCX_SYMBOLS });
     const [favorites, setFavorites] = useState(loadFavorites);
     const [pickerOpen, setPickerOpen] = useState(false);
     const [pickerQuery, setPickerQuery] = useState("");
@@ -444,6 +444,7 @@ export default function PaperTrade() {
                     setSymbolList({
                         indices: res.indices?.length ? res.indices : DEFAULT_FAVORITES,
                         stocks: res.stocks || [],
+                        mcx: res.mcx?.length ? res.mcx : MCX_SYMBOLS,
                     });
                 }
             })
@@ -460,7 +461,10 @@ export default function PaperTrade() {
 
     const filteredIndices = useMemo(() => symbolList.indices.filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())), [symbolList, pickerQuery]);
     const filteredStocks = useMemo(() => symbolList.stocks.filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())), [symbolList, pickerQuery]);
-    const filteredMcx = useMemo(() => MCX_SYMBOLS.filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())), [pickerQuery]);
+    const filteredMcx = useMemo(
+        () => (symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).filter((s) => s.toLowerCase().includes(pickerQuery.toLowerCase())),
+        [symbolList, pickerQuery]
+    );
 
     function toggleFavorite(sym) {
         setFavorites((prev) => (prev.includes(sym) ? prev.filter((s) => s !== sym) : [...prev, sym]));
@@ -1486,7 +1490,18 @@ export default function PaperTrade() {
                                 </span>
                                 <button
                                     type="button"
-                                    onClick={() => setPickerOpen((v) => !v)}
+                                    onClick={() => {
+                                        setPickerOpen((v) => {
+                                            const opening = !v;
+                                            if (opening) {
+                                                const mcxList = symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS;
+                                                if (mcxList.includes(activeSymbol)) setExpandedCategory("mcx");
+                                                else if (symbolList.stocks.includes(activeSymbol)) setExpandedCategory("stocks");
+                                                else setExpandedCategory("index");
+                                            }
+                                            return opening;
+                                        });
+                                    }}
                                     className="font-bold text-xs text-fg flex items-center gap-1 cursor-pointer pr-1 hover:text-emerald-600 dark:hover:text-emerald-400 min-h-[32px]"
                                     aria-expanded={pickerOpen}
                                     aria-label={`Select symbol, current ${activeSymbol}`}
@@ -1540,7 +1555,7 @@ export default function PaperTrade() {
                                                     {filteredMcx.length > 0 && (
                                                         <SymbolCategoryGroup icon={FiDroplet} label="MCX">
                                                             {filteredMcx.map((s) => (
-                                                                <SymbolOption key={s} sym={s} active={s === activeSymbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} disabled />
+                                                                <SymbolOption key={s} sym={s} active={s === activeSymbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
                                                             ))}
                                                         </SymbolCategoryGroup>
                                                     )}
@@ -1559,7 +1574,7 @@ export default function PaperTrade() {
                                                 <>
                                                     <div className="sticky top-[49px] sm:top-[41px] z-10 flex border-b border-line bg-surface">
                                                         <SymbolTab icon={FiTrendingUp} label="Index" count={symbolList.indices.length} active={expandedCategory === "index"} onClick={() => toggleCategory("index")} />
-                                                        <SymbolTab icon={FiDroplet} label="MCX" count={MCX_SYMBOLS.length} active={expandedCategory === "mcx"} onClick={() => toggleCategory("mcx")} />
+                                                        <SymbolTab icon={FiDroplet} label="MCX" count={(symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).length} active={expandedCategory === "mcx"} onClick={() => toggleCategory("mcx")} />
                                                         <SymbolTab icon={FiBriefcase} label="Stocks" count={symbolList.stocks.length} active={expandedCategory === "stocks"} onClick={() => toggleCategory("stocks")} />
                                                     </div>
                                                     <div className="py-1">
@@ -1569,7 +1584,7 @@ export default function PaperTrade() {
                                                             ))}
                                                         {expandedCategory === "mcx" &&
                                                             filteredMcx.map((s) => (
-                                                                <SymbolOption key={s} sym={s} active={s === activeSymbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} disabled />
+                                                                <SymbolOption key={s} sym={s} active={s === activeSymbol} isFav={favorites.includes(s)} onPick={pickSymbol} onToggleFav={toggleFavorite} />
                                                             ))}
                                                         {expandedCategory === "stocks" &&
                                                             filteredStocks.map((s) => (

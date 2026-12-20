@@ -8,7 +8,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { fetchSymbolList } from "../services/optionChainApi";
 import TradingViewChart from "../components/TradingViewChart";
 import OptionChainPopup from "../components/OptionChainPopup";
-import { SymbolLogo } from "../utils/symbolIcons";
+import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
 import ThemeSelect from "../components/ThemeSelect";
 import { FiHelpCircle, FiMaximize2, FiMinimize2, FiExternalLink, FiX, FiLayers, FiTrendingUp } from "react-icons/fi";
 
@@ -31,7 +31,7 @@ export default function HistoricalChart() {
     const initialSymbol = searchParams.get("symbol") || (initialMarket === "crypto" ? "BTC" : "NIFTY");
 
     const [marketType, setMarketType] = useState(initialMarket);
-    const [symbolList, setSymbolList] = useState({ indices: DEFAULT_INDICES, stocks: [] });
+    const [symbolList, setSymbolList] = useState({ indices: DEFAULT_INDICES, stocks: [], mcx: MCX_SYMBOLS });
     const [symbol, setSymbol] = useState(initialSymbol);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -55,6 +55,7 @@ export default function HistoricalChart() {
                 setSymbolList({
                     indices: res.indices?.length ? res.indices : DEFAULT_INDICES,
                     stocks: res.stocks || [],
+                    mcx: res.mcx?.length ? res.mcx : MCX_SYMBOLS,
                 });
             })
             .catch(() => {});
@@ -162,6 +163,13 @@ export default function HistoricalChart() {
                                             <option key={s} value={s}>{s}</option>
                                         ))}
                                 </optgroup>
+                                {(symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).length > 0 && (
+                                    <optgroup label="MCX Commodities">
+                                        {(symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).map((s) => (
+                                            <option key={s} value={s}>{s} (MCX)</option>
+                                        ))}
+                                    </optgroup>
+                                )}
                                 {symbolList.stocks.length > 0 && (
                                     <optgroup label="F&O Stocks">
                                         {symbolList.stocks.map((s) => (
