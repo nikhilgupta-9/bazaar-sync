@@ -338,11 +338,15 @@ export default function BuyersSellers() {
                     {/* Right: Simple Buyer/Seller Split, Strikes, ATM, Refresh */}
                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         <div className="hidden md:flex items-center gap-2 rounded-[5px] border border-line bg-surface-muted px-2.5 py-1 text-micro font-mono tabular-nums">
-                            <span className="font-bold text-up">{totals.buyerDominancePct.toFixed(0)}% B</span>
+                            <span className="rounded px-1.5 py-0.5 font-bold bg-emerald-500/20 ring-1 ring-emerald-500/50 text-emerald-700 dark:text-emerald-300">
+                                {totals.buyerDominancePct.toFixed(0)}% B
+                            </span>
                             <div className="w-16">
                                 <BuySellBar buyQty={totals.totalBuy} sellQty={totals.totalSell} />
                             </div>
-                            <span className="font-bold text-down">{totals.sellerDominancePct.toFixed(0)}% S</span>
+                            <span className="rounded px-1.5 py-0.5 font-bold bg-rose-500/20 ring-1 ring-rose-500/50 text-rose-700 dark:text-rose-300">
+                                {totals.sellerDominancePct.toFixed(0)}% S
+                            </span>
                         </div>
 
                         <ThemeSelect
