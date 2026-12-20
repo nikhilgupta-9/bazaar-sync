@@ -154,6 +154,29 @@ function SymbolCategoryGroup({ icon: Icon, label, children }) {
     );
 }
 
+// Small visible #1/#2/#3 rank badge (StockMojo-style) shown next to the
+// value in a ranked cell — "side" picks the green (CE) or red (PE) tint,
+// independent of the cell's own background shade class.
+function RankBadge({ rank, side }) {
+    if (!rank) return null;
+    const tone =
+        side === "ce"
+            ? rank === 1
+                ? "bg-emerald-600 text-white"
+                : "bg-emerald-500/70 text-white"
+            : rank === 1
+            ? "bg-rose-600 text-white"
+            : "bg-rose-500/70 text-white";
+    return (
+        <span
+            className={`inline-flex items-center justify-center h-3.5 w-3.5 rounded-full text-[0.5rem] font-black leading-none shrink-0 ${tone}`}
+            title={`#${rank} ${side === "ce" ? "Highest Call" : "Highest Put"}`}
+        >
+            {rank}
+        </span>
+    );
+}
+
 function formatExpiryLabel(exp) {
     const [y, m, d] = String(exp || "").slice(0, 10).split("-").map(Number);
     if (!y || !m || !d) return exp;
@@ -654,16 +677,18 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     const effectiveAtmStrike = data?.atmStrike ?? null;
     const rawRows = useMemo(() => data?.rows || [], [data]);
 
-    // Compute max OI, top-3 Volume ranks (StockMojo-style), and SINGLE highest Call/Put OI Change
-    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, maxCeOiChgStrike, maxPeOiChgStrike, filteredRows, totals } = useMemo(() => {
+    // Compute max OI, and top-3 ranks (StockMojo-style) for both Volume and
+    // OI Change% — same ranking treatment on both: #1/#2/#3 badges, purely
+    // by value (volume) / percent (OI change), no liquidity filter.
+    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, ceOiChgRankMap, peOiChgRankMap, filteredRows, totals } = useMemo(() => {
         if (!rawRows.length) {
             return {
                 maxCeOi: 1,
                 maxPeOi: 1,
                 ceVolRankMap: new Map(),
                 peVolRankMap: new Map(),
-                maxCeOiChgStrike: null,
-                maxPeOiChgStrike: null,
+                ceOiChgRankMap: new Map(),
+                peOiChgRankMap: new Map(),
                 filteredRows: [],
                 totals: null,
             };
@@ -718,44 +743,45 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             totPeVol += peVol;
         }
 
-        // Percent-only: highlight the SINGLE strike with the highest positive
-        // OI Chg% on each side — no liquidity/absolute-ΔOI filter, purely %.
-        const pickMaxOiChgPct = (side) => {
-            let bestVal = -Infinity;
-            let bestStrike = null;
-            for (const r of rows) {
-                const pct = r[side]?.oiChangePercent != null ? Number(r[side].oiChangePercent) : null;
-                if (pct != null && pct > 0 && pct > bestVal) {
-                    bestVal = pct;
-                    bestStrike = r.strike;
-                }
-            }
-            return bestStrike;
-        };
-        const maxCeOiChgStrike = pickMaxOiChgPct("ce");
-        const maxPeOiChgStrike = pickMaxOiChgPct("pe");
-        const maxCeOiChgVal = maxCeOiChgStrike != null ? 1 : -Infinity;
-        const maxPeOiChgVal = maxPeOiChgStrike != null ? 1 : -Infinity;
+        // Percent-only: the SINGLE strike with the highest positive OI Chg%
+        // on each side — no liquidity/absolute-ΔOI filter, purely by percent.
+        // Shown only on hover (not a permanent badge like Volume's top-3).
+        const ceOiChgPcts = [];
+        const peOiChgPcts = [];
+        for (const r of rows) {
+            const cePct = r.ce?.oiChangePercent != null ? Number(r.ce.oiChangePercent) : null;
+            const pePct = r.pe?.oiChangePercent != null ? Number(r.pe.oiChangePercent) : null;
+            if (cePct != null && cePct > 0) ceOiChgPcts.push({ strike: r.strike, val: cePct });
+            if (pePct != null && pePct > 0) peOiChgPcts.push({ strike: r.strike, val: pePct });
+        }
 
-        const buildTop3 = (list) => {
-            const top = [...list].sort((a, b) => b.vol - a.vol).slice(0, 3);
+        const buildTop3 = (list, valKey) => {
+            const top = [...list].sort((a, b) => b[valKey] - a[valKey]).slice(0, 3);
             const map = new Map();
             top.forEach((item, idx) => map.set(item.strike, idx + 1));
-            return { map, top };
+            return map;
+        };
+        const buildTop1 = (list, valKey) => {
+            const top = [...list].sort((a, b) => b[valKey] - a[valKey]).slice(0, 1);
+            const map = new Map();
+            top.forEach((item, idx) => map.set(item.strike, idx + 1));
+            return map;
         };
 
-        const ceVolTop = buildTop3(ceVols);
-        const peVolTop = buildTop3(peVols);
+        const ceVolRankMap = buildTop3(ceVols, "vol");
+        const peVolRankMap = buildTop3(peVols, "vol");
+        const ceOiChgRankMap = buildTop1(ceOiChgPcts, "val");
+        const peOiChgRankMap = buildTop1(peOiChgPcts, "val");
 
         const calculatedPcr = totCeOi > 0 ? (totPeOi / totCeOi).toFixed(2) : "-";
 
         return {
             maxCeOi: maxCe || 1,
             maxPeOi: maxPe || 1,
-            ceVolRankMap: ceVolTop.map,
-            peVolRankMap: peVolTop.map,
-            maxCeOiChgStrike: maxCeOiChgVal > 0 ? maxCeOiChgStrike : null,
-            maxPeOiChgStrike: maxPeOiChgVal > 0 ? maxPeOiChgStrike : null,
+            ceVolRankMap,
+            peVolRankMap,
+            ceOiChgRankMap,
+            peOiChgRankMap,
             filteredRows: rows,
             totals: {
                 ceOi: totCeOi,
@@ -1760,11 +1786,12 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     const atmOffset = effectiveAtmStrike != null ? strike - effectiveAtmStrike : 0;
                                     const atmPct = effectiveAtmStrike ? ((atmOffset / effectiveAtmStrike) * 100).toFixed(1) : 0;
 
-                                    // Top-3 Volume ranks (green/red gradient) + SINGLE highest Call/Put OI Change highlight
+                                    // Top-3 ranks (green/red gradient + visible #1/#2/#3 badge) for
+                                    // both Volume and OI Change% — same StockMojo-style treatment.
                                     const ceVolRank = ceVolRankMap.get(strike) || 0;
                                     const peVolRank = peVolRankMap.get(strike) || 0;
-                                    const isMaxCeOiChg = maxCeOiChgStrike != null && strike === maxCeOiChgStrike;
-                                    const isMaxPeOiChg = maxPeOiChgStrike != null && strike === maxPeOiChgStrike;
+                                    const ceOiChgRank = ceOiChgRankMap.get(strike) || 0;
+                                    const peOiChgRank = peOiChgRankMap.get(strike) || 0;
                                     const greenRankClass = (rank, isItm) =>
                                         rank === 1
                                             ? "bg-emerald-600/35 dark:bg-emerald-500/40 text-emerald-950 dark:text-emerald-50 font-black ring-1 ring-inset ring-emerald-500/55"
@@ -1787,8 +1814,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             : "font-bold text-fg-muted";
                                     const ceVolShade = greenRankClass(ceVolRank, ceItm);
                                     const peVolShade = redRankClass(peVolRank, peItm);
-                                    const ceOiChgBg = isMaxCeOiChg ? greenRankClass(1, false) : ceItm ? "bg-amber-500/[0.045] dark:bg-amber-400/[0.06]" : "";
-                                    const peOiChgBg = isMaxPeOiChg ? redRankClass(1, false) : peItm ? "bg-amber-500/[0.045] dark:bg-amber-400/[0.06]" : "";
+                                    const isTopCeOiChg = ceOiChgRank === 1;
+                                    const isTopPeOiChg = peOiChgRank === 1;
 
                                     return (
                                         <tr
@@ -1863,10 +1890,17 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.volume && (
                                                         <td
-                                                            title={ceVolRank ? `#${ceVolRank} Highest Call Volume` : undefined}
-                                                            className={`px-2.5 py-2 text-right whitespace-nowrap ${ceVolShade}`}
+                                                            className={`relative px-2.5 py-2 whitespace-nowrap ${ceVolRank ? "group/vol cursor-default" : ""} ${ceVolShade}`}
                                                         >
-                                                            {row.ce?.volume != null ? fmtQty(row.ce.volume) : "-"}
+                                                            <div className="flex items-center justify-end gap-1">
+                                                                <RankBadge rank={ceVolRank} side="ce" />
+                                                                <span>{row.ce?.volume != null ? fmtQty(row.ce.volume) : "-"}</span>
+                                                            </div>
+                                                            {ceVolRank > 0 && (
+                                                                <span className="pointer-events-none absolute left-1/2 bottom-full z-30 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover/vol:opacity-100">
+                                                                    #{ceVolRank} Highest Call Volume
+                                                                </span>
+                                                            )}
                                                         </td>
                                                     )}
                                                     {columns.buyersSellers && (
@@ -1889,26 +1923,25 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.oiChange && (
                                                         <td
-                                                            title={
-                                                                row.ce?.oiChange != null
-                                                                    ? `${isMaxCeOiChg ? "Highest Call OI Chg% — " : ""}${row.ce.oiChange > 0 ? "+" : ""}${fmtQty(row.ce.oiChange)} contracts`
-                                                                    : undefined
-                                                            }
-                                                            className={`px-1.5 sm:px-2 py-1 text-right font-bold whitespace-nowrap ${
-                                                                isMaxCeOiChg
-                                                                    ? ceOiChgBg
-                                                                    : `${
-                                                                          row.ce?.oiChangePercent > 0
-                                                                              ? "text-up"
-                                                                              : row.ce?.oiChangePercent < 0
-                                                                              ? "text-down"
-                                                                              : "text-fg-muted"
-                                                                      } ${ceOiChgBg}`
+                                                            className={`relative px-1.5 sm:px-2 py-1 text-right font-bold whitespace-nowrap ${
+                                                                isTopCeOiChg
+                                                                    ? "group/oichg cursor-default bg-emerald-600/35 dark:bg-emerald-500/40 text-emerald-950 dark:text-emerald-50 ring-1 ring-inset ring-emerald-500/55"
+                                                                    : row.ce?.oiChangePercent > 0
+                                                                    ? "text-up"
+                                                                    : row.ce?.oiChangePercent < 0
+                                                                    ? "text-down"
+                                                                    : "text-fg-muted"
                                                             }`}
                                                         >
                                                             {row.ce?.oiChangePercent != null
                                                                 ? `${row.ce.oiChangePercent > 0 ? "+" : ""}${Math.round(row.ce.oiChangePercent)}%`
                                                                 : "-"}
+                                                            {isTopCeOiChg && (
+                                                                <span className="pointer-events-none absolute left-1/2 bottom-full z-30 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover/oichg:opacity-100">
+                                                                    Highest Call OI Chg% — {row.ce.oiChange > 0 ? "+" : ""}
+                                                                    {fmtQty(row.ce.oiChange)} contracts
+                                                                </span>
+                                                            )}
                                                         </td>
                                                     )}
                                                     {columns.oi && (
@@ -2087,26 +2120,25 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.oiChange && (
                                                         <td
-                                                            title={
-                                                                row.pe?.oiChange != null
-                                                                    ? `${isMaxPeOiChg ? "Highest Put OI Chg% — " : ""}${row.pe.oiChange > 0 ? "+" : ""}${fmtQty(row.pe.oiChange)} contracts`
-                                                                    : undefined
-                                                            }
-                                                            className={`px-1.5 sm:px-2 py-1 text-left font-bold whitespace-nowrap ${
-                                                                isMaxPeOiChg
-                                                                    ? peOiChgBg
-                                                                    : `${
-                                                                          row.pe?.oiChangePercent > 0
-                                                                              ? "text-up"
-                                                                              : row.pe?.oiChangePercent < 0
-                                                                              ? "text-down"
-                                                                              : "text-fg-muted"
-                                                                      } ${peOiChgBg}`
+                                                            className={`relative px-1.5 sm:px-2 py-1 text-left font-bold whitespace-nowrap ${
+                                                                isTopPeOiChg
+                                                                    ? "group/oichg cursor-default bg-rose-600/35 dark:bg-rose-500/40 text-rose-950 dark:text-rose-50 ring-1 ring-inset ring-rose-500/55"
+                                                                    : row.pe?.oiChangePercent > 0
+                                                                    ? "text-up"
+                                                                    : row.pe?.oiChangePercent < 0
+                                                                    ? "text-down"
+                                                                    : "text-fg-muted"
                                                             }`}
                                                         >
                                                             {row.pe?.oiChangePercent != null
                                                                 ? `${row.pe.oiChangePercent > 0 ? "+" : ""}${Math.round(row.pe.oiChangePercent)}%`
                                                                 : "-"}
+                                                            {isTopPeOiChg && (
+                                                                <span className="pointer-events-none absolute left-1/2 bottom-full z-30 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover/oichg:opacity-100">
+                                                                    Highest Put OI Chg% — {row.pe.oiChange > 0 ? "+" : ""}
+                                                                    {fmtQty(row.pe.oiChange)} contracts
+                                                                </span>
+                                                            )}
                                                         </td>
                                                     )}
                                                     {columns.buyersSellers && (
@@ -2129,10 +2161,17 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     )}
                                                     {columns.volume && (
                                                         <td
-                                                            title={peVolRank ? `#${peVolRank} Highest Put Volume` : undefined}
-                                                            className={`px-2.5 py-2 text-left whitespace-nowrap ${peVolShade}`}
+                                                            className={`relative px-2.5 py-2 whitespace-nowrap ${peVolRank ? "group/vol cursor-default" : ""} ${peVolShade}`}
                                                         >
-                                                            {row.pe?.volume != null ? fmtQty(row.pe.volume) : "-"}
+                                                            <div className="flex items-center gap-1">
+                                                                <RankBadge rank={peVolRank} side="pe" />
+                                                                <span>{row.pe?.volume != null ? fmtQty(row.pe.volume) : "-"}</span>
+                                                            </div>
+                                                            {peVolRank > 0 && (
+                                                                <span className="pointer-events-none absolute left-1/2 bottom-full z-30 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover/vol:opacity-100">
+                                                                    #{peVolRank} Highest Put Volume
+                                                                </span>
+                                                            )}
                                                         </td>
                                                     )}
                                                     {columns.putDelta && (
