@@ -18,7 +18,7 @@
   --bs-fg: #111827;              /* gray-900 */
   --bs-fg-muted: #6b7280;        /* gray-500 */
   --bs-fg-subtle: #9ca3af;       /* gray-400 */
-  --bs-up: #059669;              /* emerald-600 */
+  --bs-up: #07b36a;              /* brighter brand emerald-600 */
   --bs-down: #e11d48;            /* rose-600 */
 }
 .dark {
@@ -31,7 +31,7 @@
   --bs-fg: #f3f4f6;
   --bs-fg-muted: #9ca3af;
   --bs-fg-subtle: #6b7280;
-  --bs-up: #34d399;              /* emerald-400 */
+  --bs-up: #2ee08e;              /* brighter dark emerald-400 */
   --bs-down: #fb7185;            /* rose-400 */
 }
 /* "Ocean" — a teal-tinted variant of dark mode (ThemeContext.jsx applies
@@ -60,6 +60,7 @@
   --bs-down: #fb7185;                /* rose-400, unchanged — never retint the loss colour */
 }
 @theme inline {
+  --font-sans: var(--sans);
   --color-page: var(--bs-page);
   --color-surface: var(--bs-surface);
   --color-surface-muted: var(--bs-surface-muted);
@@ -96,27 +97,28 @@
 }
 
 :root {
-  --sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --sans: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  /* Brand Emerald Green Palette */
-  --color-emerald-50: #ecfdf5;
-  --color-emerald-100: #d1fae5;
-  --color-emerald-200: #a7f3d0;
-  --color-emerald-300: #6ee7b7;
-  --color-emerald-400: #34d399;
-  --color-emerald-500: #10b981;
-  --color-emerald-600: #059669;
-  --color-emerald-700: #047857;
-  --color-emerald-800: #065f46;
-  --color-emerald-900: #064e3b;
+  /* Brand Emerald Green Palette (slightly brighter across the entire site) */
+  --color-emerald-50: #e8fff3;
+  --color-emerald-100: #c8fbe2;
+  --color-emerald-200: #96f5c7;
+  --color-emerald-300: #5ceca9;
+  --color-emerald-400: #2ee08e;
+  --color-emerald-500: #12cc75;
+  --color-emerald-600: #07b36a;
+  --color-emerald-700: #059658;
+  --color-emerald-800: #067a48;
+  --color-emerald-900: #065e38;
 }
 
 html {
+  font-family: var(--sans);
   background-color: #f8f9fb;
   color: #111827;
   color-scheme: light;
@@ -161,9 +163,9 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Native TradingView charting library font stack & header/popup tokens */
+/* Primary UI / TradingView header & popup font stack (Roboto site-wide) */
 .font-tv {
-  font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+  font-family: "Roboto", -apple-system, BlinkMacSystemFont, "Trebuchet MS", Ubuntu, sans-serif;
   font-feature-settings: "tnum" on, "lnum" on;
 }
 
