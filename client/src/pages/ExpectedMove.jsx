@@ -17,7 +17,6 @@ import { fetchSymbolList, fetchEpmAnalysis } from "../services/optionChainApi";
 import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
 import { formatPrice, formatRupees } from "../utils/format";
 import { daysUntilExpiry } from "../utils/blackScholes";
-import { computeGreekEpc, estimateOneSigmaSpotMove } from "../utils/epmGreekMath";
 import ThemeSelect from "../components/ThemeSelect";
 
 const QUICK_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
@@ -74,14 +73,6 @@ export default function ExpectedMove() {
     const [calibrated, setCalibrated] = useState(true);
     const [sideFilter, setSideFilter] = useState("BOTH"); // BOTH | CE | PE
     const [showCalibrationMatrix, setShowCalibrationMatrix] = useState(false);
-
-    // Greek Taylor-expansion EPC inputs:
-    // EPM = (Delta * dS) + (0.5 * Gamma * dS^2) - (|Theta| * days_elapsed) + (Vega * dIV_expected)
-    const [epcSpotMove, setEpcSpotMove] = useState(200);
-    const [epcDaysElapsed, setEpcDaysElapsed] = useState(1);
-    const epcDeltaIv = 0; // ΔIV control lived only in the removed EPC calculator; EPC table column still assumes no IV change
-    const [epcUserEditedSpot, setEpcUserEditedSpot] = useState(false);
-    const [epcUserEditedDays, setEpcUserEditedDays] = useState(false);
 
     const [symbolList, setSymbolList] = useState({ indices: QUICK_SYMBOLS, mcx: MCX_SYMBOLS, stocks: [] });
     const [epmData, setEpmData] = useState(null);
@@ -165,16 +156,12 @@ export default function ExpectedMove() {
         setSymbol(upper);
         setExpiry(null);
         setSelectedStrike(null);
-        setEpcUserEditedSpot(false);
-        setEpcUserEditedDays(false);
         navigate(`/expected-move/${upper.toLowerCase()}`, { replace: true });
     };
 
     const handleExpiryChange = (nextExp) => {
         setExpiry(nextExp);
         setSelectedStrike(null);
-        setEpcUserEditedSpot(false);
-        setEpcUserEditedDays(false);
     };
 
     const handleSelectContract = (strikeVal, optRight) => {
@@ -196,46 +183,9 @@ export default function ExpectedMove() {
     const expiries = epmData?.expiries || [];
     const spotPrice = epmData?.spotPrice ?? null;
     const atmStrike = epmData?.atmStrike ?? null;
-    const atmIv = epmData?.atmIv ?? 14;
     const vix = epmData?.vix ?? null;
-
-    const defaultDaysForHorizon = useMemo(() => {
-        if (horizon === "1h") return 0.25;
-        if (horizon === "1d") return 1;
-        return Number((remTime?.effectiveHorizonDays || remTime?.calendarDaysLeft || 1).toFixed(2));
-    }, [horizon, remTime?.effectiveHorizonDays, remTime?.calendarDaysLeft]);
-
-    useEffect(() => {
-        if (!epcUserEditedDays && remTime) {
-            setEpcDaysElapsed(defaultDaysForHorizon);
-        }
-    }, [defaultDaysForHorizon, epcUserEditedDays, remTime]);
-
-    useEffect(() => {
-        if (!epcUserEditedSpot && spotPrice) {
-            const est = estimateOneSigmaSpotMove({
-                spotPrice,
-                atmIvPct: atmIv || 14,
-                days: defaultDaysForHorizon,
-            });
-            setEpcSpotMove(est);
-        }
-    }, [spotPrice, atmIv, defaultDaysForHorizon, epcUserEditedSpot]);
-
-    const getRowGreekEpc = useCallback(
-        (side) =>
-            computeGreekEpc({
-                ltp: side?.ltp ?? 0,
-                delta: side?.delta ?? 0,
-                gamma: side?.gamma ?? 0,
-                theta: side?.theta ?? 0,
-                vega: side?.vega ?? 0,
-                deltaSpot: epcSpotMove,
-                daysElapsed: epcDaysElapsed,
-                deltaIvPct: epcDeltaIv,
-            }),
-        [epcSpotMove, epcDaysElapsed, epcDeltaIv]
-    );
+    const pcr = epmData?.pcr ?? null;
+    const maxPainStrike = epmData?.maxPainStrike ?? null;
 
     const sortedStrikes = useMemo(() => {
         const list = [...(epmData?.strikes || [])];
@@ -245,20 +195,32 @@ export default function ExpectedMove() {
                 switch (sortState.key) {
                     case "ce_ltp":
                         return row.ce?.ltp ?? -Infinity;
-                    case "ce_sigma":
-                        return row.ce?.vol?.sigmaDaily ?? -Infinity;
+                    case "ce_oi":
+                        return row.ce?.oi ?? -Infinity;
+                    case "ce_oichg":
+                        return row.ce?.oiChange ?? -Infinity;
+                    case "ce_theta":
+                        return row.ce?.theta ?? -Infinity;
+                    case "ce_delta":
+                        return row.ce?.delta ?? -Infinity;
+                    case "ce_iv":
+                        return row.ce?.iv ?? -Infinity;
                     case "ce_epm":
                         return (calibrated ? row.ce?.epm?.calibratedEpm : row.ce?.epm?.rawEpm) ?? -Infinity;
-                    case "ce_epc":
-                        return getRowGreekEpc(row.ce).epc;
                     case "pe_ltp":
                         return row.pe?.ltp ?? -Infinity;
-                    case "pe_sigma":
-                        return row.pe?.vol?.sigmaDaily ?? -Infinity;
+                    case "pe_oi":
+                        return row.pe?.oi ?? -Infinity;
+                    case "pe_oichg":
+                        return row.pe?.oiChange ?? -Infinity;
+                    case "pe_theta":
+                        return row.pe?.theta ?? -Infinity;
+                    case "pe_delta":
+                        return row.pe?.delta ?? -Infinity;
+                    case "pe_iv":
+                        return row.pe?.iv ?? -Infinity;
                     case "pe_epm":
                         return (calibrated ? row.pe?.epm?.calibratedEpm : row.pe?.epm?.rawEpm) ?? -Infinity;
-                    case "pe_epc":
-                        return getRowGreekEpc(row.pe).epc;
                     default:
                         return row.strike ?? 0;
                 }
@@ -266,7 +228,7 @@ export default function ExpectedMove() {
             return (getVal(a) - getVal(b)) * dir;
         });
         return list;
-    }, [epmData?.strikes, sortState, calibrated, getRowGreekEpc]);
+    }, [epmData?.strikes, sortState, calibrated]);
 
     const otherIndices = useMemo(() => {
         const quickSet = new Set(QUICK_SYMBOLS);
@@ -277,7 +239,6 @@ export default function ExpectedMove() {
         [symbolList.mcx]
     );
     const stockSymbols = useMemo(() => symbolList.stocks || [], [symbolList.stocks]);
-    const hasDropdownSymbols = otherIndices.length > 0 || mcxSymbols.length > 0 || stockSymbols.length > 0;
 
     // Active range metrics for selected contract
     const activeLtp = contract?.ltp ?? 0;
@@ -307,19 +268,6 @@ export default function ExpectedMove() {
                                     </span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5 text-xs text-fg-muted font-mono tabular-nums">
-                                    <span>
-                                        Spot <strong className="text-fg font-semibold">{spotPrice ? formatPrice(spotPrice) : "—"}</strong>
-                                    </span>
-                                    {atmStrike ? (
-                                        <span>
-                                            ATM <strong className="text-fg font-semibold">{atmStrike}</strong>
-                                        </span>
-                                    ) : null}
-                                    {vix ? (
-                                        <span>
-                                            VIX <strong className="text-fg font-semibold">{Number(vix).toFixed(2)}</strong>
-                                        </span>
-                                    ) : null}
                                     {remTime ? (
                                         <span className="inline-flex items-center gap-1 text-fg-muted">
                                             <FiClock className="w-3 h-3" />
@@ -330,7 +278,7 @@ export default function ExpectedMove() {
                             </div>
                         </div>
 
-                        {/* Symbol Pills + Refresh */}
+                        {/* Symbol Pills (Indices + MCX) + Refresh */}
                         <div className="flex flex-wrap items-center gap-1.5">
                             {QUICK_SYMBOLS.map((sym) => {
                                 const isActive = symbol === sym;
@@ -351,23 +299,38 @@ export default function ExpectedMove() {
                                 );
                             })}
 
-                            {hasDropdownSymbols && (
+                            {mcxSymbols.length > 0 && (
+                                <span className="w-px self-stretch bg-line mx-0.5" aria-hidden="true" />
+                            )}
+
+                            {mcxSymbols.map((sym) => {
+                                const isActive = symbol === sym;
+                                return (
+                                    <button
+                                        key={sym}
+                                        type="button"
+                                        onClick={() => handleSymbolChange(sym)}
+                                        aria-pressed={isActive}
+                                        title={`${sym} (MCX)`}
+                                        className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                            isActive
+                                                ? "bg-amber-600 text-white shadow-sm"
+                                                : "bg-surface-muted text-fg-muted hover:text-fg hover:bg-surface-raised border border-line"
+                                        }`}
+                                    >
+                                        {sym}
+                                    </button>
+                                );
+                            })}
+
+                            {(otherIndices.length > 0 || stockSymbols.length > 0) && (
                                 <ThemeSelect
-                                    aria-label="Select MCX, index, or equity symbol"
-                                    value={QUICK_SYMBOLS.includes(symbol) ? "" : symbol}
+                                    aria-label="Select index or equity symbol"
+                                    value={QUICK_SYMBOLS.includes(symbol) || mcxSymbols.includes(symbol) ? "" : symbol}
                                     onChange={(e) => e.target.value && handleSymbolChange(e.target.value)}
                                     className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface-muted border border-line text-fg max-w-[160px]"
                                 >
-                                    <option value="">MCX / F&O...</option>
-                                    {mcxSymbols.length > 0 && (
-                                        <optgroup label="MCX Commodities">
-                                            {mcxSymbols.map((s) => (
-                                                <option key={s} value={s}>
-                                                    {s} (MCX)
-                                                </option>
-                                            ))}
-                                        </optgroup>
-                                    )}
+                                    <option value="">F&O Stocks...</option>
                                     {otherIndices.length > 0 && (
                                         <optgroup label="Indices">
                                             {otherIndices.map((s) => (
@@ -400,6 +363,34 @@ export default function ExpectedMove() {
                                 <span className="hidden sm:inline">Refresh</span>
                             </button>
                         </div>
+                    </div>
+
+                    {/* StockMojo-Style Stat Cards: Spot / ATM Strike / PCR / IV Rank / Max Pain / India VIX */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-2.5 border-t border-line">
+                        {[
+                            { label: "Spot", value: spotPrice ? formatPrice(spotPrice) : "—" },
+                            { label: "ATM Strike", value: atmStrike ?? "—" },
+                            {
+                                label: "PCR",
+                                value: pcr != null ? Number(pcr).toFixed(2) : "—",
+                                tone: pcr != null ? (pcr >= 1 ? "text-up" : "text-down") : "",
+                            },
+                            { label: "IV Rank", value: "—" }, // Not computed anywhere in this codebase yet — never fabricate, see CLAUDE.md Next Steps
+                            { label: "Max Pain", value: maxPainStrike ?? "—" },
+                            { label: "India VIX", value: vix != null ? Number(vix).toFixed(2) : "—" },
+                        ].map((stat) => (
+                            <div
+                                key={stat.label}
+                                className="rounded-lg bg-surface-muted/50 border border-line px-2.5 py-2 flex flex-col gap-0.5"
+                            >
+                                <span className="text-micro font-semibold uppercase tracking-wider text-fg-muted">
+                                    {stat.label}
+                                </span>
+                                <span className={`text-sm sm:text-base font-bold font-mono tabular-nums ${stat.tone || "text-fg"}`}>
+                                    {stat.value}
+                                </span>
+                            </div>
+                        ))}
                     </div>
 
                     {/* Second Toolbar Row: Expiry, Contract Focus, Horizon, Calibration Toggle */}
@@ -652,15 +643,13 @@ export default function ExpectedMove() {
                     </section>
                 )}
 
-                {/* Per-Strike Realized EPM Table (Desktop) + Touch Cards (Mobile) */}
+                {/* Per-Strike Option Chain + EPM Table (Desktop) + Touch Cards (Mobile) */}
                 <section className="rounded-xl bg-surface border border-line overflow-hidden">
                     <div className="px-3.5 sm:px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2.5">
                         <div>
-                            <h2 className="text-sm sm:text-base font-bold text-fg">
-                                Strike-by-Strike Realized EPM & Symmetric Bands
-                            </h2>
+                            <h2 className="text-sm sm:text-base font-bold text-fg">Option Chain &amp; Realized EPM</h2>
                             <p className="text-xs text-fg-muted mt-0.5">
-                                Click any Call (CE) or Put (PE) row cell to load its 5-minute candles and EPM bands above
+                                Click any Call (CE) or Put (PE) LTP to load its 5-minute candles and EPM bands above
                             </p>
                         </div>
 
@@ -692,33 +681,46 @@ export default function ExpectedMove() {
                     <div
                         className="hidden md:block overflow-x-auto"
                         role="region"
-                        aria-label="Per-strike realized EPM breakdown"
+                        aria-label="Per-strike option chain with realized EPM"
                         tabIndex={0}
                     >
                         <table className="w-full text-left border-collapse">
                             <thead>
+                                <tr className="bg-up/10 border-b border-line">
+                                    {(sideFilter === "BOTH" || sideFilter === "CE") && (
+                                        <th colSpan={6} scope="colgroup" className="px-2.5 py-1.5 text-center text-label font-bold uppercase tracking-wider text-up">
+                                            Calls
+                                        </th>
+                                    )}
+                                    <th className="px-2.5 py-1.5" />
+                                    {(sideFilter === "BOTH" || sideFilter === "PE") && (
+                                        <th colSpan={6} scope="colgroup" className="px-2.5 py-1.5 text-center text-label font-bold uppercase tracking-wider text-down">
+                                            Puts
+                                        </th>
+                                    )}
+                                </tr>
                                 <tr className="bg-surface-muted/60 border-b border-line">
                                     {(sideFilter === "BOTH" || sideFilter === "CE") && (
                                         <>
-                                            <SortableHeader label="CE LTP" sortKey="ce_ltp" currentSort={sortState} onSort={handleSort} />
-                                            <SortableHeader label="CE σ(1D)" sortKey="ce_sigma" currentSort={sortState} onSort={handleSort} />
-                                            <SortableHeader label="CE ±EPM" sortKey="ce_epm" currentSort={sortState} onSort={handleSort} />
-                                            <th scope="col" className="px-2.5 py-2.5 text-right text-label font-semibold uppercase tracking-wider text-fg-muted whitespace-nowrap">
-                                                CE Band [Low – High]
-                                            </th>
-                                            <SortableHeader label="CE EPC (ΔS)" sortKey="ce_epc" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="EPM" sortKey="ce_epm" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="OI" sortKey="ce_oi" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="Chg OI" sortKey="ce_oichg" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="Theta" sortKey="ce_theta" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="Delta" sortKey="ce_delta" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="IV%" sortKey="ce_iv" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="LTP" sortKey="ce_ltp" currentSort={sortState} onSort={handleSort} />
                                         </>
                                     )}
                                     <SortableHeader label="Strike" sortKey="strike" currentSort={sortState} onSort={handleSort} align="center" />
                                     {(sideFilter === "BOTH" || sideFilter === "PE") && (
                                         <>
-                                            <SortableHeader label="PE LTP" sortKey="pe_ltp" currentSort={sortState} onSort={handleSort} />
-                                            <SortableHeader label="PE σ(1D)" sortKey="pe_sigma" currentSort={sortState} onSort={handleSort} />
-                                            <SortableHeader label="PE ±EPM" sortKey="pe_epm" currentSort={sortState} onSort={handleSort} />
-                                            <th scope="col" className="px-2.5 py-2.5 text-right text-label font-semibold uppercase tracking-wider text-fg-muted whitespace-nowrap">
-                                                PE Band [Low – High]
-                                            </th>
-                                            <SortableHeader label="PE EPC (ΔS)" sortKey="pe_epc" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="LTP" sortKey="pe_ltp" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="IV%" sortKey="pe_iv" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="Delta" sortKey="pe_delta" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="Theta" sortKey="pe_theta" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="Chg OI" sortKey="pe_oichg" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="OI" sortKey="pe_oi" currentSort={sortState} onSort={handleSort} />
+                                            <SortableHeader label="EPM" sortKey="pe_epm" currentSort={sortState} onSort={handleSort} />
                                         </>
                                     )}
                                 </tr>
@@ -729,69 +731,60 @@ export default function ExpectedMove() {
                                     const peSelected = contract?.strike === row.strike && contract?.right === "PE";
                                     const ceEpm = calibrated ? row.ce.epm.calibratedEpm : row.ce.epm.rawEpm;
                                     const peEpm = calibrated ? row.pe.epm.calibratedEpm : row.pe.epm.rawEpm;
-                                    const ceLow = calibrated ? row.ce.epm.lowerBand : row.ce.epm.rawLowerBand;
-                                    const ceHigh = calibrated ? row.ce.epm.upperBand : row.ce.epm.rawUpperBand;
-                                    const peLow = calibrated ? row.pe.epm.lowerBand : row.pe.epm.rawLowerBand;
-                                    const peHigh = calibrated ? row.pe.epm.upperBand : row.pe.epm.rawUpperBand;
-                                    const ceEpc = getRowGreekEpc(row.ce);
-                                    const peEpc = getRowGreekEpc(row.pe);
 
                                     return (
                                         <tr
                                             key={row.strike}
                                             className={`transition-colors ${
-                                                row.isAtm ? "bg-sky-500/[0.04]" : "hover:bg-surface-muted/40"
+                                                row.isAtm ? "bg-gray-400/20 dark:bg-gray-400/15 font-semibold" : "hover:bg-surface-muted/40"
                                             }`}
                                         >
                                             {(sideFilter === "BOTH" || sideFilter === "CE") && (
                                                 <>
                                                     <td
                                                         onClick={() => handleSelectContract(row.strike, "CE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer font-semibold ${
-                                                            ceSelected ? "bg-up/15 text-up" : "text-fg hover:text-up"
-                                                        }`}
-                                                    >
-                                                        {row.ce.ltp ? formatPrice(row.ce.ltp) : "—"}
-                                                    </td>
-                                                    <td
-                                                        onClick={() => handleSelectContract(row.strike, "CE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer ${
-                                                            ceSelected ? "bg-up/15 text-fg" : "text-fg-muted"
-                                                        }`}
-                                                    >
-                                                        {formatPct(row.ce.vol.sigmaDaily, 1)}
-                                                    </td>
-                                                    <td
-                                                        onClick={() => handleSelectContract(row.strike, "CE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer font-semibold ${
+                                                        className={`px-2.5 py-2 text-right cursor-pointer font-semibold ${
                                                             ceSelected ? "bg-up/15 text-up" : "text-up"
                                                         }`}
                                                     >
                                                         ±{formatPrice(ceEpm)}
                                                     </td>
+                                                    <td className="px-2.5 py-2 text-right text-fg-muted">
+                                                        {row.ce.oi != null ? row.ce.oi.toLocaleString("en-IN") : "—"}
+                                                    </td>
                                                     <td
-                                                        onClick={() => handleSelectContract(row.strike, "CE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer whitespace-nowrap ${
-                                                            ceSelected ? "bg-up/15 text-fg font-semibold" : "text-fg-muted"
+                                                        className={`px-2.5 py-2 text-right ${
+                                                            row.ce.oiChange > 0 ? "text-up" : row.ce.oiChange < 0 ? "text-down" : "text-fg-muted"
                                                         }`}
                                                     >
-                                                        {formatPrice(ceLow)} – {formatPrice(ceHigh)}
+                                                        {row.ce.oiChange != null
+                                                            ? `${row.ce.oiChange > 0 ? "+" : ""}${row.ce.oiChange.toLocaleString("en-IN")}`
+                                                            : "—"}
+                                                    </td>
+                                                    <td className="px-2.5 py-2 text-right text-down">
+                                                        {row.ce.theta != null ? row.ce.theta.toFixed(2) : "—"}
+                                                    </td>
+                                                    <td className="px-2.5 py-2 text-right text-fg-muted">
+                                                        {row.ce.delta != null ? row.ce.delta.toFixed(2) : "—"}
+                                                    </td>
+                                                    <td className="px-2.5 py-2 text-right text-fg-muted">
+                                                        {row.ce.iv != null ? row.ce.iv.toFixed(1) : "—"}
                                                     </td>
                                                     <td
                                                         onClick={() => handleSelectContract(row.strike, "CE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer whitespace-nowrap font-semibold ${
-                                                            ceSelected ? "bg-up/15" : ""
-                                                        } ${ceEpc.epc >= 0 ? "text-up" : "text-down"}`}
+                                                        className={`px-2.5 py-2 text-right cursor-pointer font-semibold ${
+                                                            ceSelected ? "bg-up/15 text-up" : "text-fg hover:text-up"
+                                                        }`}
                                                     >
-                                                        {ceEpc.epc >= 0 ? "+" : "−"}{formatPrice(Math.abs(ceEpc.epc))}
+                                                        {row.ce.ltp ? formatPrice(row.ce.ltp) : "—"}
                                                     </td>
                                                 </>
                                             )}
 
-                                            <td className="px-3 py-2.5 text-center font-bold bg-surface-muted/50 border-x border-line text-fg whitespace-nowrap">
+                                            <td className="px-3 py-2 text-center font-bold bg-surface-muted/50 border-x border-line text-fg whitespace-nowrap">
                                                 <span>{row.strike}</span>
                                                 {row.isAtm && (
-                                                    <span className="ml-1.5 px-1.5 py-0.5 rounded text-micro font-semibold bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                                                    <span className="ml-1.5 px-1.5 py-0.5 rounded text-micro font-semibold bg-gray-500/25 text-gray-700 dark:text-gray-200">
                                                         ATM
                                                     </span>
                                                 )}
@@ -801,43 +794,40 @@ export default function ExpectedMove() {
                                                 <>
                                                     <td
                                                         onClick={() => handleSelectContract(row.strike, "PE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer font-semibold ${
+                                                        className={`px-2.5 py-2 text-right cursor-pointer font-semibold ${
                                                             peSelected ? "bg-down/15 text-down" : "text-fg hover:text-down"
                                                         }`}
                                                     >
                                                         {row.pe.ltp ? formatPrice(row.pe.ltp) : "—"}
                                                     </td>
+                                                    <td className="px-2.5 py-2 text-right text-fg-muted">
+                                                        {row.pe.iv != null ? row.pe.iv.toFixed(1) : "—"}
+                                                    </td>
+                                                    <td className="px-2.5 py-2 text-right text-fg-muted">
+                                                        {row.pe.delta != null ? row.pe.delta.toFixed(2) : "—"}
+                                                    </td>
+                                                    <td className="px-2.5 py-2 text-right text-down">
+                                                        {row.pe.theta != null ? row.pe.theta.toFixed(2) : "—"}
+                                                    </td>
                                                     <td
-                                                        onClick={() => handleSelectContract(row.strike, "PE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer ${
-                                                            peSelected ? "bg-down/15 text-fg" : "text-fg-muted"
+                                                        className={`px-2.5 py-2 text-right ${
+                                                            row.pe.oiChange > 0 ? "text-up" : row.pe.oiChange < 0 ? "text-down" : "text-fg-muted"
                                                         }`}
                                                     >
-                                                        {formatPct(row.pe.vol.sigmaDaily, 1)}
+                                                        {row.pe.oiChange != null
+                                                            ? `${row.pe.oiChange > 0 ? "+" : ""}${row.pe.oiChange.toLocaleString("en-IN")}`
+                                                            : "—"}
+                                                    </td>
+                                                    <td className="px-2.5 py-2 text-right text-fg-muted">
+                                                        {row.pe.oi != null ? row.pe.oi.toLocaleString("en-IN") : "—"}
                                                     </td>
                                                     <td
                                                         onClick={() => handleSelectContract(row.strike, "PE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer font-semibold ${
+                                                        className={`px-2.5 py-2 text-right cursor-pointer font-semibold ${
                                                             peSelected ? "bg-down/15 text-down" : "text-down"
                                                         }`}
                                                     >
                                                         ±{formatPrice(peEpm)}
-                                                    </td>
-                                                    <td
-                                                        onClick={() => handleSelectContract(row.strike, "PE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer whitespace-nowrap ${
-                                                            peSelected ? "bg-down/15 text-fg font-semibold" : "text-fg-muted"
-                                                        }`}
-                                                    >
-                                                        {formatPrice(peLow)} – {formatPrice(peHigh)}
-                                                    </td>
-                                                    <td
-                                                        onClick={() => handleSelectContract(row.strike, "PE")}
-                                                        className={`px-2.5 py-2.5 text-right cursor-pointer whitespace-nowrap font-semibold ${
-                                                            peSelected ? "bg-down/15" : ""
-                                                        } ${peEpc.epc >= 0 ? "text-up" : "text-down"}`}
-                                                    >
-                                                        {peEpc.epc >= 0 ? "+" : "−"}{formatPrice(Math.abs(peEpc.epc))}
                                                     </td>
                                                 </>
                                             )}
@@ -853,22 +843,16 @@ export default function ExpectedMove() {
                         {sortedStrikes.map((row) => {
                             const ceEpm = calibrated ? row.ce.epm.calibratedEpm : row.ce.epm.rawEpm;
                             const peEpm = calibrated ? row.pe.epm.calibratedEpm : row.pe.epm.rawEpm;
-                            const ceLow = calibrated ? row.ce.epm.lowerBand : row.ce.epm.rawLowerBand;
-                            const ceHigh = calibrated ? row.ce.epm.upperBand : row.ce.epm.rawUpperBand;
-                            const peLow = calibrated ? row.pe.epm.lowerBand : row.pe.epm.rawLowerBand;
-                            const peHigh = calibrated ? row.pe.epm.upperBand : row.pe.epm.rawUpperBand;
                             const ceSelected = contract?.strike === row.strike && contract?.right === "CE";
                             const peSelected = contract?.strike === row.strike && contract?.right === "PE";
-                            const ceEpc = getRowGreekEpc(row.ce);
-                            const peEpc = getRowGreekEpc(row.pe);
 
                             return (
-                                <div key={row.strike} className={`p-3 flex flex-col gap-2 ${row.isAtm ? "bg-sky-500/[0.04]" : ""}`}>
+                                <div key={row.strike} className={`p-3 flex flex-col gap-2 ${row.isAtm ? "bg-gray-400/20 dark:bg-gray-400/15" : ""}`}>
                                     <div className="flex items-center justify-between">
                                         <div className="font-mono tabular-nums font-bold text-sm text-fg">
                                             Strike {row.strike}
                                             {row.isAtm && (
-                                                <span className="ml-2 px-1.5 py-0.5 rounded text-micro font-semibold bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                                                <span className="ml-2 px-1.5 py-0.5 rounded text-micro font-semibold bg-gray-500/25 text-gray-700 dark:text-gray-200">
                                                     ATM
                                                 </span>
                                             )}
@@ -897,10 +881,9 @@ export default function ExpectedMove() {
                                                     ±₹{formatPrice(ceEpm)} ({formatPct(row.ce.vol.sigmaDaily, 0)})
                                                 </div>
                                                 <div className="text-micro text-fg-muted mt-0.5">
-                                                    {formatPrice(ceLow)} – {formatPrice(ceHigh)}
-                                                </div>
-                                                <div className={`text-micro font-semibold mt-1 ${ceEpc.epc >= 0 ? "text-up" : "text-down"}`}>
-                                                    EPC {ceEpc.epc >= 0 ? "+" : "−"}₹{formatPrice(Math.abs(ceEpc.epc))}
+                                                    OI {row.ce.oi != null ? row.ce.oi.toLocaleString("en-IN") : "—"} · IV{" "}
+                                                    {row.ce.iv != null ? row.ce.iv.toFixed(1) : "—"}% · Δ{" "}
+                                                    {row.ce.delta != null ? row.ce.delta.toFixed(2) : "—"}
                                                 </div>
                                             </button>
                                         )}
@@ -923,10 +906,9 @@ export default function ExpectedMove() {
                                                     ±₹{formatPrice(peEpm)} ({formatPct(row.pe.vol.sigmaDaily, 0)})
                                                 </div>
                                                 <div className="text-micro text-fg-muted mt-0.5">
-                                                    {formatPrice(peLow)} – {formatPrice(peHigh)}
-                                                </div>
-                                                <div className={`text-micro font-semibold mt-1 ${peEpc.epc >= 0 ? "text-up" : "text-down"}`}>
-                                                    EPC {peEpc.epc >= 0 ? "+" : "−"}₹{formatPrice(Math.abs(peEpc.epc))}
+                                                    OI {row.pe.oi != null ? row.pe.oi.toLocaleString("en-IN") : "—"} · IV{" "}
+                                                    {row.pe.iv != null ? row.pe.iv.toFixed(1) : "—"}% · Δ{" "}
+                                                    {row.pe.delta != null ? row.pe.delta.toFixed(2) : "—"}
                                                 </div>
                                             </button>
                                         )}

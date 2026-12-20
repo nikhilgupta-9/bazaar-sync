@@ -688,6 +688,8 @@ async function computeChainEpm({
             theta: chainSide?.theta ?? null,
             vega: chainSide?.vega ?? null,
             oi: chainSide?.oi ?? null,
+            oiChange: chainSide?.oiChange ?? null,
+            oiChangePercent: chainSide?.oiChangePercent ?? null,
             volume: chainSide?.volume ?? null,
             moneynessBucket,
             dteBucket,
@@ -749,7 +751,12 @@ async function computeChainEpm({
         spotPrice,
         atmStrike,
         atmIv: Number(rowsByStrike.get(atmStrike)?.iv || rowsByStrike.get(atmStrike)?.ce?.iv || rowsByStrike.get(atmStrike)?.pe?.iv || chain.vix || 15),
-        vix: chain.vix ?? null,
+        // chain.vix only ever comes from the historical-chain path (it isn't
+        // set on the live-chain return — see optionChainService.getLiveOptionChain);
+        // marketCache.getVix() covers the live case so VIX isn't silently null then.
+        vix: chain.vix ?? marketCache.getVix()?.ltp ?? null,
+        pcr: chain.pcr ?? null,
+        maxPainStrike: chain.maxPainStrike || null,
         isHistorical: Boolean(chain.isHistorical),
         lastUpdated: new Date().toISOString(),
         horizonMode,
