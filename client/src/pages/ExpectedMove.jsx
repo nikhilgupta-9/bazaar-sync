@@ -259,13 +259,102 @@ export default function ExpectedMove() {
                             </div>
                         </div>
 
-                        {/* Symbol Picker (Index / MCX / Stocks tabs — same dropdown as Option Chain) + Refresh */}
+                        {/* All Controls: Symbol Picker, Expiry, Strike, CE/PE, Horizon, Calibration, Refresh */}
                         <div className="flex flex-wrap items-center gap-1.5">
                             <SymbolPickerDropdown
                                 symbol={symbol}
                                 symbolList={symbolList}
                                 onSelect={handleSymbolChange}
+                                align="right"
                             />
+
+                            {/* Expiry Dropdown */}
+                            <ThemeSelect
+                                aria-label="Select option expiry"
+                                value={expiry || epmData?.expiry || ""}
+                                onChange={(e) => handleExpiryChange(e.target.value)}
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium bg-surface-muted border border-line text-fg"
+                            >
+                                {(expiries.length ? expiries : epmData?.expiry ? [epmData.expiry] : []).map((exp) => (
+                                    <option key={exp} value={exp}>
+                                        {formatExpiryLabel(exp)}
+                                    </option>
+                                ))}
+                            </ThemeSelect>
+
+                            {/* Quick Strike Selector */}
+                            <ThemeSelect
+                                aria-label="Select option strike"
+                                value={contract?.strike ?? selectedStrike ?? ""}
+                                onChange={(e) => setSelectedStrike(Number(e.target.value))}
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium bg-surface-muted border border-line text-fg"
+                            >
+                                {(epmData?.strikes || []).map((row) => (
+                                    <option key={row.strike} value={row.strike}>
+                                        {row.strike} {row.isAtm ? "(ATM)" : ""}
+                                    </option>
+                                ))}
+                            </ThemeSelect>
+
+                            {/* CE / PE Side Toggle */}
+                            <div className="inline-flex rounded-lg bg-surface-muted p-0.5 border border-line" role="group" aria-label="Contract option type">
+                                {["CE", "PE"].map((right) => {
+                                    const isActive = (contract?.right || selectedRight) === right;
+                                    return (
+                                        <button
+                                            key={right}
+                                            type="button"
+                                            onClick={() => setSelectedRight(right)}
+                                            aria-pressed={isActive}
+                                            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                                                isActive
+                                                    ? right === "CE"
+                                                        ? "bg-up text-white"
+                                                        : "bg-down text-white"
+                                                    : "text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            {right}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Horizon Selector */}
+                            <div className="inline-flex rounded-lg bg-surface-muted p-0.5 border border-line" role="group" aria-label="EPM scaling horizon">
+                                {HORIZON_OPTIONS.map((opt) => {
+                                    const active = horizon === opt.key;
+                                    return (
+                                        <button
+                                            key={opt.key}
+                                            type="button"
+                                            onClick={() => setHorizon(opt.key)}
+                                            aria-pressed={active}
+                                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                                                active ? "bg-surface text-fg shadow-sm border border-line" : "text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            <span className="hidden sm:inline">{opt.label}</span>
+                                            <span className="sm:hidden">{opt.shortLabel}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Historical Backtest Calibration Toggle */}
+                            <button
+                                type="button"
+                                onClick={() => setCalibrated((prev) => !prev)}
+                                aria-pressed={calibrated}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                                    calibrated
+                                        ? "bg-up/10 text-up border-up/30"
+                                        : "bg-surface-muted text-fg-muted border-line hover:text-fg"
+                                }`}
+                            >
+                                <FiSliders className="w-3.5 h-3.5" />
+                                <span>{calibrated ? "Hist. Calibrated" : "Raw Realized σ"}</span>
+                            </button>
 
                             <button
                                 type="button"
@@ -306,107 +395,6 @@ export default function ExpectedMove() {
                                 </span>
                             </div>
                         ))}
-                    </div>
-
-                    {/* Second Toolbar Row: Expiry, Contract Focus, Horizon, Calibration Toggle */}
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-line">
-                        <div className="flex flex-wrap items-center gap-2">
-                            {/* Expiry Dropdown */}
-                            <div className="inline-flex items-center gap-1.5 text-xs text-fg-muted">
-                                <span className="font-medium">Expiry</span>
-                                <ThemeSelect
-                                    aria-label="Select option expiry"
-                                    value={expiry || epmData?.expiry || ""}
-                                    onChange={(e) => handleExpiryChange(e.target.value)}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium bg-surface-muted border border-line text-fg"
-                                >
-                                    {(expiries.length ? expiries : epmData?.expiry ? [epmData.expiry] : []).map((exp) => (
-                                        <option key={exp} value={exp}>
-                                            {formatExpiryLabel(exp)}
-                                        </option>
-                                    ))}
-                                </ThemeSelect>
-                            </div>
-
-                            {/* Quick Strike Selector */}
-                            <div className="inline-flex items-center gap-1.5 text-xs text-fg-muted">
-                                <span className="font-medium">Strike</span>
-                                <ThemeSelect
-                                    aria-label="Select option strike"
-                                    value={contract?.strike ?? selectedStrike ?? ""}
-                                    onChange={(e) => setSelectedStrike(Number(e.target.value))}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium bg-surface-muted border border-line text-fg"
-                                >
-                                    {(epmData?.strikes || []).map((row) => (
-                                        <option key={row.strike} value={row.strike}>
-                                            {row.strike} {row.isAtm ? "(ATM)" : ""}
-                                        </option>
-                                    ))}
-                                </ThemeSelect>
-                            </div>
-
-                            {/* CE / PE Side Toggle */}
-                            <div className="inline-flex rounded-lg bg-surface-muted p-0.5 border border-line" role="group" aria-label="Contract option type">
-                                {["CE", "PE"].map((right) => {
-                                    const isActive = (contract?.right || selectedRight) === right;
-                                    return (
-                                        <button
-                                            key={right}
-                                            type="button"
-                                            onClick={() => setSelectedRight(right)}
-                                            aria-pressed={isActive}
-                                            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                                                isActive
-                                                    ? right === "CE"
-                                                        ? "bg-up text-white"
-                                                        : "bg-down text-white"
-                                                    : "text-fg-muted hover:text-fg"
-                                            }`}
-                                        >
-                                            {right}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            {/* Horizon Selector */}
-                            <div className="inline-flex rounded-lg bg-surface-muted p-0.5 border border-line" role="group" aria-label="EPM scaling horizon">
-                                {HORIZON_OPTIONS.map((opt) => {
-                                    const active = horizon === opt.key;
-                                    return (
-                                        <button
-                                            key={opt.key}
-                                            type="button"
-                                            onClick={() => setHorizon(opt.key)}
-                                            aria-pressed={active}
-                                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                                                active ? "bg-surface text-fg shadow-sm border border-line" : "text-fg-muted hover:text-fg"
-                                            }`}
-                                        >
-                                            <span className="hidden sm:inline">{opt.label}</span>
-                                            <span className="sm:hidden">{opt.shortLabel}</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            {/* Historical Backtest Calibration Toggle */}
-                            <button
-                                type="button"
-                                onClick={() => setCalibrated((prev) => !prev)}
-                                aria-pressed={calibrated}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                                    calibrated
-                                        ? "bg-up/10 text-up border-up/30"
-                                        : "bg-surface-muted text-fg-muted border-line hover:text-fg"
-                                }`}
-                            >
-                                <FiSliders className="w-3.5 h-3.5" />
-                                <span>{calibrated ? "Hist. Calibrated" : "Raw Realized σ"}</span>
-                            </button>
-                        </div>
                     </div>
                 </section>
 

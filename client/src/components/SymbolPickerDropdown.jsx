@@ -101,6 +101,12 @@ export default function SymbolPickerDropdown({
     symbolList = { indices: DEFAULT_FAVORITES, stocks: [] },
     lotSize = 0,
     onSelect,
+    // "left" (default) anchors the panel's left edge to the trigger button —
+    // fine when the trigger sits near the left of the page. "right" anchors
+    // the panel's right edge instead, so it grows leftward: use this when the
+    // trigger sits near the right edge (e.g. ExpectedMove.jsx's toolbar),
+    // otherwise the fixed-width panel overflows past the viewport's right edge.
+    align = "left",
 }) {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
@@ -217,7 +223,11 @@ export default function SymbolPickerDropdown({
             {open && (
                 <>
                     <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-                    <div className="absolute left-0 top-full z-50 mt-1 max-h-[420px] w-[min(22rem,calc(100vw-1.5rem))] sm:w-96 overflow-y-auto rounded-[5px] border border-line bg-surface shadow-lg">
+                    <div
+                        className={`absolute top-full z-50 mt-1 max-h-[420px] w-[min(22rem,calc(100vw-1.5rem))] sm:w-96 overflow-y-auto rounded-[5px] border border-line bg-surface shadow-lg ${
+                            align === "right" ? "right-0" : "left-0"
+                        }`}
+                    >
                         <div className="sticky top-0 z-20 border-b border-line bg-surface p-2">
                             <input
                                 autoFocus
