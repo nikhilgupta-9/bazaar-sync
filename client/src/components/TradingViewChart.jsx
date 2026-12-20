@@ -658,12 +658,19 @@ export default function TradingViewChart({
     const applyLayout = useCallback((layoutId) => {
         setActiveLayout(layoutId);
         setLayoutOpen(false);
+        // Must gate on chartReadyRef, not just widgetRef — widgetRef.current is
+        // set synchronously right after `new TradingView.widget(...)` returns,
+        // well before its iframe has actually finished loading. Calling
+        // setLayout() before then throws inside the widget's _innerAPI(), which
+        // the catch below swallowed silently — this was why the Select Layout
+        // button looked like it did nothing.
+        if (!widgetRef.current || !chartReadyRef.current) return;
         try {
-            if (widgetRef.current && typeof widgetRef.current.setLayout === "function") {
+            if (typeof widgetRef.current.setLayout === "function") {
                 widgetRef.current.setLayout(layoutId);
             }
-        } catch {
-            /* safe */
+        } catch (e) {
+            console.warn("[TradingViewChart] setLayout error:", e);
         }
     }, []);
 
