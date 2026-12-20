@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { FiSettings, FiX, FiRotateCcw, FiZoomIn, FiZoomOut, FiRefreshCw, FiExternalLink, FiLayers } from "react-icons/fi";
+import { FiSettings, FiX, FiRotateCcw, FiZoomIn, FiZoomOut, FiRefreshCw, FiLayers } from "react-icons/fi";
 import { useTheme } from "../context/ThemeContext";
-import { ORDER_FLOW_VISUALS, getOptionChainUrl } from "./orderFlowConfig";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
@@ -319,9 +318,7 @@ function autoFitCountForWidth(w) {
 export default function OrderFlowFootprintChart({
     symbol = "NIFTY",
     resolution = "15",
-    optionChainUrl = null,
     layers = null,
-    onToggleLayer = null,
     onClose,
 }) {
     const { isDark } = useTheme();
@@ -342,7 +339,6 @@ export default function OrderFlowFootprintChart({
     const wheelAccumYRef = useRef(0);
     const wheelAccumXRef = useRef(0);
     const lastZoomAtRef = useRef(0);
-    const ocUrl = optionChainUrl || getOptionChainUrl(symbol);
 
     // Auto-fit bar count on mount & viewport resize (mobile -> 32-inch 4K) until user manually zooms.
     useEffect(() => {
@@ -373,14 +369,6 @@ export default function OrderFlowFootprintChart({
         }),
         [settings, layers]
     );
-
-    const toggleLayer = (key) => {
-        if (typeof onToggleLayer === "function") {
-            onToggleLayer(key);
-        } else {
-            setSettings((s) => ({ ...s, [key]: !s[key] }));
-        }
-    };
 
     const hoverIdx = hoverPos ? hoverPos.idx : null;
 
@@ -567,7 +555,7 @@ export default function OrderFlowFootprintChart({
             const timeAxisH = is2K ? 28 : isWide ? 26 : 22;
             const deltaH = effective.showDelta ? Math.round(Math.min(is2K ? 210 : 180, height * 0.165)) : 0;
             const cvdH = effective.showCvd ? Math.round(Math.min(is2K ? 165 : 145, height * 0.13)) : 0;
-            const mainTop = is2K ? 62 : isWide ? 56 : isMobile ? 42 : 48;
+            const mainTop = is2K ? 48 : isWide ? 44 : isMobile ? 42 : 44;
             const mainBottom = height - timeAxisH - deltaH - cvdH - 12;
             const mainH = Math.max(130, mainBottom - mainTop);
             const volBandH = effective.showVolume ? Math.round(Math.min(is2K ? 155 : 130, mainH * 0.21)) : 0;
@@ -1266,7 +1254,7 @@ export default function OrderFlowFootprintChart({
         const isWide = rect.width >= 1360;
         const isXL = rect.width >= 1720;
         const is2K = rect.width >= 2200;
-        const rightAxisW = isMobile ? 60 : is2K ? 104 : isXL ? 94 : isWide ? 84 : 76;
+        const rightAxisW = isMobile ? 68 : is2K ? 104 : isXL ? 94 : isWide ? 84 : 76;
         const profileW = effective.showProfile
             ? isMobile
                 ? 56
@@ -1298,64 +1286,23 @@ export default function OrderFlowFootprintChart({
             className="font-tv relative flex h-full w-full flex-col overflow-hidden"
             style={{ backgroundColor: "var(--tv-tb-bg)", color: "var(--tv-tb-text)" }}
         >
-            {/* Layer Toggles & Controls — the old symbol/Footprint badge/OHLCV-est/
-                change%/H-L/Buyers-Sellers/Δ/POC stat row was removed on request:
-                it was unnecessary clutter above a chart that already shows all of
-                this visually. Only the functional toggle/zoom/settings row stays. */}
+            {/* Minimal floating controls so the Footprint chart stays pure & uncluttered */}
             <div
-                className="flex items-center gap-1.5 border-b px-2 sm:px-3 py-1.5 text-xs shrink-0"
-                style={{ borderColor: "var(--tv-tb-divider)", backgroundColor: "var(--tv-tb-popup-bg)" }}
+                className="pointer-events-none absolute right-2 top-1.5 z-20 flex items-center gap-1"
             >
-                {/* Quick Colorful Layer Toggles & Controls */}
-                <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1">
-                    {[
-                        { key: "showVolume", visId: "volume_bars", label: "Volume" },
-                        { key: "showFootprint", visId: "of_footprint", label: "Footprint" },
-                        { key: "showBigTrades", visId: "of_big_trades", label: "Big Trades" },
-                        { key: "showProfile", visId: "of_session_vp", label: "SVP" },
-                        { key: "showDelta", visId: "of_delta", label: "Delta" },
-                        { key: "showCvd", visId: "of_cvd", label: "CVD" },
-                        { key: "showAbsorption", visId: "of_absorption", label: "Absorb" },
-                    ].map((tog) => {
-                        const on = effective[tog.key];
-                        const vis = ORDER_FLOW_VISUALS[tog.visId];
-                        return (
-                            <button
-                                key={tog.key}
-                                type="button"
-                                onClick={() => toggleLayer(tog.key)}
-                                title={tog.label}
-                                aria-label={tog.label}
-                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border transition-all cursor-pointer"
-                                style={{
-                                    backgroundColor: on ? vis?.bg : "transparent",
-                                    borderColor: on ? vis?.border : "var(--tv-tb-divider)",
-                                }}
-                            />
-                        );
-                    })}
-                    <a
-                        href={ocUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Open Option Chain"
-                        aria-label="Open Option Chain"
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border transition-all hover:opacity-90"
-                        style={{
-                            backgroundColor: ORDER_FLOW_VISUALS.option_chain.bg,
-                            borderColor: ORDER_FLOW_VISUALS.option_chain.border,
-                            color: isDark ? "#e9d5ff" : "#6b21a8",
-                        }}
-                    >
-                        <FiExternalLink size={11} />
-                    </a>
-                    <span className="tv-sep !h-4" />
+                <div
+                    className="pointer-events-auto flex items-center gap-0.5 rounded-[6px] border px-1 py-0.5 shadow-sm backdrop-blur-sm"
+                    style={{
+                        borderColor: "var(--tv-tb-divider)",
+                        backgroundColor: isDark ? "rgba(13, 20, 32, 0.86)" : "rgba(255, 255, 255, 0.9)",
+                    }}
+                >
                     <button
                         type="button"
                         onClick={() => setSettings((s) => ({ ...s, viewMode: s.viewMode === "clean" ? "heatmap" : "clean" }))}
-                        title="Switch between VolumeLens Clean and Heatmap cells"
-                        aria-label="Switch between VolumeLens Clean and Heatmap cells"
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] border cursor-pointer"
+                        title={settings.viewMode === "clean" ? "Switch to Heatmap cells" : "Switch to Clean Footprint"}
+                        aria-label="Switch Footprint style"
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] border cursor-pointer"
                         style={{
                             backgroundColor: settings.viewMode === "clean" ? "rgba(255,179,0,0.18)" : "rgba(41,121,255,0.18)",
                             borderColor: settings.viewMode === "clean" ? "rgba(255,179,0,0.5)" : "rgba(41,121,255,0.5)",
@@ -1371,9 +1318,10 @@ export default function OrderFlowFootprintChart({
                             setVisibleCount((c) => Math.max(4, c - 1));
                         }}
                         title="Zoom In"
-                        className="tv-btn h-7 w-7 shrink-0"
+                        aria-label="Zoom In"
+                        className="tv-btn h-6 w-6 shrink-0"
                     >
-                        <FiZoomIn size={14} />
+                        <FiZoomIn size={13} />
                     </button>
                     <button
                         type="button"
@@ -1382,38 +1330,39 @@ export default function OrderFlowFootprintChart({
                             setVisibleCount((c) => Math.min(36, c + 1));
                         }}
                         title="Zoom Out"
-                        className="tv-btn h-7 w-7 shrink-0"
+                        aria-label="Zoom Out"
+                        className="tv-btn h-6 w-6 shrink-0"
                     >
-                        <FiZoomOut size={14} />
+                        <FiZoomOut size={13} />
                     </button>
-                    <button type="button" onClick={loadBars} title="Refresh Bars" className="tv-btn h-7 w-7">
-                        <FiRefreshCw size={13} />
+                    <button
+                        type="button"
+                        onClick={loadBars}
+                        title="Refresh Bars"
+                        aria-label="Refresh Bars"
+                        className="tv-btn h-6 w-6 shrink-0"
+                    >
+                        <FiRefreshCw size={12} />
                     </button>
                     <button
                         type="button"
                         onClick={() => setSettingsOpen((v) => !v)}
                         title="Footprint Settings"
-                        className={`tv-btn h-7 w-7 ${settingsOpen ? "tv-btn-active" : ""}`}
+                        aria-label="Footprint Settings"
+                        className={`tv-btn h-6 w-6 shrink-0 ${settingsOpen ? "tv-btn-active" : ""}`}
                     >
-                        <FiSettings size={14} />
+                        <FiSettings size={13} />
                     </button>
-                    <button type="button" onClick={onClose} className="tv-btn h-7 shrink-0 whitespace-nowrap gap-1 px-2 text-xs font-medium">
-                        <FiX size={14} />
+                    <span className="tv-sep !h-3.5 !mx-0.5" />
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="tv-btn h-6 shrink-0 whitespace-nowrap gap-1 px-1.5 text-xs font-medium"
+                    >
+                        <FiX size={13} />
                         <span>TV Chart</span>
                     </button>
                 </div>
-            </div>
-
-            {/* Thin Live Buyer vs Seller Tug-of-War Pressure Bar */}
-            <div className="flex h-[3px] w-full shrink-0 overflow-hidden">
-                <div
-                    className="h-full transition-all duration-300"
-                    style={{ width: `${stats.buyPct}%`, backgroundColor: effective.askColor }}
-                />
-                <div
-                    className="h-full transition-all duration-300"
-                    style={{ width: `${stats.sellPct}%`, backgroundColor: effective.bidColor }}
-                />
             </div>
 
             {/* Canvas Body */}
@@ -1478,7 +1427,7 @@ export default function OrderFlowFootprintChart({
 
                 {/* Footprint Settings Popover */}
                 {settingsOpen && (
-                    <div className="tv-popup absolute right-3 top-2 z-30 w-64 p-3 space-y-2.5 text-xs">
+                    <div className="tv-popup absolute right-2 top-10 z-30 w-64 p-3 space-y-2.5 text-xs">
                         <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: "var(--tv-tb-divider)" }}>
                             <span className="text-sm font-semibold">Footprint Settings</span>
                             <div className="flex items-center gap-1">

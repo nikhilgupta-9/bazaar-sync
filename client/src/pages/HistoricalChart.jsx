@@ -7,6 +7,7 @@ import { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { fetchSymbolList } from "../services/optionChainApi";
 import TradingViewChart from "../components/TradingViewChart";
+import OptionChainPopup from "../components/OptionChainPopup";
 import { SymbolLogo } from "../utils/symbolIcons";
 import ThemeSelect from "../components/ThemeSelect";
 import { FiHelpCircle, FiMaximize2, FiMinimize2, FiExternalLink, FiX, FiLayers, FiTrendingUp } from "react-icons/fi";
@@ -34,6 +35,7 @@ export default function HistoricalChart() {
     const [symbol, setSymbol] = useState(initialSymbol);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+    const [optionChainOpen, setOptionChainOpen] = useState(false);
 
     useEffect(() => {
         fetchSymbolList()
@@ -177,13 +179,14 @@ export default function HistoricalChart() {
                         </Link>
                     ) : (
                         <>
-                            <Link
-                                to={`/option-chain/${symbol.toLowerCase()}`}
-                                className="hidden items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:border-emerald-500 hover:text-emerald-600 md:flex"
+                            <button
+                                type="button"
+                                onClick={() => setOptionChainOpen(true)}
+                                className="hidden items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:border-emerald-500 hover:text-emerald-600 md:flex cursor-pointer"
+                                title="Open Option Chain popup on same page"
                             >
                                 <span>Chain</span>
-                                <FiExternalLink className="h-3 w-3" />
-                            </Link>
+                            </button>
                             <Link
                                 to="/strategy-builder"
                                 className="hidden items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:border-emerald-500 hover:text-emerald-600 sm:flex"
@@ -240,6 +243,12 @@ export default function HistoricalChart() {
             </div>
 
             {/* SHORTCUTS & TRICKS MODAL */}
+            <OptionChainPopup
+                open={optionChainOpen}
+                symbol={symbol}
+                onClose={() => setOptionChainOpen(false)}
+            />
+
             {showShortcutsModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
                     <div className="w-full max-w-2xl rounded-2xl border border-line bg-surface p-5 shadow-2xl sm:p-6">

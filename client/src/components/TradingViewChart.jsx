@@ -7,7 +7,6 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import {
     FiChevronDown,
     FiChevronUp,
-    FiExternalLink,
     FiPlay,
     FiPause,
     FiSkipBack,
@@ -37,7 +36,8 @@ import IndicatorsModal from "./indicators/IndicatorsModal";
 import SymbolSearchModal from "./SymbolSearchModal";
 import OrderFlowFootprintChart from "./OrderFlowFootprintChart";
 import OrderFlowBadge from "./OrderFlowBadge";
-import { ORDER_FLOW_VISUALS, getOptionChainUrl } from "./orderFlowConfig";
+import OptionChainPopup from "./OptionChainPopup";
+import { ORDER_FLOW_VISUALS } from "./orderFlowConfig";
 import { INDICATORS } from "./indicators/indicatorLibrary";
 import { buildCustomIndicators } from "./indicators/customStudies";
 
@@ -245,6 +245,8 @@ export default function TradingViewChart({
     const [openTfGroups, setOpenTfGroups] = useState({ MINUTES: true, HOURS: true, DAYS: true });
     const [candlesHidden, setCandlesHidden] = useState(false);
     const [footprintViewOpen, setFootprintViewOpen] = useState(false);
+    const [optionChainOpen, setOptionChainOpen] = useState(false);
+    const [ofUserVolume, setOfUserVolume] = useState(false);
     const [activeStudies, setActiveStudies] = useState({});
     const [saveToast, setSaveToast] = useState("");
     const activeStudiesRef = useRef(activeStudies);
@@ -368,6 +370,9 @@ export default function TradingViewChart({
             if (indicator?.id === "of_footprint") {
                 setFootprintViewOpen(true);
             }
+            if (indicator?.id === "volume_bars") {
+                setOfUserVolume(true);
+            }
             const chart = getActiveChart();
             if (!chart || typeof chart.createStudy !== "function") return;
             try {
@@ -390,6 +395,9 @@ export default function TradingViewChart({
         (id) => {
             if (id === "of_footprint") {
                 setFootprintViewOpen(false);
+            }
+            if (id === "volume_bars") {
+                setOfUserVolume(false);
             }
             const entityId = activeStudiesRef.current[id];
             const chart = getActiveChart();
@@ -477,25 +485,6 @@ export default function TradingViewChart({
             handleRemoveIndicator(id);
         }
     }, [handleRemoveIndicator]);
-
-    const handleToggleFootprintLayer = useCallback(
-        (layerKey) => {
-            const keyMap = {
-                showVolume: "volume_bars",
-                showFootprint: "of_footprint",
-                showBigTrades: "of_big_trades",
-                showProfile: "of_session_vp",
-                showDelta: "of_delta",
-                showCvd: "of_cvd",
-                showAbsorption: "of_absorption",
-            };
-            const id = keyMap[layerKey];
-            if (!id) return;
-            const spec = ORDER_FLOW_STUDIES.find((o) => o.id === id);
-            if (spec) toggleOrderFlowTool(spec);
-        },
-        [toggleOrderFlowTool]
-    );
 
     const activateFixedRangeVp = useCallback(() => {
         toggleOrderFlowTool({
@@ -1045,13 +1034,13 @@ export default function TradingViewChart({
     }, [libStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const activeOrderFlowCount = ORDER_FLOW_STUDIES.filter((o) => activeStudies[o.id] != null).length + (activeStudies.of_vr_vp != null ? 1 : 0);
-    const optionChainUrl = getOptionChainUrl(cleanSymbol);
     const enableAllOrderFlow = () => {
         for (const tool of ORDER_FLOW_STUDIES) {
             if (tool.id !== "prev_day_hl" && activeStudiesRef.current[tool.id] == null) {
                 handleAddIndicator(tool);
             }
         }
+        setOfUserVolume(true);
         setFootprintViewOpen(true);
         setOrderFlowOpen(false);
     };
@@ -1435,19 +1424,28 @@ export default function TradingViewChart({
                                             );
                                         })()}
 
-                                        <a
-                                            href={optionChainUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            onClick={() => setOrderFlowOpen(false)}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setOrderFlowOpen(false);
+                                                setOptionChainOpen(true);
+                                            }}
                                             className="tv-popup-item flex w-full items-center justify-between px-2.5 py-1.5 text-sm leading-5 cursor-pointer"
                                         >
                                             <span className="flex items-center gap-2.5 min-w-0">
                                                 <OrderFlowBadge id="option_chain" isDark={isDark} />
                                                 <span className="truncate">Option Chain</span>
                                             </span>
-                                            <FiExternalLink size={12} className="ml-2 shrink-0 opacity-70" style={{ color: isDark ? "#c084fc" : "#7e22ce" }} />
-                                        </a>
+                                            <span
+                                                className="ml-2 text-micro font-semibold rounded px-1.5 py-0.5 border shrink-0"
+                                                style={{
+                                                    borderColor: ORDER_FLOW_VISUALS.option_chain.border,
+                                                    color: isDark ? "#c084fc" : "#7e22ce",
+                                                }}
+                                            >
+                                                Popup
+                                            </span>
+                                        </button>
 
                                         <button
                                             type="button"
@@ -1731,9 +1729,8 @@ export default function TradingViewChart({
                         <OrderFlowFootprintChart
                             symbol={cleanSymbol}
                             resolution={normalizedInterval}
-                            optionChainUrl={optionChainUrl}
                             layers={{
-                                showVolume: activeStudies.volume_bars != null,
+                                showVolume: ofUserVolume && activeStudies.volume_bars != null,
                                 showFootprint: activeStudies.of_footprint != null,
                                 showBigTrades: activeStudies.of_big_trades != null,
                                 showProfile: activeStudies.of_session_vp != null,
@@ -1741,7 +1738,6 @@ export default function TradingViewChart({
                                 showCvd: activeStudies.of_cvd != null,
                                 showAbsorption: activeStudies.of_absorption != null,
                             }}
-                            onToggleLayer={handleToggleFootprintLayer}
                             onClose={() => setFootprintViewOpen(false)}
                         />
                     </div>
@@ -1764,6 +1760,12 @@ export default function TradingViewChart({
                 currentSymbol={cleanSymbol}
                 onClose={() => setSymbolSearchOpen(false)}
                 onSelect={handleSelectSymbol}
+            />
+
+            <OptionChainPopup
+                open={optionChainOpen}
+                symbol={cleanSymbol}
+                onClose={() => setOptionChainOpen(false)}
             />
         </div>
     );
