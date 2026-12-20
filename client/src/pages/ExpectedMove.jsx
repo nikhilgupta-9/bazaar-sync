@@ -2,8 +2,6 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
     FiRefreshCw,
-    FiTrendingUp,
-    FiTrendingDown,
     FiActivity,
     FiClock,
     FiSliders,
@@ -15,7 +13,7 @@ import {
 } from "react-icons/fi";
 import { fetchSymbolList, fetchEpmAnalysis } from "../services/optionChainApi";
 import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
-import { formatPrice, formatRupees } from "../utils/format";
+import { formatPrice } from "../utils/format";
 import { daysUntilExpiry } from "../utils/blackScholes";
 import ThemeSelect from "../components/ThemeSelect";
 
@@ -239,14 +237,6 @@ export default function ExpectedMove() {
         [symbolList.mcx]
     );
     const stockSymbols = useMemo(() => symbolList.stocks || [], [symbolList.stocks]);
-
-    // Active range metrics for selected contract
-    const activeLtp = contract?.ltp ?? 0;
-    const activeEpm = contract ? (calibrated ? contract.epm.calibratedEpm : contract.epm.rawEpm) : 0;
-    const rawEpm = contract?.epm?.rawEpm ?? 0;
-    const activeUpper = contract ? (calibrated ? contract.epm.upperBand : contract.epm.rawUpperBand) : 0;
-    const activeLower = contract ? (calibrated ? contract.epm.lowerBand : contract.epm.rawLowerBand) : 0;
-    const sqrtTime = Math.sqrt(Math.max(0, remTime?.effectiveHorizonDays || 0));
 
     return (
         <div className="min-h-screen bg-page text-fg transition-colors duration-200">
@@ -509,141 +499,10 @@ export default function ExpectedMove() {
                     </div>
                 )}
 
-                {/* EPM Telemetry Card (chart + Symmetric Expected Range summary removed per request) */}
+                {/* Per-Strike Option Chain + EPM Table (Desktop) + Touch Cards (Mobile) */}
                 {loading && !epmData ? (
                     <div className="h-[260px] rounded-xl bg-surface border border-line animate-pulse" />
                 ) : (
-                    <section className="rounded-xl bg-surface border border-line p-3.5 sm:p-4 flex flex-col gap-3.5">
-                            {contract ? (
-                                <>
-                                    {/* Symmetric Band Visual Box */}
-                                    <div className="rounded-lg bg-surface-muted/60 border border-line p-3 flex flex-col gap-2.5">
-                                        <div className="grid grid-cols-3 gap-2 text-center font-mono tabular-nums">
-                                            <div className="rounded-md bg-down/10 border border-down/20 px-2 py-1.5">
-                                                <div className="text-micro text-down font-semibold flex items-center justify-center gap-0.5">
-                                                    <FiTrendingDown className="w-3 h-3" />
-                                                    LTP − EPM
-                                                </div>
-                                                <div className="text-sm font-bold text-down mt-0.5">
-                                                    {formatRupees(activeLower)}
-                                                </div>
-                                            </div>
-
-                                            <div className="rounded-md bg-surface border border-line px-2 py-1.5">
-                                                <div className="text-micro text-fg-muted font-semibold">Current LTP</div>
-                                                <div className="text-sm font-bold text-fg mt-0.5">
-                                                    {formatRupees(activeLtp)}
-                                                </div>
-                                            </div>
-
-                                            <div className="rounded-md bg-up/10 border border-up/20 px-2 py-1.5">
-                                                <div className="text-micro text-up font-semibold flex items-center justify-center gap-0.5">
-                                                    <FiTrendingUp className="w-3 h-3" />
-                                                    LTP + EPM
-                                                </div>
-                                                <div className="text-sm font-bold text-up mt-0.5">
-                                                    {formatRupees(activeUpper)}
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* Centered Range Bar */}
-                                        <div className="relative h-2 rounded-full bg-surface border border-line overflow-hidden">
-                                            <div className="absolute inset-y-0 left-1/2 w-0.5 bg-sky-500 -translate-x-1/2" />
-                                            <div className="h-full w-full bg-gradient-to-r from-down/40 via-sky-500/30 to-up/40" />
-                                        </div>
-                                    </div>
-
-                                    {/* Realized Volatility Breakdown */}
-                                    <div className="grid grid-cols-2 gap-2 text-xs">
-                                        <div className="rounded-lg bg-surface-muted/40 border border-line p-2.5">
-                                            <div className="text-micro uppercase tracking-wider text-fg-muted">
-                                                Realized <span className="normal-case">σ</span> (1D / 5m)
-                                            </div>
-                                            <div className="font-mono tabular-nums font-bold text-sm text-fg mt-0.5">
-                                                {formatPct(contract.vol.sigmaDaily, 2)}{" "}
-                                                <span className="text-label font-normal text-fg-muted">
-                                                    / {formatPct(contract.vol.sigma5m, 2)}
-                                                </span>
-                                            </div>
-                                            <div className="text-micro text-fg-muted font-mono tabular-nums mt-0.5">
-                                                Intra {formatPct(contract.vol.sigmaIntradayDaily)} · Hist {formatPct(contract.vol.sigmaHistoricalDaily)}
-                                            </div>
-                                        </div>
-
-                                        <div className="rounded-lg bg-surface-muted/40 border border-line p-2.5">
-                                            <div className="text-micro uppercase tracking-wider text-fg-muted">
-                                                Remaining Time Fraction
-                                            </div>
-                                            <div className="font-mono tabular-nums font-bold text-sm text-fg mt-0.5">
-                                                {remTime ? `${remTime.effectiveHorizonDays.toFixed(2)}d` : "—"}
-                                                <span className="text-label font-normal text-fg-muted">
-                                                    {" "}
-                                                    (√t {sqrtTime.toFixed(2)})
-                                                </span>
-                                            </div>
-                                            <div className="text-micro text-fg-muted font-mono tabular-nums mt-0.5">
-                                                {remTime?.remainingTradingHours.toFixed(1)} trading hrs left
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Formula Substitution Card */}
-                                    <div className="rounded-lg bg-surface-muted/40 border border-line p-2.5 text-xs">
-                                        <div className="text-micro font-semibold uppercase tracking-wider text-fg-muted">
-                                            EPM = LTP × <span className="normal-case">σ_realized</span> × √(<span className="normal-case">t_rem</span>)
-                                        </div>
-                                        <div className="font-mono tabular-nums text-label text-fg mt-1 leading-relaxed break-words">
-                                            {formatPrice(activeLtp)} × {contract.vol.sigmaDaily.toFixed(4)} × √
-                                            {remTime?.effectiveHorizonDays.toFixed(3)} ={" "}
-                                            <strong className="text-fg">{formatRupees(rawEpm)}</strong>
-                                            {calibrated && contract.epm.calibrationFactor !== 1 && (
-                                                <span className="text-sky-600 dark:text-sky-400">
-                                                    {" "}
-                                                    × {contract.epm.calibrationFactor.toFixed(3)}x = {formatRupees(activeEpm)}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {/* Bucket Calibration Accuracy */}
-                                    <div className="rounded-lg border border-line p-2.5 flex items-center justify-between gap-2 text-xs">
-                                        <div>
-                                            <div className="text-micro uppercase tracking-wider text-fg-muted">
-                                                Bucket Backtest ({contract.moneynessBucket} · {contract.dteBucket})
-                                            </div>
-                                            <div className="font-mono tabular-nums text-fg mt-0.5">
-                                                Raw{" "}
-                                                <strong>
-                                                    {contract.epm.bucketRawHitRate != null
-                                                        ? `${contract.epm.bucketRawHitRate}%`
-                                                        : "—"}
-                                                </strong>{" "}
-                                                → Cal{" "}
-                                                <strong className="text-up">
-                                                    {contract.epm.bucketCalibratedHitRate != null
-                                                        ? `${contract.epm.bucketCalibratedHitRate}%`
-                                                        : "—"}
-                                                </strong>
-                                            </div>
-                                        </div>
-                                        <div className="text-right font-mono tabular-nums">
-                                            <div className="text-micro text-fg-muted">Factor</div>
-                                            <div className="text-sm font-bold text-sky-600 dark:text-sky-400">
-                                                {contract.epm.calibrationFactor.toFixed(3)}x
-                                            </div>
-                                        </div>
-                                    </div>
-                                </>
-                            ) : (
-                                <div className="text-xs text-fg-muted py-12 text-center">
-                                    Select a strike below to inspect EPM range telemetry.
-                                </div>
-                            )}
-                    </section>
-                )}
-
-                {/* Per-Strike Option Chain + EPM Table (Desktop) + Touch Cards (Mobile) */}
                 <section className="rounded-xl bg-surface border border-line overflow-hidden">
                     <div className="px-3.5 sm:px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2.5">
                         <div>
@@ -918,6 +777,7 @@ export default function ExpectedMove() {
                         })}
                     </div>
                 </section>
+                )}
 
                 {/* Historical Backtest Calibration Matrix (Moneyness x DTE Buckets) */}
                 <section className="rounded-xl bg-surface border border-line overflow-hidden">
