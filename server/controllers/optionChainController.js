@@ -21,9 +21,9 @@ const { marketHours } = require("../utils/marketUtils");
 // selecting a non-live one falls back to historical data automatically
 // (optionChainService.getOptionChain already does this).
 async function withMarketExtras(payload, displaySymbol) {
-    // MCX payloads carry live Upstox futures, lotSize, expiries, spot deltas,
-    // and MCX session status directly from mcxOptionChainService.js.
-    if (payload?.isMcx || payload?.exchange === "MCX") {
+    // MCX and Upstox NSE equity payloads carry live futures/spot, lotSize,
+    // expiries, spot deltas, and session status directly.
+    if (payload?.isMcx || payload?.exchange === "MCX" || payload?.isUpstox) {
         return payload;
     }
     const cacheStatus = marketCache.getStatus();

@@ -30,6 +30,7 @@ const LIVE_SYMBOLS = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "N
 const INDEX_SYMBOLS = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "SENSEX50"]);
 const liveDayChain = require("./liveDayChain");
 const mcxOptionChainService = require("./mcxOptionChainService");
+const upstoxOptionChainService = require("./upstoxOptionChainService");
 const HISTORICAL_CACHE_TTL_MS = 60 * 1000;
 // A stored snapshot for a non-live expiry older than this is not shown as
 // "the" chain — prices from weeks ago would read as current.
@@ -748,6 +749,7 @@ class OptionChainService {
         const ageDays = lastDate ? (utcMidnight(today) - utcMidnight(lastDate)) / 86400000 : Infinity;
         if (!lastDate || ageDays > STORED_EXPIRY_MAX_AGE_DAYS) {
             const ladder = await this.buildScripMasterChain(displaySymbol, expiry);
+            if (ladder?.isUpstox) return ladder;
             return {
                 ...ladder,
                 isHistorical: true,
@@ -831,6 +833,20 @@ class OptionChainService {
 
     async buildScripMasterChain(displaySymbol, requestedExpiry = null) {
         try {
+            // Prefer real Upstox live/last-session option chain for NSE F&O stocks
+            // (e.g. 360ONE, ABB, RELIANCE) before falling back to synthetic scrip-master pricing.
+            if (!INDEX_SYMBOLS.has(displaySymbol)) {
+                const upstoxPayload = await upstoxOptionChainService
+                    .getUpstoxOptionChain(displaySymbol, requestedExpiry)
+                    .catch((err) => {
+                        console.warn("[UpstoxOptionChain] fallback miss for", displaySymbol, err.message);
+                        return null;
+                    });
+                if (upstoxPayload?.rows?.length) {
+                    return upstoxPayload;
+                }
+            }
+
             const expiries = await instrumentMaster.getExpiries(displaySymbol);
             if (!expiries || !expiries.length) return this.createEmptyPayload(displaySymbol);
             if (requestedExpiry && !expiries.includes(requestedExpiry)) {
