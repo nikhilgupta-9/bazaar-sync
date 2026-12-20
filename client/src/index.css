@@ -180,16 +180,19 @@ body {
 }
 
 /* tabular figures for price/OI columns so digits align.
-   Roboto Mono for the digits themselves (requested 2026-12-20, "numbers
-   clearly readable") — tabular-nums already marks every numeric column
-   site-wide (price/OI/strike/Greeks/etc.), so this one rule covers all of
-   them without touching each call site. Letters inside the same element
-   (e.g. a unit suffix) also render in Roboto Mono — acceptable since these
+   Times New Roman for the digits themselves (requested 2026-12-20, updated
+   from the earlier Roboto Mono choice same day) — tabular-nums already
+   marks every numeric column site-wide (price/OI/strike/Greeks/etc.), so
+   this one rule covers all of them without touching each call site. Times
+   New Roman is a system font (no Google Fonts load needed) — on a system
+   without it (e.g. some Linux installs) the browser falls back to its own
+   serif default, not a missing-font blank. Letters inside the same element
+   (e.g. a unit suffix) also render in this font — acceptable since these
    elements are number-only in practice; split markup if a mixed label ever
    needs the body font instead. */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-  font-family: "Roboto Mono", "Roboto", ui-monospace, "SFMono-Regular", monospace;
+  font-family: "Times New Roman", Times, serif;
 }
 
 /* Primary UI / TradingView header & popup font stack (Roboto site-wide) */

@@ -1345,7 +1345,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                             <span className="font-extrabold text-fg">{fmtPrice(data?.spotPrice)}</span>
                             {spotChange != null && (
                                 <span className={`font-bold ${spotIsUp ? "text-up" : spotIsDown ? "text-down" : "text-fg-muted"}`}>
-                                    {spotIsUp ? "+" : ""}
                                     {formatPercent(spotChangePct)}
                                 </span>
                             )}
@@ -1390,7 +1389,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                 <span className="font-extrabold text-fg">{Number(data.vix).toFixed(2)}</span>
                                 {data.vixChangePercent != null && (
                                     <span className={`font-bold ${data.vixChangePercent > 0 ? "text-up" : data.vixChangePercent < 0 ? "text-down" : "text-fg-muted"}`}>
-                                        {data.vixChangePercent > 0 ? "+" : ""}
                                         {formatPercent(data.vixChangePercent)}
                                     </span>
                                 )}
@@ -1837,7 +1835,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             <span className="inline-flex items-baseline gap-1">
                                                                 <span>
                                                                     {row.ce?.oiChangePercent != null
-                                                                        ? `${row.ce.oiChangePercent > 0 ? "+" : ""}${formatPercent(row.ce.oiChangePercent)}`
+                                                                        ? formatPercent(row.ce.oiChangePercent)
                                                                         : "-"}
                                                                 </span>
                                                                 {row.ce?.oiChange != null && (
@@ -2112,7 +2110,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             <span className="inline-flex items-baseline gap-1">
                                                                 <span>
                                                                     {row.pe?.oiChangePercent != null
-                                                                        ? `${row.pe.oiChangePercent > 0 ? "+" : ""}${formatPercent(row.pe.oiChangePercent)}`
+                                                                        ? formatPercent(row.pe.oiChangePercent)
                                                                         : "-"}
                                                                 </span>
                                                                 {row.pe?.oiChange != null && (
