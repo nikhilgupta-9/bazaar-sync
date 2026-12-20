@@ -12,6 +12,8 @@ import {
     FiArrowDown,
     FiBarChart2,
     FiX,
+    FiMaximize2,
+    FiMinimize2,
 } from "react-icons/fi";
 import { fetchSymbolList, fetchEpmAnalysis } from "../services/optionChainApi";
 import { SymbolLogo, MCX_SYMBOLS } from "../utils/symbolIcons";
@@ -175,6 +177,7 @@ export default function ExpectedMove() {
 
     const [chartModalOpen, setChartModalOpen] = useState(false);
     const [chartTarget, setChartTarget] = useState(null); // { strike, right } — the contract the modal is waiting on
+    const [chartFullscreen, setChartFullscreen] = useState(false);
     const [isNarrowViewport, setIsNarrowViewport] = useState(
         () => typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches
     );
@@ -189,13 +192,19 @@ export default function ExpectedMove() {
     useEffect(() => {
         if (!chartModalOpen) return;
         const onKey = (e) => {
-            if (e.key === "Escape") setChartModalOpen(false);
+            if (e.key !== "Escape") return;
+            setChartFullscreen((prevFullscreen) => {
+                if (prevFullscreen) return false;
+                setChartModalOpen(false);
+                return prevFullscreen;
+            });
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [chartModalOpen]);
 
     const openEpmChart = (strikeVal, optRight) => {
+        setChartFullscreen(false);
         handleSelectContract(strikeVal, optRight);
         setChartTarget({ strike: strikeVal, right: optRight });
         setChartModalOpen(true);
@@ -873,11 +882,17 @@ export default function ExpectedMove() {
 
             {chartModalOpen && (
                 <div
-                    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-sm p-0 sm:p-4"
-                    onClick={() => setChartModalOpen(false)}
+                    className={`fixed inset-0 z-50 flex bg-black/60 dark:bg-black/80 backdrop-blur-sm ${
+                        chartFullscreen ? "p-0" : "items-end sm:items-center justify-center p-0 sm:p-4"
+                    }`}
+                    onClick={() => !chartFullscreen && setChartModalOpen(false)}
                 >
                     <div
-                        className="w-full sm:w-[min(96vw,64rem)] rounded-t-2xl sm:rounded-2xl bg-surface border border-line shadow-2xl max-h-[92vh] sm:max-h-[88vh] overflow-y-auto"
+                        className={
+                            chartFullscreen
+                                ? "w-screen h-screen bg-surface flex flex-col"
+                                : "w-full sm:w-[min(96vw,64rem)] rounded-t-2xl sm:rounded-2xl bg-surface border border-line shadow-2xl max-h-[92vh] sm:max-h-[88vh] overflow-y-auto"
+                        }
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-line bg-surface/95 backdrop-blur">
@@ -902,19 +917,30 @@ export default function ExpectedMove() {
                                     )}
                                 </div>
                                 <p className="text-micro text-fg-muted mt-0.5">
-                                    5-minute premium candles with realized EPM bands
+                                    5-minute premium candles with realized EPM bands &amp; indicators
                                 </p>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setChartModalOpen(false)}
-                                className="shrink-0 p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-muted transition-colors cursor-pointer"
-                                aria-label="Close EPM chart"
-                            >
-                                <FiX className="w-4 h-4" />
-                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setChartFullscreen((prev) => !prev)}
+                                    className="p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-muted transition-colors cursor-pointer"
+                                    aria-label={chartFullscreen ? "Exit fullscreen" : "View chart in fullscreen"}
+                                    title={chartFullscreen ? "Exit fullscreen" : "View chart in fullscreen"}
+                                >
+                                    {chartFullscreen ? <FiMinimize2 className="w-4 h-4" /> : <FiMaximize2 className="w-4 h-4" />}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setChartModalOpen(false)}
+                                    className="p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-muted transition-colors cursor-pointer"
+                                    aria-label="Close EPM chart"
+                                >
+                                    <FiX className="w-4 h-4" />
+                                </button>
+                            </div>
                         </div>
-                        <div className="p-3.5 sm:p-5">
+                        <div className={chartFullscreen ? "p-3.5 sm:p-5 flex-1 min-h-0 overflow-y-auto" : "p-3.5 sm:p-5"}>
                             {contract && chartTarget && contract.strike === chartTarget.strike && contract.right === chartTarget.right ? (
                                 <EpmCandleBandChart
                                     candles={contract.candles || []}
@@ -923,12 +949,12 @@ export default function ExpectedMove() {
                                     lowerBand={calibrated ? contract.epm.lowerBand : contract.epm.rawLowerBand}
                                     calibrated={calibrated}
                                     contractLabel={`${symbol} ${contract.strike} ${contract.right}`}
-                                    height={isNarrowViewport ? 320 : 460}
+                                    height={chartFullscreen ? (isNarrowViewport ? 480 : 640) : isNarrowViewport ? 320 : 460}
                                 />
                             ) : (
                                 <div
                                     className="flex items-center justify-center text-sm text-fg-muted"
-                                    style={{ height: isNarrowViewport ? 320 : 460 }}
+                                    style={{ height: chartFullscreen ? (isNarrowViewport ? 480 : 640) : isNarrowViewport ? 320 : 460 }}
                                 >
                                     <FiRefreshCw className="w-4 h-4 animate-spin mr-2" />
                                     Loading chart…

@@ -3,9 +3,45 @@ import { createChart, CandlestickSeries, LineSeries, LineStyle } from "lightweig
 import { useTheme } from "../context/ThemeContext";
 import { formatPrice } from "../utils/format";
 
+// Simple moving average over closes, aligned 1:1 with input (undefined until `period` bars exist)
+function computeSMA(deduped, period) {
+    const out = [];
+    let sum = 0;
+    for (let i = 0; i < deduped.length; i++) {
+        sum += deduped[i].close;
+        if (i >= period) sum -= deduped[i - period].close;
+        if (i >= period - 1) out.push({ time: deduped[i].timeSec, value: sum / period });
+    }
+    return out;
+}
+
+// Exponential moving average over closes, seeded with the first `period`-bar SMA
+function computeEMA(deduped, period) {
+    if (deduped.length < period) return [];
+    const k = 2 / (period + 1);
+    let seedSum = 0;
+    for (let i = 0; i < period; i++) seedSum += deduped[i].close;
+    let prev = seedSum / period;
+    const out = [{ time: deduped[period - 1].timeSec, value: prev }];
+    for (let i = period; i < deduped.length; i++) {
+        prev = deduped[i].close * k + prev * (1 - k);
+        out.push({ time: deduped[i].timeSec, value: prev });
+    }
+    return out;
+}
+
+const INDICATORS = [
+    { key: "bands", label: "EPM Band", color: "#0ea5e9", default: true },
+    { key: "sma9", label: "SMA 9", color: "#f59e0b", default: true },
+    { key: "sma20", label: "SMA 20", color: "#8b5cf6", default: false },
+    { key: "ema21", label: "EMA 21", color: "#ec4899", default: false },
+];
+
 /**
  * Interactive 5-minute option premium candlestick chart overlaid with symmetric
  * rolling EPM bands: [LTP - EPM, LTP + EPM] computed from realized log-return vol.
+ * Also offers common trading-style moving-average overlays (SMA9/SMA20/EMA21)
+ * toggleable from an on-chart indicator toolbar.
  */
 export default function EpmCandleBandChart({
     candles = [],
@@ -20,6 +56,18 @@ export default function EpmCandleBandChart({
     const containerRef = useRef(null);
     const chartRef = useRef(null);
     const [hoverBar, setHoverBar] = useState(null);
+    const [activeIndicators, setActiveIndicators] = useState(
+        () => new Set(INDICATORS.filter((i) => i.default).map((i) => i.key))
+    );
+
+    const toggleIndicator = (key) => {
+        setActiveIndicators((prev) => {
+            const next = new Set(prev);
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+            return next;
+        });
+    };
 
     useEffect(() => {
         const container = containerRef.current;
@@ -104,25 +152,62 @@ export default function EpmCandleBandChart({
             value: calibrated ? c.lowerBand : c.rawLowerBand,
         }));
 
-        const upperSeries = chart.addSeries(LineSeries, {
-            color: "#10b981",
-            lineWidth: 1.5,
-            lineStyle: LineStyle.Dashed,
-            priceLineVisible: false,
-            lastValueVisible: true,
-            title: "LTP + EPM",
-        });
-        upperSeries.setData(upperData);
+        const showBands = activeIndicators.has("bands");
 
-        const lowerSeries = chart.addSeries(LineSeries, {
-            color: "#f43f5e",
-            lineWidth: 1.5,
-            lineStyle: LineStyle.Dashed,
-            priceLineVisible: false,
-            lastValueVisible: true,
-            title: "LTP − EPM",
-        });
-        lowerSeries.setData(lowerData);
+        if (showBands) {
+            const upperSeries = chart.addSeries(LineSeries, {
+                color: "#10b981",
+                lineWidth: 1.5,
+                lineStyle: LineStyle.Dashed,
+                priceLineVisible: false,
+                lastValueVisible: true,
+                title: "LTP + EPM",
+            });
+            upperSeries.setData(upperData);
+
+            const lowerSeries = chart.addSeries(LineSeries, {
+                color: "#f43f5e",
+                lineWidth: 1.5,
+                lineStyle: LineStyle.Dashed,
+                priceLineVisible: false,
+                lastValueVisible: true,
+                title: "LTP − EPM",
+            });
+            lowerSeries.setData(lowerData);
+        }
+
+        if (activeIndicators.has("sma9")) {
+            const sma9Series = chart.addSeries(LineSeries, {
+                color: "#f59e0b",
+                lineWidth: 1.5,
+                priceLineVisible: false,
+                lastValueVisible: true,
+                title: "SMA 9",
+            });
+            sma9Series.setData(computeSMA(deduped, 9));
+        }
+
+        if (activeIndicators.has("sma20")) {
+            const sma20Series = chart.addSeries(LineSeries, {
+                color: "#8b5cf6",
+                lineWidth: 1.5,
+                priceLineVisible: false,
+                lastValueVisible: true,
+                title: "SMA 20",
+            });
+            sma20Series.setData(computeSMA(deduped, 20));
+        }
+
+        if (activeIndicators.has("ema21")) {
+            const ema21Series = chart.addSeries(LineSeries, {
+                color: "#ec4899",
+                lineWidth: 1.5,
+                priceLineVisible: false,
+                lastValueVisible: true,
+                title: "EMA 21",
+            });
+            ema21Series.setData(computeEMA(deduped, 21));
+        }
 
         const candleSeries = chart.addSeries(CandlestickSeries, {
             upColor: "#10b981",
@@ -146,7 +231,7 @@ export default function EpmCandleBandChart({
                 title: "LTP",
             });
         }
-        if (Number.isFinite(Number(upperBand)) && Number(upperBand) > 0) {
+        if (showBands && Number.isFinite(Number(upperBand)) && Number(upperBand) > 0) {
             candleSeries.createPriceLine({
                 price: Number(upperBand),
                 color: "rgba(16,185,129,0.55)",
@@ -156,7 +241,7 @@ export default function EpmCandleBandChart({
                 title: "+EPM",
             });
         }
-        if (Number.isFinite(Number(lowerBand)) && Number(lowerBand) > 0) {
+        if (showBands && Number.isFinite(Number(lowerBand)) && Number(lowerBand) > 0) {
             candleSeries.createPriceLine({
                 price: Number(lowerBand),
                 color: "rgba(244,63,94,0.55)",
@@ -196,7 +281,7 @@ export default function EpmCandleBandChart({
                 chartRef.current = null;
             }
         };
-    }, [candles, currentLtp, upperBand, lowerBand, calibrated, isDark, height]);
+    }, [candles, currentLtp, upperBand, lowerBand, calibrated, isDark, height, activeIndicators]);
 
     const activeBar = hoverBar || candles[candles.length - 1] || null;
     const activeUpper = activeBar ? (calibrated ? activeBar.upperBand : activeBar.rawUpperBand) : null;
@@ -216,21 +301,52 @@ export default function EpmCandleBandChart({
 
     return (
         <div className="flex flex-col gap-2">
+            {/* Indicator Toolbar */}
+            <div className="flex flex-wrap items-center gap-1.5 px-1">
+                <span className="text-micro font-semibold uppercase tracking-wider text-fg-muted mr-0.5">
+                    Indicators
+                </span>
+                {INDICATORS.map((ind) => {
+                    const on = activeIndicators.has(ind.key);
+                    return (
+                        <button
+                            key={ind.key}
+                            type="button"
+                            onClick={() => toggleIndicator(ind.key)}
+                            aria-pressed={on}
+                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-micro font-semibold border transition-colors cursor-pointer ${
+                                on
+                                    ? "bg-surface-muted border-line text-fg"
+                                    : "bg-transparent border-line/60 text-fg-muted hover:text-fg"
+                            }`}
+                        >
+                            <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: on ? ind.color : "transparent", border: `1.5px solid ${ind.color}` }}
+                            />
+                            {ind.label}
+                        </button>
+                    );
+                })}
+            </div>
+
             {/* Compact Legend & Crosshair Telemetry Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
-                <div className="flex flex-wrap items-center gap-3">
-                    {contractLabel && (
-                        <span className="font-semibold text-fg">{contractLabel}</span>
-                    )}
-                    <span className="inline-flex items-center gap-1.5 text-fg-muted">
-                        <span className="w-3 h-0.5 border-t-2 border-dashed border-up inline-block" />
-                        <span>LTP + EPM</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 text-fg-muted">
-                        <span className="w-3 h-0.5 border-t-2 border-dashed border-down inline-block" />
-                        <span>LTP − EPM</span>
-                    </span>
-                </div>
+                {activeIndicators.has("bands") && (
+                    <div className="flex flex-wrap items-center gap-3">
+                        {contractLabel && (
+                            <span className="font-semibold text-fg">{contractLabel}</span>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 text-fg-muted">
+                            <span className="w-3 h-0.5 border-t-2 border-dashed border-up inline-block" />
+                            <span>LTP + EPM</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-fg-muted">
+                            <span className="w-3 h-0.5 border-t-2 border-dashed border-down inline-block" />
+                            <span>LTP − EPM</span>
+                        </span>
+                    </div>
+                )}
 
                 {activeBar && (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums text-label text-fg-muted">
