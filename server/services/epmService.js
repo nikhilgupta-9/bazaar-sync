@@ -393,7 +393,11 @@ async function fetchContractTickSeriesMap({ symbol, expiry, strikes, spotPrice, 
     const minStrike = Math.min(...strikes);
     const maxStrike = Math.max(...strikes);
     const istToday = getIstParts(Date.now()).dateStr;
-    const lookbackStart = addDaysStr(istToday, -14);
+    // 180 days comfortably covers a contract's full real lifetime (weekly expiries live
+    // ~1-2 weeks, monthly ~1 month — see CLAUDE.md Phase 7) without an arbitrary cutoff
+    // hiding genuinely-stored older rows; live_option_ticks itself only retains a rolling
+    // window server-side, so this is a ceiling, not a guess at how much actually exists.
+    const lookbackStart = addDaysStr(istToday, -180);
 
     // key = `${strike}|${right}` -> Array<point>
     const seriesMap = new Map();
@@ -411,8 +415,8 @@ async function fetchContractTickSeriesMap({ symbol, expiry, strikes, spotPrice, 
              WHERE symbol = ? AND expiry = ? AND strike BETWEEN ? AND ?
                AND trade_date >= ?
              ORDER BY trade_date ASC, trade_time ASC
-             LIMIT 35000`,
-            [sym, expiry, minStrike, maxStrike, addDaysStr(istToday, -30)]
+             LIMIT 150000`,
+            [sym, expiry, minStrike, maxStrike, lookbackStart]
         );
         for (const r of hist) {
             const s = Number(r.strike);
@@ -445,7 +449,7 @@ async function fetchContractTickSeriesMap({ symbol, expiry, strikes, spotPrice, 
              WHERE underlying = ? AND expiry = ? AND strike BETWEEN ? AND ?
                AND tick_date >= ?
              ORDER BY tick_date ASC, tick_time ASC
-             LIMIT 60000`,
+             LIMIT 150000`,
             [sym, expiry, minStrike, maxStrike, lookbackStart]
         );
         for (const r of liveRows) {
@@ -735,13 +739,15 @@ async function computeChainEpm({
     const rawSelectedCandles = candlesByContract.get(`${chosen.strike}|${chosen.right}`)?.candles || [];
     const activeCalFactor = calibrated ? selectedSummary.epm.calibrationFactor : 1.0;
     const chartCandles = buildFiveMinSeriesWithBands({
-        // Covers the full ~30-day lookback the upstream option_chain_history/live_option_ticks
-        // queries already fetch (fetchContractTickSeriesMap above) — ~75 five-min bars per
-        // trading day means ~20 trading days fits comfortably under 2000 bars. Was capped at
-        // 150 (~2 sessions), which hid genuinely-stored older candles from the chart — see
+        // Covers the full ~180-day lookback the upstream option_chain_history/live_option_ticks
+        // queries now fetch (fetchContractTickSeriesMap above, raised from 30/14 days) — ~75
+        // five-min bars per trading day means ~180 trading days fits under 14000 bars; a real
+        // contract's own lifetime (weekly/monthly expiry) is the true ceiling in practice, so
+        // this slice itself is just a sanity cap, not what's hiding older data. Was 150 bars
+        // (~2 sessions), which hid genuinely-stored older candles from the chart — see
         // EpmCandleBandChart.jsx's 15m/1h/1D timeframe toolbar, which needs real history to
         // resample from.
-        candles: rawSelectedCandles.slice(-2000),
+        candles: rawSelectedCandles.slice(-14000),
         expiryStr: selectedExpiry,
         holidayMap,
         rollingWindow: 20,
