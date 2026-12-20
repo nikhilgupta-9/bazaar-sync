@@ -67,12 +67,12 @@ export default function HistoricalChart() {
     };
 
     const isCrypto = marketType === "crypto";
-    const chartHeight = isFullscreen ? "calc(100dvh - 44px)" : "calc(100dvh - 156px)";
+    const chartHeight = isFullscreen ? "calc(100dvh - 44px)" : "calc(100dvh - 136px)";
 
     return (
         <div
-            className={`flex w-full flex-col bg-surface text-fg transition-colors ${
-                isFullscreen ? "fixed inset-0 z-50 h-dvh w-screen overflow-hidden" : "h-full min-h-[calc(100dvh-84px)] flex-1"
+            className={`flex w-full flex-col bg-surface text-fg transition-colors overflow-hidden ${
+                isFullscreen ? "fixed inset-0 z-50 h-dvh w-screen" : "w-full"
             }`}
         >
             {/* SLIM MARKET / SYMBOL BAR — everything else (search, resolution, style, indicators,
@@ -251,7 +251,7 @@ export default function HistoricalChart() {
             </div>
 
             {/* CHART WORKSTATION BODY — the native TradingView toolbar lives inside this */}
-            <div className="relative w-full flex-1 overflow-hidden bg-surface min-h-[460px] sm:min-h-[560px]" style={{ height: chartHeight }}>
+            <div className="relative w-full overflow-hidden bg-surface" style={{ height: chartHeight }}>
                 <TradingViewChart
                     symbol={symbol}
                     interval="D"

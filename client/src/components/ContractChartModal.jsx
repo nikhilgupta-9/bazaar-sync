@@ -61,7 +61,7 @@ export default function ContractChartModal({ symbol, strike, expiry, right, ceBu
                 className={`w-screen max-w-none transition-all duration-300 ease-out flex flex-col overflow-hidden bg-white dark:bg-[#070e17] border-t border-gray-200 dark:border-white/10 shadow-2xl ${
                     isFullscreen
                         ? "fixed inset-0 h-screen w-screen rounded-none z-50"
-                        : "h-[90vh] sm:h-[92vh] w-full rounded-t-[5px] sm:rounded-t-[5px]"
+                        : "h-[95dvh] sm:h-[96dvh] w-full rounded-t-[5px] sm:rounded-t-[5px]"
                 } ${open ? "translate-y-0" : "translate-y-full"}`}
                 onClick={(e) => e.stopPropagation()}
             >
@@ -69,7 +69,7 @@ export default function ContractChartModal({ symbol, strike, expiry, right, ceBu
                 <div className="w-12 h-1 rounded-full bg-gray-300 dark:bg-white/20 mx-auto mt-2 shrink-0 sm:hidden" />
 
                 {/* Header: contract, expiry, mode switch, leg actions, fullscreen, close */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 dark:border-white/10 bg-gray-50/90 dark:bg-[#0b1420]/90 px-3 sm:px-5 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 dark:border-white/10 bg-gray-50/90 dark:bg-[#0b1420]/90 px-3 sm:px-5 py-1.5 shrink-0">
                     <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
                         {/* Segmented Mode Switcher: Option/Future Contract vs Spot Index */}
                         <div className="flex items-center rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#070e17] p-0.5 shadow-xs">

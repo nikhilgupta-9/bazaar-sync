@@ -683,8 +683,8 @@ export default function OrderFlowFootprintChart({
                 ctx.lineTo(width - rightAxisW, pocY);
                 ctx.stroke();
                 ctx.restore();
-                // POC price pill on axis (clipped-safe on narrow mobile screens)
-                drawRoundedRect(ctx, width - rightAxisW + 2, pocY - 9, rightAxisW - 5, 18, 3);
+                // POC price pill on axis (solid opaque mask so underlying tick labels never bleed through)
+                drawRoundedRect(ctx, width - rightAxisW, pocY - 10, rightAxisW - 2, 20, 3);
                 ctx.fillStyle = effective.pocColor;
                 ctx.fill();
                 ctx.fillStyle = "#0b1420";
@@ -693,7 +693,7 @@ export default function OrderFlowFootprintChart({
                 ctx.font = `700 ${isMobile ? 9 : 10}px ${fontStack}`;
                 ctx.fillText(
                     isMobile ? `P ${profile.pocPrice.toFixed(0)}` : `POC ${profile.pocPrice.toFixed(0)}`,
-                    width - rightAxisW / 2 - 0.5,
+                    width - rightAxisW / 2 - 1,
                     pocY + 0.5
                 );
             }
@@ -1016,6 +1016,30 @@ export default function OrderFlowFootprintChart({
                               );
                         const label = fmtVol(bub.vol);
                         const fontPx = r >= 22 ? 11 : r >= 18 ? 10 : r >= 14 ? 9.5 : 8.5;
+
+                        // When Footprint numbers are visible, dock a sleek mini badge at the outer
+                        // corner of the cell so Bid × Ask numbers stay 100% readable underneath!
+                        if (!isBigTradesOnly && showNumbers) {
+                            ctx.save();
+                            ctx.font = `700 8.5px ${fontStack}`;
+                            const tagW = Math.max(24, ctx.measureText(label).width + 8);
+                            const tagH = 14;
+                            const tx = Math.min(width - rightAxisW - tagW - 2, cx + slotW * 0.5 - tagW - 1);
+                            const ty = Math.max(mainTop + 1, Math.min(candleBottom - tagH - 1, cyBub - tagH / 2));
+                            ctx.beginPath();
+                            drawRoundedRect(ctx, tx, ty, tagW, tagH, 7);
+                            ctx.fillStyle = hexToRgba(bubCol, isDark ? 0.92 : 0.95);
+                            ctx.fill();
+                            ctx.lineWidth = 1;
+                            ctx.strokeStyle = "rgba(255,255,255,0.65)";
+                            ctx.stroke();
+                            ctx.fillStyle = "#ffffff";
+                            ctx.textAlign = "center";
+                            ctx.textBaseline = "middle";
+                            ctx.fillText(label, tx + tagW / 2, ty + tagH / 2 + 0.5);
+                            ctx.restore();
+                            continue;
+                        }
 
                         ctx.save();
                         // Extra concentric translucent outer halo ring on biggest spikes (VolumeLens "632" / "2.0K" look)
