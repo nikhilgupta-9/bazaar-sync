@@ -369,24 +369,36 @@ async function getIndexQuotes(req, res) {
             INDEX_QUOTE_LIST.map(async ({ symbol, name }) => {
                 const live = isVix(symbol) ? marketCache.getVix() : marketCache.getSpot(symbol);
                 let price = live && live.ltp != null ? Number(live.ltp) : null;
+                let prevClose = null;
 
-                // Previous close: NEVER the live tick's own `close` field for
-                // a plain index — found stuck/stale across multiple trading
-                // days (CLAUDE.md Gotcha, the same root cause that made
-                // spotChangePercent silently wrong before). VIX is the one
-                // documented exception where `close` was cross-checked
-                // against a real exchange quote and matched exactly.
-                // Everything else reads yesterday's actual last traded price
-                // from the DB (getPreviousDayClose), same path the main
-                // option-chain endpoint already uses for its own spot %.
-                let prevClose = isVix(symbol) && live && live.close != null ? Number(live.close) : null;
-                if (prevClose == null) {
-                    prevClose = await optionChainService.getPreviousDayClose(symbol, instrumentMaster.todayIst());
-                }
-                if (price == null) {
+                if (price != null) {
+                    // A genuinely live tick means `price` really is TODAY's
+                    // price, so "yesterday's close" can safely come from a
+                    // separate lookup keyed off the real calendar date.
+                    // NEVER the live tick's own `close` field for a plain
+                    // index though — found stuck/stale across multiple
+                    // trading days (CLAUDE.md Gotcha). VIX is the one
+                    // documented exception, cross-checked against a real
+                    // exchange quote and matched exactly.
+                    prevClose =
+                        isVix(symbol) && live.close != null
+                            ? Number(live.close)
+                            : await optionChainService.getPreviousDayClose(symbol, instrumentMaster.todayIst());
+                } else {
+                    // No live tick (worker not running / market closed) —
+                    // "price" here is really just "the most recent row on
+                    // record", which may be days old, not necessarily from
+                    // before today's real calendar date. Pairing it with a
+                    // SEPARATE getPreviousDayClose(today) lookup made price
+                    // and prevClose land on the exact same trading day
+                    // (both "most recent before today") whenever there had
+                    // been no trading since — a flat, wrong 0.00% every
+                    // time. getLatestAndPrevClose() returns both off one
+                    // merged timeline instead, so they're guaranteed to be
+                    // two distinct trading days (see its header comment).
                     const pair = await optionChainService.getLatestAndPrevClose(symbol);
                     price = pair.value;
-                    if (prevClose == null) prevClose = pair.prevClose;
+                    prevClose = pair.prevClose;
                 }
 
                 const change = price != null && prevClose != null ? Number((price - prevClose).toFixed(2)) : null;
