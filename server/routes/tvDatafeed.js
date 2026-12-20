@@ -495,7 +495,7 @@ async function futureMinuteRows(fut, fromDate, toDate) {
 // previous price) are dropped. Nothing is synthesised: a contract with no
 // stored data returns no_data.
 const SESSION_START = "09:15:00";
-const SESSION_END = "15:30:59";
+const SESSION_END = "15:29:59";
 async function optionMinuteRows(opt, fromDate, toDate) {
     const ltpCol = opt.right === "CE" ? "ce_ltp" : "pe_ltp";
     const volCol = opt.right === "CE" ? "ce_volume" : "pe_volume";
@@ -589,7 +589,7 @@ router.get("/symbols", async (req, res) => {
                 exchange: optEx,
                 listed_exchange: optEx,
                 type: "option",
-                session: "24x7",
+                session: optEx === "MCX" ? "0900-2355" : "0915-1530",
                 timezone: "Asia/Kolkata",
                 minmov: 5,
                 pricescale: 100,
@@ -614,7 +614,7 @@ router.get("/symbols", async (req, res) => {
                 exchange: "MCX",
                 listed_exchange: "MCX",
                 type: "future",
-                session: "24x7",
+                session: "0900-2355",
                 timezone: "Asia/Kolkata",
                 minmov: 1,
                 pricescale: 100,
@@ -664,7 +664,7 @@ router.get("/symbols", async (req, res) => {
             exchange: "NSE",
             listed_exchange: "NSE",
             type: hit?.type || "stock",
-            session: "24x7",
+            session: "0915-1530",
             timezone: "Asia/Kolkata",
             minmov: 1,
             pricescale: 100,
@@ -924,7 +924,14 @@ router.get("/history", async (req, res) => {
         if (intradayMin != null) {
             const step = intradayMin * 60;
             const anchorSec = isMcx ? 9 * 3600 : 9 * 3600 + 15 * 60; // 09:00 MCX / 09:15 NSE IST anchor
-            const minuteRows = raw.filter((r) => !r.isDailyMarker);
+            const minuteRows = raw.filter((r) => {
+                if (r.isDailyMarker) return false;
+                if (isMcx) return true;
+                // Continuous NSE trading ends at 15:29 IST; drop Upstox post-close
+                // flat duplicate bars (15:30–15:38) and 15:39 auction-adjustment prints.
+                const secOfDay = ((r.t % 86400) + 86400) % 86400;
+                return secOfDay >= anchorSec && secOfDay < 15 * 3600 + 30 * 60;
+            });
             bars = bucketize(minuteRows, (t) => {
                 const dayBase = Math.floor(t / 86400) * 86400;
                 const sinceOpen = Math.max(0, t - dayBase - anchorSec);

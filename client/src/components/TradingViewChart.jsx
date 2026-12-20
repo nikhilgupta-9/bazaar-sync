@@ -5,31 +5,35 @@ import { useEffect, useRef, useState, useCallback } from "react";
 // TradingView intervals dropdown, and full Order Flow Tools (Volume, Per-Candle Delta,
 // Big Trades, Footprint POC, Session Profile, MTF Analysis, Fixed Range VP, Hide Candles).
 import {
-    FiBarChart2,
     FiChevronDown,
     FiChevronUp,
-    FiClock,
     FiEye,
     FiEyeOff,
     FiActivity,
     FiLayers,
-    FiCheck,
     FiCrosshair,
-    FiSearch,
-    FiGrid,
-    FiRewind,
     FiPlay,
     FiPause,
     FiSkipBack,
     FiSkipForward,
-    FiRotateCcw,
-    FiRotateCw,
-    FiSave,
-    FiSettings,
-    FiMaximize2,
-    FiCamera,
     FiX,
 } from "react-icons/fi";
+import {
+    TvSearchIcon,
+    TvChevronDownIcon,
+    TvChartStyleIcon,
+    TvIndicatorsIcon,
+    TvLayersIcon,
+    TvReplayIcon,
+    TvUndoIcon,
+    TvRedoIcon,
+    TvCloudSaveIcon,
+    TvSettingsIcon,
+    TvFullscreenIcon,
+    TvCameraIcon,
+    TvCheckIcon,
+    TvLayoutGridIcon,
+} from "./TradingViewIcons";
 import { useTheme } from "../context/ThemeContext";
 import { createBazaarDatafeed, formatReadableContract } from "../lib/tvDatafeed";
 import IndicatorsModal from "./indicators/IndicatorsModal";
@@ -333,9 +337,11 @@ export default function TradingViewChart({
                         nm === ind.tvName ||
                         nm === ind.label ||
                         lower === ind.tvName.toLowerCase() ||
-                        (ind.id === "sma" && lower.includes("moving average simple")) ||
+                        (ind.id === "vwap" && lower === "vwap") ||
+                        (ind.id === "sma" && (lower === "moving average" || lower.includes("moving average simple"))) ||
                         (ind.id === "ema" && lower.includes("moving average exponential")) ||
-                        (ind.id === "rsi" && lower.includes("relative strength index"))
+                        (ind.id === "rsi" && lower.includes("relative strength index")) ||
+                        (ind.id === "adx" && (lower === "directional movement" || lower.includes("directional movement")))
                 );
                 if (hitInd) mapped[hitInd.id] = st.id;
             }
@@ -945,28 +951,52 @@ export default function TradingViewChart({
                 }
             `}</style>
 
-            {/* Unified StockMojo-Style TradingView Toolbar */}
+            {/* Native TradingView Header Toolbar */}
             {libStatus.isLocal && (
-                <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-line bg-surface px-2 py-1.5 text-xs shrink-0 z-20">
-                    {/* Left Group: Timeframes + Candle Style + Indicators + Order Flow */}
-                    <div className="flex flex-wrap items-center gap-1">
+                <div
+                    className="font-tv flex flex-wrap items-center justify-between gap-1 px-2 py-1 min-h-[38px] border-b shrink-0 z-20"
+                    style={{
+                        backgroundColor: "var(--tv-tb-bg)",
+                        borderColor: "var(--tv-tb-divider)",
+                        color: "var(--tv-tb-text)",
+                    }}
+                >
+                    {/* Left Group: Symbol Search | Timeframes | Chart Style | Indicators | Order flow | Replay */}
+                    <div className="flex flex-wrap items-center gap-0.5 min-w-0">
+                        {/* Symbol Search (Native TradingView Left Slot) */}
+                        <button
+                            type="button"
+                            onClick={() => setSymbolSearchOpen(true)}
+                            data-testid="tv-symbol-change-pill"
+                            title="Symbol Search"
+                            className="tv-btn gap-1.5 px-2 max-w-[200px]"
+                        >
+                            <TvSearchIcon size={16} className="shrink-0 opacity-85" />
+                            <span className="truncate text-sm font-semibold leading-none tracking-tight">
+                                {formatReadableContract(cleanSymbol)}
+                            </span>
+                        </button>
+
+                        <span className="tv-sep" aria-hidden="true" />
+
                         {/* Quick Timeframes + Dropdown */}
-                        <div ref={tfMenuRef} className="relative flex items-center gap-1">
-                            <div className="hidden xl:inline-flex rounded-lg border border-line bg-surface-muted/70 p-0.5">
-                                {PINNED_TV_INTERVALS.map((it) => (
-                                    <button
-                                        key={it.tv}
-                                        type="button"
-                                        onClick={() => applyResolution(it.tv)}
-                                        className={`px-2 py-0.5 rounded-md text-micro font-mono tabular-nums font-bold transition cursor-pointer ${
-                                            normalizedInterval === it.tv
-                                                ? "bg-blue-600 text-white"
-                                                : "text-fg-muted hover:text-fg"
-                                        }`}
-                                    >
-                                        {it.label}
-                                    </button>
-                                ))}
+                        <div ref={tfMenuRef} className="relative flex items-center">
+                            <div className="hidden xl:inline-flex items-center">
+                                {PINNED_TV_INTERVALS.map((it) => {
+                                    const isActive = normalizedInterval === it.tv;
+                                    return (
+                                        <button
+                                            key={it.tv}
+                                            type="button"
+                                            onClick={() => applyResolution(it.tv)}
+                                            className={`tv-btn px-2 text-sm leading-none tabular-nums ${
+                                                isActive ? "tv-btn-active font-medium" : "font-normal"
+                                            }`}
+                                        >
+                                            {it.label}
+                                        </button>
+                                    );
+                                })}
                             </div>
 
                             <button
@@ -979,23 +1009,25 @@ export default function TradingViewChart({
                                 }}
                                 aria-expanded={tfOpen}
                                 title="Timeframe Interval"
-                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted/60 px-2 py-1 text-micro font-mono tabular-nums font-bold text-fg hover:bg-surface-hover cursor-pointer"
+                                className={`tv-btn gap-0.5 px-1.5 text-sm font-normal leading-none tabular-nums ${
+                                    tfOpen ? "tv-btn-active" : ""
+                                }`}
                             >
-                                <FiClock size={11} className="text-blue-600 dark:text-blue-400" />
-                                <span>{formatTvResLabel(normalizedInterval)}</span>
-                                <FiChevronDown size={11} />
+                                <span className="xl:hidden">{formatTvResLabel(normalizedInterval)}</span>
+                                <TvChevronDownIcon size={14} className="opacity-75" />
                             </button>
 
                             {tfOpen && (
-                                <div className="absolute left-0 top-full mt-1 z-50 w-56 max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-surface shadow-2xl divide-y divide-line">
+                                <div className="tv-popup font-tv absolute left-0 top-full mt-1 z-50 w-52 max-h-[70vh] overflow-y-auto py-1.5 divide-y divide-[var(--tv-tb-divider)]">
                                     {TV_INTERVAL_GROUPS.map((grp) => {
                                         const isOpen = openTfGroups[grp.id];
                                         return (
-                                            <div key={grp.id} className="py-1">
+                                            <div key={grp.id} className="py-1 first:pt-0 last:pb-0">
                                                 <button
                                                     type="button"
                                                     onClick={() => setOpenTfGroups((p) => ({ ...p, [grp.id]: !p[grp.id] }))}
-                                                    className="flex w-full items-center justify-between px-3 py-1 text-micro font-bold tracking-wider text-fg-subtle hover:bg-surface-hover cursor-pointer"
+                                                    className="flex w-full items-center justify-between px-3 py-1 text-label font-normal uppercase leading-4 tracking-[0.4px] cursor-pointer"
+                                                    style={{ color: "var(--tv-tb-text-muted)" }}
                                                 >
                                                     <span>{grp.title}</span>
                                                     {isOpen ? <FiChevronUp size={12} /> : <FiChevronDown size={12} />}
@@ -1008,12 +1040,15 @@ export default function TradingViewChart({
                                                                 key={item.tv}
                                                                 type="button"
                                                                 onClick={() => applyResolution(item.tv)}
-                                                                className={`flex w-full items-center justify-between px-3.5 py-1.5 text-xs transition cursor-pointer ${
-                                                                    active ? "bg-fg text-surface font-semibold" : "text-fg hover:bg-surface-hover"
+                                                                className={`flex w-full items-center justify-between px-3 py-1.5 text-sm leading-5 cursor-pointer ${
+                                                                    active ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
                                                                 }`}
                                                             >
                                                                 <span>{item.label}</span>
-                                                                <span className={`font-mono tabular-nums text-micro ${active ? "opacity-80" : "text-fg-subtle"}`}>
+                                                                <span
+                                                                    className="tabular-nums text-xs"
+                                                                    style={{ color: active ? "currentColor" : "var(--tv-tb-text-muted)" }}
+                                                                >
                                                                     {item.short}
                                                                 </span>
                                                             </button>
@@ -1026,7 +1061,9 @@ export default function TradingViewChart({
                             )}
                         </div>
 
-                        {/* Candle Style Selector (||) */}
+                        <span className="tv-sep" aria-hidden="true" />
+
+                        {/* Chart Style / Candles Selector */}
                         <div ref={styleMenuRef} className="relative">
                             <button
                                 type="button"
@@ -1036,52 +1073,63 @@ export default function TradingViewChart({
                                     setOrderFlowOpen(false);
                                     setLayoutOpen(false);
                                 }}
-                                title="Candle Style"
-                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted/60 px-2 py-1 text-micro font-bold text-fg hover:bg-surface-hover cursor-pointer"
+                                aria-expanded={styleOpen}
+                                title={CHART_STYLE_OPTIONS.find((s) => s.id === activeChartStyle)?.label || "Candles"}
+                                className={`tv-btn gap-0.5 px-1.5 ${styleOpen ? "tv-btn-active" : ""}`}
                             >
-                                <FiBarChart2 size={12} />
-                                <span className="hidden md:inline">
-                                    {CHART_STYLE_OPTIONS.find((s) => s.id === activeChartStyle)?.label || "Candles"}
-                                </span>
-                                <FiChevronDown size={10} />
+                                <TvChartStyleIcon styleId={activeChartStyle} size={22} />
+                                <TvChevronDownIcon size={14} className="opacity-75" />
                             </button>
                             {styleOpen && (
-                                <div className="absolute left-0 top-full mt-1 z-50 w-40 rounded-xl border border-line bg-surface shadow-2xl p-1">
-                                    {CHART_STYLE_OPTIONS.map((st) => (
-                                        <button
-                                            key={st.id}
-                                            type="button"
-                                            onClick={() => applyChartStyle(st.id)}
-                                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs cursor-pointer ${
-                                                activeChartStyle === st.id
-                                                    ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 font-bold"
-                                                    : "text-fg hover:bg-surface-hover"
-                                            }`}
-                                        >
-                                            <span>{st.label}</span>
-                                            {activeChartStyle === st.id && <FiCheck size={12} />}
-                                        </button>
-                                    ))}
+                                <div className="tv-popup font-tv absolute left-0 top-full mt-1 z-50 w-48 py-1.5">
+                                    {CHART_STYLE_OPTIONS.map((st) => {
+                                        const active = activeChartStyle === st.id;
+                                        return (
+                                            <button
+                                                key={st.id}
+                                                type="button"
+                                                onClick={() => applyChartStyle(st.id)}
+                                                className={`flex w-full items-center gap-2.5 px-3 py-1.5 text-sm leading-5 cursor-pointer ${
+                                                    active ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
+                                                }`}
+                                            >
+                                                <TvChartStyleIcon styleId={st.id} size={22} className="shrink-0" />
+                                                <span className="flex-1 text-left">{st.label}</span>
+                                                {active && <TvCheckIcon size={15} className="shrink-0" />}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>
 
-                        {/* fx Indicators (AI Indicators + TV Studies) */}
+                        <span className="tv-sep" aria-hidden="true" />
+
+                        {/* Indicators (Native TradingView fx Icon + Label) */}
                         <button
                             type="button"
                             onClick={() => setIndicatorsOpen(true)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted/60 px-2 py-1 text-micro font-bold text-fg hover:bg-surface-hover cursor-pointer"
+                            title="Indicators & Strategies"
+                            className={`tv-btn gap-1 px-2 text-sm font-normal leading-none ${indicatorsOpen ? "tv-btn-active" : ""}`}
                         >
-                            <span className="font-serif italic text-xs font-extrabold text-emerald-600 dark:text-emerald-400">fx</span>
+                            <TvIndicatorsIcon size={22} className="shrink-0" />
                             <span>Indicators</span>
                             {Object.keys(activeStudies).length > 0 && (
-                                <span className="rounded-full bg-emerald-600 px-1.5 py-0.2 text-micro font-mono tabular-nums text-white">
+                                <span
+                                    className="ml-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-micro font-medium leading-4 tabular-nums"
+                                    style={{
+                                        backgroundColor: "var(--tv-tb-active-bg)",
+                                        color: "var(--tv-tb-active-text)",
+                                    }}
+                                >
                                     {Object.keys(activeStudies).length}
                                 </span>
                             )}
                         </button>
 
-                        {/* Order Flow Tools Dropdown */}
+                        <span className="tv-sep" aria-hidden="true" />
+
+                        {/* Order Flow Dropdown */}
                         <div ref={orderFlowRef} className="relative">
                             <button
                                 type="button"
@@ -1092,29 +1140,36 @@ export default function TradingViewChart({
                                     setLayoutOpen(false);
                                 }}
                                 aria-expanded={orderFlowOpen}
-                                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-micro font-bold transition cursor-pointer ${
-                                    activeOrderFlowCount > 0 || orderFlowOpen
-                                        ? "border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                                        : "border-line bg-surface-muted/60 text-fg hover:bg-surface-hover"
+                                title="Order Flow Tools"
+                                className={`tv-btn gap-1.5 px-2 text-sm font-normal leading-none ${
+                                    activeOrderFlowCount > 0 || orderFlowOpen ? "tv-btn-active" : ""
                                 }`}
                             >
-                                <FiActivity size={12} />
+                                <TvLayersIcon size={15} className="shrink-0" />
                                 <span>Order flow</span>
                                 {activeOrderFlowCount > 0 && (
-                                    <span className="rounded-full bg-blue-600 px-1.5 py-0.2 text-micro font-mono tabular-nums text-white">
+                                    <span
+                                        className="inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-micro font-medium leading-4 tabular-nums"
+                                        style={{
+                                            backgroundColor: "var(--tv-tb-active-bg)",
+                                            color: "var(--tv-tb-active-text)",
+                                        }}
+                                    >
                                         {activeOrderFlowCount}
                                     </span>
                                 )}
-                                <FiChevronDown size={10} />
+                                <TvChevronDownIcon size={14} className="opacity-75" />
                             </button>
 
                             {orderFlowOpen && (
-                                <div className="absolute left-0 top-full mt-1 z-50 w-64 rounded-xl border border-line bg-surface shadow-2xl overflow-hidden divide-y divide-line">
-                                    <div className="px-3.5 py-2 text-micro font-bold uppercase tracking-wider text-fg-subtle bg-surface-muted/60">
-                                        Order Flow Tools
-                                    </div>
-
-                                    <div className="py-1">
+                                <div className="tv-popup font-tv absolute left-0 top-full mt-1 z-50 w-64 py-1.5 divide-y divide-[var(--tv-tb-divider)]">
+                                    <div className="pb-1">
+                                        <div
+                                            className="px-3 py-1 text-label font-normal uppercase leading-4 tracking-[0.4px]"
+                                            style={{ color: "var(--tv-tb-text-muted)" }}
+                                        >
+                                            Order flow tools
+                                        </div>
                                         {ORDER_FLOW_STUDIES.slice(0, 5).map((tool) => {
                                             const isOn = activeStudies[tool.id] != null;
                                             return (
@@ -1122,17 +1177,22 @@ export default function TradingViewChart({
                                                     key={tool.id}
                                                     type="button"
                                                     onClick={() => toggleOrderFlowTool(tool)}
-                                                    className={`flex w-full items-center justify-between px-3.5 py-2 text-xs transition cursor-pointer ${
-                                                        isOn
-                                                            ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 font-semibold"
-                                                            : "text-fg hover:bg-surface-hover"
+                                                    className={`flex w-full items-center justify-between px-3 py-1.5 text-sm leading-5 cursor-pointer ${
+                                                        isOn ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
                                                     }`}
                                                 >
-                                                    <div className="flex items-center gap-2">
-                                                        {isOn ? <FiCheck size={13} className="text-blue-600 dark:text-blue-400" /> : <FiLayers size={13} className="text-fg-subtle" />}
-                                                        <span>{tool.label}</span>
-                                                    </div>
-                                                    <span className="rounded border border-line bg-surface-muted px-1.5 py-0.2 text-micro font-mono tabular-nums text-fg-subtle">
+                                                    <span className="flex items-center gap-2.5 min-w-0">
+                                                        {isOn ? (
+                                                            <TvCheckIcon size={15} className="shrink-0" />
+                                                        ) : (
+                                                            <FiLayers size={14} className="shrink-0 opacity-65" />
+                                                        )}
+                                                        <span className="truncate">{tool.label}</span>
+                                                    </span>
+                                                    <span
+                                                        className="ml-2 text-xs tabular-nums shrink-0"
+                                                        style={{ color: isOn ? "currentColor" : "var(--tv-tb-text-muted)" }}
+                                                    >
                                                         {tool.shortcut}
                                                     </span>
                                                 </button>
@@ -1140,7 +1200,7 @@ export default function TradingViewChart({
                                         })}
                                     </div>
 
-                                    <div className="py-1">
+                                    <div className="pt-1">
                                         {(() => {
                                             const mtfTool = ORDER_FLOW_STUDIES[5];
                                             const isOn = activeStudies[mtfTool.id] != null;
@@ -1148,17 +1208,22 @@ export default function TradingViewChart({
                                                 <button
                                                     type="button"
                                                     onClick={() => toggleOrderFlowTool(mtfTool)}
-                                                    className={`flex w-full items-center justify-between px-3.5 py-2 text-xs transition cursor-pointer ${
-                                                        isOn
-                                                            ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 font-semibold"
-                                                            : "text-fg hover:bg-surface-hover"
+                                                    className={`flex w-full items-center justify-between px-3 py-1.5 text-sm leading-5 cursor-pointer ${
+                                                        isOn ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
                                                     }`}
                                                 >
-                                                    <div className="flex items-center gap-2">
-                                                        {isOn ? <FiCheck size={13} /> : <FiActivity size={13} className="text-fg-subtle" />}
-                                                        <span>{mtfTool.label}</span>
-                                                    </div>
-                                                    <span className="rounded border border-line bg-surface-muted px-1.5 py-0.2 text-micro font-mono tabular-nums text-fg-subtle">
+                                                    <span className="flex items-center gap-2.5 min-w-0">
+                                                        {isOn ? (
+                                                            <TvCheckIcon size={15} className="shrink-0" />
+                                                        ) : (
+                                                            <FiActivity size={14} className="shrink-0 opacity-65" />
+                                                        )}
+                                                        <span className="truncate">{mtfTool.label}</span>
+                                                    </span>
+                                                    <span
+                                                        className="ml-2 text-xs tabular-nums shrink-0"
+                                                        style={{ color: isOn ? "currentColor" : "var(--tv-tb-text-muted)" }}
+                                                    >
                                                         MTF
                                                     </span>
                                                 </button>
@@ -1168,17 +1233,17 @@ export default function TradingViewChart({
                                         <button
                                             type="button"
                                             onClick={activateFixedRangeVp}
-                                            className={`flex w-full items-center justify-between px-3.5 py-2 text-xs transition cursor-pointer ${
+                                            className={`flex w-full items-center justify-between px-3 py-1.5 text-sm leading-5 cursor-pointer ${
                                                 activeStudies.of_vr_vp != null
-                                                    ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 font-semibold"
-                                                    : "text-fg hover:bg-surface-hover"
+                                                    ? "tv-popup-item-active font-medium"
+                                                    : "tv-popup-item font-normal"
                                             }`}
                                         >
-                                            <div className="flex items-center gap-2">
-                                                <FiCrosshair size={13} className="text-fg-subtle" />
-                                                <span>Fixed Range VP</span>
-                                            </div>
-                                            <span className="rounded border border-line bg-surface-muted px-1.5 py-0.2 text-micro font-mono tabular-nums text-fg-subtle">
+                                            <span className="flex items-center gap-2.5 min-w-0">
+                                                <FiCrosshair size={14} className="shrink-0 opacity-65" />
+                                                <span className="truncate">Fixed Range VP</span>
+                                            </span>
+                                            <span className="ml-2 text-xs tabular-nums shrink-0" style={{ color: "var(--tv-tb-text-muted)" }}>
                                                 R
                                             </span>
                                         </button>
@@ -1186,43 +1251,40 @@ export default function TradingViewChart({
                                         <button
                                             type="button"
                                             onClick={toggleHideCandles}
-                                            className={`flex w-full items-center justify-between px-3.5 py-2 text-xs transition cursor-pointer ${
-                                                candlesHidden ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold" : "text-fg hover:bg-surface-hover"
+                                            className={`flex w-full items-center justify-between px-3 py-1.5 text-sm leading-5 cursor-pointer ${
+                                                candlesHidden ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
                                             }`}
                                         >
-                                            <div className="flex items-center gap-2">
-                                                {candlesHidden ? <FiEye size={13} /> : <FiEyeOff size={13} className="text-fg-subtle" />}
-                                                <span>{candlesHidden ? "Show Candles" : "Hide Candles"}</span>
-                                            </div>
+                                            <span className="flex items-center gap-2.5 min-w-0">
+                                                {candlesHidden ? (
+                                                    <FiEye size={14} className="shrink-0" />
+                                                ) : (
+                                                    <FiEyeOff size={14} className="shrink-0 opacity-65" />
+                                                )}
+                                                <span className="truncate">{candlesHidden ? "Show Candles" : "Hide Candles"}</span>
+                                            </span>
                                         </button>
                                     </div>
                                 </div>
                             )}
                         </div>
+
+                        <span className="tv-sep hidden sm:inline-block" aria-hidden="true" />
+
+                        {/* Bar Replay */}
+                        <button
+                            type="button"
+                            onClick={toggleReplay}
+                            title="Bar Replay"
+                            className={`tv-btn gap-1 px-2 text-sm font-normal leading-none ${replayActive ? "tv-btn-active font-medium" : ""}`}
+                        >
+                            <TvReplayIcon size={22} className="shrink-0" />
+                            <span className="hidden sm:inline">Replay</span>
+                        </button>
                     </div>
 
-                    {/* Center Highlighted Symbol / Option Chain Pill (StockMojo Style) */}
-                    <button
-                        type="button"
-                        onClick={() => setSymbolSearchOpen(true)}
-                        data-testid="tv-symbol-change-pill"
-                        className="flex items-center gap-2 rounded-xl border border-blue-500/35 bg-blue-500/10 hover:bg-blue-500/18 px-2.5 py-1 text-left transition cursor-pointer max-w-full"
-                    >
-                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-blue-600 text-white shrink-0">
-                            <FiSearch size={12} />
-                        </span>
-                        <span className="leading-tight min-w-0">
-                            <span className="block truncate text-label font-extrabold tracking-tight text-fg font-mono tabular-nums">
-                                {formatReadableContract(cleanSymbol)}
-                            </span>
-                            <span className="block text-micro font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                                CLICK TO CHANGE
-                            </span>
-                        </span>
-                    </button>
-
-                    {/* Right Group: Layout + Replay + Undo/Redo + Save + Settings + Fullscreen + Camera */}
-                    <div className="flex flex-wrap items-center gap-1">
+                    {/* Right Group: Layout | Undo/Redo | Save | Settings / Fullscreen / Camera */}
+                    <div className="flex items-center gap-0.5 ml-auto shrink-0">
                         {/* Layout Selector */}
                         <div ref={layoutMenuRef} className="relative">
                             <button
@@ -1233,49 +1295,66 @@ export default function TradingViewChart({
                                     setStyleOpen(false);
                                     setOrderFlowOpen(false);
                                 }}
-                                title="Chart Layout"
-                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted/60 px-2 py-1 text-micro font-bold text-fg hover:bg-surface-hover cursor-pointer"
+                                aria-expanded={layoutOpen}
+                                title="Select Layout"
+                                className={`tv-btn gap-0.5 px-1.5 ${layoutOpen ? "tv-btn-active" : ""}`}
                             >
-                                <FiGrid size={12} />
-                                <span className="hidden sm:inline">Layout</span>
-                                <span className="rounded bg-emerald-600 px-1 py-0.2 text-micro font-extrabold text-white">NEW</span>
+                                <TvLayoutGridIcon layoutId={activeLayout} size={18} />
+                                <TvChevronDownIcon size={14} className="opacity-75" />
                             </button>
                             {layoutOpen && (
-                                <div className="absolute right-0 top-full mt-1 z-50 w-40 rounded-xl border border-line bg-surface shadow-2xl p-1">
-                                    {LAYOUT_OPTIONS.map((lay) => (
-                                        <button
-                                            key={lay.id}
-                                            type="button"
-                                            onClick={() => applyLayout(lay.id)}
-                                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs cursor-pointer ${
-                                                activeLayout === lay.id
-                                                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold"
-                                                    : "text-fg hover:bg-surface-hover"
-                                            }`}
-                                        >
-                                            <span>{lay.label}</span>
-                                            {activeLayout === lay.id && <FiCheck size={12} />}
-                                        </button>
-                                    ))}
+                                <div className="tv-popup font-tv absolute right-0 top-full mt-1 z-50 w-56 p-2.5">
+                                    <div
+                                        className="mb-2 text-label font-normal uppercase leading-4 tracking-[0.4px]"
+                                        style={{ color: "var(--tv-tb-text-muted)" }}
+                                    >
+                                        Select layout
+                                    </div>
+                                    <div className="grid grid-cols-4 gap-1.5">
+                                        {LAYOUT_OPTIONS.map((lay) => {
+                                            const active = activeLayout === lay.id;
+                                            return (
+                                                <button
+                                                    key={lay.id}
+                                                    type="button"
+                                                    onClick={() => applyLayout(lay.id)}
+                                                    title={lay.label}
+                                                    aria-label={lay.label}
+                                                    className={`flex flex-col items-center justify-center gap-1 rounded-[4px] py-2 px-1 cursor-pointer ${
+                                                        active ? "tv-popup-item-active" : "tv-popup-item"
+                                                    }`}
+                                                >
+                                                    <TvLayoutGridIcon layoutId={lay.id} size={24} />
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <div className="mt-2 pt-1.5 border-t border-[var(--tv-tb-divider)]">
+                                        {LAYOUT_OPTIONS.map((lay) => {
+                                            const active = activeLayout === lay.id;
+                                            return (
+                                                <button
+                                                    key={`row-${lay.id}`}
+                                                    type="button"
+                                                    onClick={() => applyLayout(lay.id)}
+                                                    className={`flex w-full items-center justify-between rounded-[4px] px-2 py-1.5 text-sm leading-5 cursor-pointer ${
+                                                        active ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
+                                                    }`}
+                                                >
+                                                    <span className="flex items-center gap-2">
+                                                        <TvLayoutGridIcon layoutId={lay.id} size={16} />
+                                                        <span>{lay.label}</span>
+                                                    </span>
+                                                    {active && <TvCheckIcon size={14} />}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
                             )}
                         </div>
 
-                        {/* Bar Replay */}
-                        <button
-                            type="button"
-                            onClick={toggleReplay}
-                            title="Bar Replay"
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-micro font-bold transition cursor-pointer ${
-                                replayActive
-                                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                                    : "border-line bg-surface-muted/60 text-fg hover:bg-surface-hover"
-                            }`}
-                        >
-                            <FiRewind size={12} />
-                            <span className="hidden sm:inline">Replay</span>
-                            <span className="rounded bg-emerald-600 px-1 py-0.2 text-micro font-extrabold text-white">NEW</span>
-                        </button>
+                        <span className="tv-sep" aria-hidden="true" />
 
                         {/* Undo / Redo */}
                         <button
@@ -1283,30 +1362,34 @@ export default function TradingViewChart({
                             onClick={handleUndo}
                             title="Undo"
                             aria-label="Undo"
-                            className="rounded-lg border border-line bg-surface-muted/60 p-1.5 text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn w-[30px]"
                         >
-                            <FiRotateCcw size={12} />
+                            <TvUndoIcon size={22} />
                         </button>
                         <button
                             type="button"
                             onClick={handleRedo}
                             title="Redo"
                             aria-label="Redo"
-                            className="rounded-lg border border-line bg-surface-muted/60 p-1.5 text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn w-[30px]"
                         >
-                            <FiRotateCw size={12} />
+                            <TvRedoIcon size={22} />
                         </button>
+
+                        <span className="tv-sep" aria-hidden="true" />
 
                         {/* Save */}
                         <button
                             type="button"
                             onClick={handleSaveChart}
                             title="Save Chart Layout"
-                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-muted/60 px-2 py-1 text-micro font-bold text-blue-600 dark:text-blue-400 hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn gap-1 px-2 text-sm font-normal leading-none"
                         >
-                            <FiSave size={11} />
+                            <TvCloudSaveIcon size={22} className="shrink-0" />
                             <span className="hidden md:inline">{saveToast || "Save"}</span>
                         </button>
+
+                        <span className="tv-sep" aria-hidden="true" />
 
                         {/* Settings / Fullscreen / Camera */}
                         <button
@@ -1314,78 +1397,92 @@ export default function TradingViewChart({
                             onClick={handleSettings}
                             title="Chart Settings"
                             aria-label="Chart Settings"
-                            className="rounded-lg border border-line bg-surface-muted/60 p-1.5 text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn w-[30px]"
                         >
-                            <FiSettings size={12} />
+                            <TvSettingsIcon size={22} />
                         </button>
                         <button
                             type="button"
                             onClick={handleFullscreen}
-                            title="Fullscreen"
+                            title="Fullscreen Mode"
                             aria-label="Fullscreen"
-                            className="rounded-lg border border-line bg-surface-muted/60 p-1.5 text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn w-[30px]"
                         >
-                            <FiMaximize2 size={12} />
+                            <TvFullscreenIcon size={22} />
                         </button>
                         <button
                             type="button"
                             onClick={handleScreenshot}
-                            title="Download Chart Snapshot"
+                            title="Take a Snapshot"
                             aria-label="Download Chart Snapshot"
-                            className="rounded-lg border border-line bg-surface-muted/60 p-1.5 text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn w-[30px]"
                         >
-                            <FiCamera size={12} />
+                            <TvCameraIcon size={22} />
                         </button>
                     </div>
                 </div>
             )}
 
-            {/* Bar Replay Transport Controls */}
+            {/* Bar Replay Transport Controls (TradingView-styled) */}
             {libStatus.isLocal && replayActive && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs shrink-0">
-                    <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-emerald-600 dark:text-emerald-400 uppercase text-micro tracking-wider">Bar Replay</span>
+                <div
+                    className="font-tv flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-sm shrink-0"
+                    style={{
+                        backgroundColor: "var(--tv-tb-popup-bg)",
+                        borderColor: "var(--tv-tb-divider)",
+                        color: "var(--tv-tb-text)",
+                    }}
+                >
+                    <div className="flex items-center gap-1">
+                        <span
+                            className="mr-1.5 text-label uppercase tracking-[0.4px]"
+                            style={{ color: "var(--tv-tb-active-text)" }}
+                        >
+                            Replay
+                        </span>
                         <button
                             type="button"
                             onClick={() => applyReplayIndex(replayIdx - 1)}
-                            className="rounded border border-line bg-surface px-1.5 py-0.5 text-fg hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn w-7 h-7"
                             title="Step Back"
                         >
-                            <FiSkipBack size={12} />
+                            <FiSkipBack size={13} />
                         </button>
                         <button
                             type="button"
                             onClick={() => setReplayPlaying((v) => !v)}
-                            className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-0.5 text-white font-bold text-micro cursor-pointer"
+                            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[#2962ff] px-3 text-xs font-medium text-white hover:bg-[#1e53e5] cursor-pointer"
                         >
-                            {replayPlaying ? <FiPause size={11} /> : <FiPlay size={11} />}
+                            {replayPlaying ? <FiPause size={12} /> : <FiPlay size={12} />}
                             <span>{replayPlaying ? "Pause" : "Play"}</span>
                         </button>
                         <button
                             type="button"
                             onClick={() => applyReplayIndex(replayIdx + 1)}
-                            className="rounded border border-line bg-surface px-1.5 py-0.5 text-fg hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn w-7 h-7"
                             title="Step Forward"
                         >
-                            <FiSkipForward size={12} />
+                            <FiSkipForward size={13} />
                         </button>
                     </div>
-                    <div className="flex items-center gap-2 font-mono tabular-nums text-micro text-fg-muted">
+                    <div className="flex items-center gap-2.5 tabular-nums text-xs" style={{ color: "var(--tv-tb-text-muted)" }}>
                         <input
                             type="range"
                             min={5}
                             max={Math.max(6, replayTotal - 1)}
                             value={Math.min(Math.max(5, replayIdx), Math.max(6, replayTotal - 1))}
                             onChange={(e) => applyReplayIndex(Number(e.target.value))}
-                            className="w-28 sm:w-44 accent-emerald-600 cursor-pointer"
+                            className="w-28 sm:w-44 accent-[#2962ff] cursor-pointer"
                         />
-                        <span>{replayIdx + 1}/{Math.max(1, replayTotal)}</span>
+                        <span>
+                            {replayIdx + 1}/{Math.max(1, replayTotal)}
+                        </span>
                         <button
                             type="button"
                             onClick={toggleReplay}
-                            className="inline-flex items-center gap-0.5 rounded border border-line bg-surface px-2 py-0.5 text-fg hover:bg-surface-hover cursor-pointer"
+                            className="tv-btn gap-1 px-2 h-7 text-xs font-normal"
                         >
-                            <FiX size={11} />
+                            <FiX size={13} />
                             <span>Live</span>
                         </button>
                     </div>

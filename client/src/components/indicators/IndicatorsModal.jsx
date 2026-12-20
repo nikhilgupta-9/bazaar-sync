@@ -29,38 +29,46 @@ export default function IndicatorsModal({ open, onClose, activeIds, onAdd, onRem
     ];
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-0 sm:p-4" onClick={onClose}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-0 sm:p-4" onClick={onClose}>
             <div
-                className="flex h-full w-full flex-col overflow-hidden bg-surface shadow-xl sm:h-[560px] sm:max-w-2xl sm:rounded-2xl sm:border sm:border-line"
+                className="tv-popup font-tv flex h-full w-full flex-col overflow-hidden sm:h-[580px] sm:max-w-[720px] sm:rounded-[6px]"
                 onClick={(e) => e.stopPropagation()}
             >
-                <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                    <span className="text-sm sm:text-base font-bold text-fg">Indicators</span>
+                <div
+                    className="flex items-center justify-between border-b px-5 py-3.5"
+                    style={{ borderColor: "var(--tv-tb-divider)" }}
+                >
+                    <span className="text-xl font-semibold leading-7 tracking-normal">Indicators</span>
                     <button
                         type="button"
                         onClick={onClose}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-fg-muted hover:bg-surface-hover"
+                        className="tv-btn h-8 w-8"
                         aria-label="Close"
                     >
-                        <FiX size={16} />
+                        <FiX size={20} />
                     </button>
                 </div>
 
-                <div className="border-b border-line px-4 py-3">
-                    <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-raised px-3 py-2">
-                        <FiSearch size={14} className="text-fg-subtle" />
-                        <input
-                            autoFocus
-                            value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                            placeholder="Search — EMA, Supertrend, VWAP, RSI..."
-                            className="w-full bg-transparent text-xs text-fg placeholder:text-fg-subtle focus:outline-none"
-                        />
-                    </div>
+                <div
+                    className="flex items-center gap-2.5 border-b px-5 py-2.5"
+                    style={{ borderColor: "var(--tv-tb-divider)" }}
+                >
+                    <FiSearch size={16} className="shrink-0" style={{ color: "var(--tv-tb-text-muted)" }} />
+                    <input
+                        autoFocus
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Search"
+                        className="w-full bg-transparent text-sm font-normal leading-5 focus:outline-none placeholder:text-[var(--tv-tb-text-muted)]"
+                        style={{ color: "var(--tv-tb-text)" }}
+                    />
                 </div>
 
                 <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-                    <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-line px-3 py-2 scrollbar-none sm:w-40 sm:flex-col sm:gap-0.5 sm:overflow-visible sm:border-b-0 sm:border-r sm:px-2 sm:py-3">
+                    <div
+                        className="flex shrink-0 gap-1 overflow-x-auto border-b px-2 py-2 scrollbar-none sm:w-44 sm:flex-col sm:gap-0.5 sm:overflow-visible sm:border-b-0 sm:border-r"
+                        style={{ borderColor: "var(--tv-tb-divider)" }}
+                    >
                         {categoryTabs.map((cat) => {
                             const count = cat.key === "on_chart"
                                 ? activeIds.length
@@ -73,64 +81,104 @@ export default function IndicatorsModal({ open, onClose, activeIds, onAdd, onRem
                                     key={cat.key}
                                     type="button"
                                     onClick={() => setActiveCategory(cat.key)}
-                                    className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-xs font-semibold transition-colors sm:w-full ${
-                                        active
-                                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
-                                            : "text-fg-muted hover:bg-surface-hover"
+                                    className={`flex shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-[4px] px-3 py-1.5 text-left text-sm leading-5 sm:w-full cursor-pointer ${
+                                        active ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
                                     }`}
                                 >
-                                    {cat.label}
-                                    {count > 0 && <span className="ml-1.5 text-fg-subtle">{count}</span>}
+                                    <span>{cat.label}</span>
+                                    {count > 0 && (
+                                        <span
+                                            className="tabular-nums text-xs font-normal"
+                                            style={{ color: active ? "currentColor" : "var(--tv-tb-text-muted)" }}
+                                        >
+                                            {count}
+                                        </span>
+                                    )}
                                 </button>
                             );
                         })}
                     </div>
 
-                    <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
                         {visible.length === 0 ? (
-                            <div className="flex h-full items-center justify-center text-xs text-fg-subtle">
-                                No indicators match "{query}"
+                            <div
+                                className="flex h-full items-center justify-center text-sm font-normal"
+                                style={{ color: "var(--tv-tb-text-muted)" }}
+                            >
+                                No indicators match your criteria
                             </div>
                         ) : (
-                            visible.map((ind) => {
-                                const isOn = activeIds.includes(ind.id);
-                                return (
-                                    <div
-                                        key={ind.id}
-                                        className="flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 hover:bg-surface-hover"
-                                    >
-                                        <div className="min-w-0">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="text-xs font-bold text-fg">{ind.label}</span>
-                                                {ind.custom && (
-                                                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-micro font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                                                        AI
-                                                    </span>
-                                                )}
+                            <>
+                                <div
+                                    className="px-3 pb-1.5 pt-3 text-label font-normal uppercase leading-4 tracking-[0.4px]"
+                                    style={{ color: "var(--tv-tb-text-muted)" }}
+                                >
+                                    Script name
+                                </div>
+                                {visible.map((ind) => {
+                                    const isOn = activeIds.includes(ind.id);
+                                    return (
+                                        <div
+                                            key={ind.id}
+                                            className={`flex min-h-10 items-center justify-between gap-3 rounded-[4px] px-3 py-2 cursor-pointer ${
+                                                isOn ? "tv-popup-item-active" : "tv-popup-item"
+                                            }`}
+                                            onClick={() => (isOn ? onRemove(ind.id) : onAdd(ind))}
+                                        >
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="text-sm font-normal leading-5">{ind.label}</span>
+                                                    {ind.custom && (
+                                                        <span
+                                                            className="rounded-[3px] px-1.5 py-0.5 text-micro font-medium uppercase leading-none tracking-[0.4px]"
+                                                            style={{
+                                                                backgroundColor: "var(--tv-tb-active-bg)",
+                                                                color: "var(--tv-tb-active-text)",
+                                                            }}
+                                                        >
+                                                            AI
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div
+                                                    className="truncate text-xs font-normal leading-4"
+                                                    style={{ color: isOn ? "currentColor" : "var(--tv-tb-text-muted)", opacity: isOn ? 0.85 : 1 }}
+                                                >
+                                                    {ind.description}
+                                                </div>
                                             </div>
-                                            <div className="truncate text-label text-fg-muted">{ind.description}</div>
+                                            {isOn ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onRemove(ind.id);
+                                                    }}
+                                                    className="flex min-h-7 shrink-0 items-center gap-1 rounded-[4px] bg-[#2962ff] px-2.5 py-1 text-xs font-medium leading-4 text-white hover:bg-[#1e53e5] cursor-pointer"
+                                                >
+                                                    <FiCheck size={12} />
+                                                    On
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onAdd(ind);
+                                                    }}
+                                                    className="min-h-7 shrink-0 rounded-[4px] px-2.5 py-1 text-xs font-medium leading-4 border cursor-pointer hover:border-[#2962ff] hover:text-[#2962ff]"
+                                                    style={{
+                                                        borderColor: "var(--tv-tb-divider)",
+                                                        color: "var(--tv-tb-text)",
+                                                    }}
+                                                >
+                                                    Add
+                                                </button>
+                                            )}
                                         </div>
-                                        {isOn ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => onRemove(ind.id)}
-                                                className="flex shrink-0 items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-label font-bold text-emerald-700 hover:bg-rose-50 hover:text-rose-700 dark:bg-emerald-950/60 dark:text-emerald-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-                                            >
-                                                <FiCheck size={12} />
-                                                On
-                                            </button>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={() => onAdd(ind)}
-                                                className="shrink-0 rounded-lg bg-surface-raised px-2.5 py-1.5 text-label font-bold text-fg-muted hover:bg-emerald-600 hover:text-white"
-                                            >
-                                                Add
-                                            </button>
-                                        )}
-                                    </div>
-                                );
-                            })
+                                    );
+                                })}
+                            </>
                         )}
                     </div>
                 </div>

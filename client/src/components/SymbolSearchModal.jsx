@@ -142,56 +142,65 @@ export default function SymbolSearchModal({ open, currentSymbol = "NIFTY", onClo
 
     return (
         <div
-            className="fixed inset-0 z-[100] flex items-start justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-6 pt-12 sm:pt-16"
+            className="fixed inset-0 z-[100] flex items-start justify-center bg-black/55 p-3 sm:p-6 pt-12 sm:pt-16"
             onMouseDown={(e) => {
                 if (e.target === e.currentTarget) onClose?.();
             }}
         >
-            <div className="w-full max-w-2xl rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden flex flex-col max-h-[82vh]">
+            <div className="tv-popup font-tv w-full max-w-[720px] sm:rounded-[6px] overflow-hidden flex flex-col max-h-[82vh]">
                 {/* Header */}
-                <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                    <div>
-                        <h3 className="text-sm font-bold text-fg">Symbol &amp; Option Chain Search</h3>
-                        <p className="text-micro text-fg-subtle">
-                            Active: <span className="font-mono tabular-nums font-semibold text-fg">{formatReadableContract(currentSymbol)}</span>
-                        </p>
+                <div
+                    className="flex items-center justify-between border-b px-5 py-3.5"
+                    style={{ borderColor: "var(--tv-tb-divider)" }}
+                >
+                    <div className="flex items-baseline gap-2.5 min-w-0">
+                        <h3 className="text-xl font-semibold leading-7">Symbol Search</h3>
+                        <span className="truncate text-xs tabular-nums" style={{ color: "var(--tv-tb-text-muted)" }}>
+                            {formatReadableContract(currentSymbol)}
+                        </span>
                     </div>
                     <button
                         type="button"
                         onClick={onClose}
                         aria-label="Close symbol search"
-                        className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
+                        className="tv-btn h-8 w-8 shrink-0"
                     >
-                        <FiX size={16} />
+                        <FiX size={20} />
                     </button>
                 </div>
 
-                {/* Search Input */}
-                <form onSubmit={handleSubmit} className="border-b border-line px-4 py-2.5 bg-surface-muted/40">
-                    <div className="relative flex items-center">
-                        <FiSearch size={14} className="absolute left-3 text-fg-subtle pointer-events-none" />
+                {/* Search Input & Tabs */}
+                <form
+                    onSubmit={handleSubmit}
+                    className="border-b"
+                    style={{ borderColor: "var(--tv-tb-divider)" }}
+                >
+                    <div className="relative flex items-center px-5 py-2.5 border-b" style={{ borderColor: "var(--tv-tb-divider)" }}>
+                        <FiSearch size={16} className="shrink-0 mr-2.5 pointer-events-none" style={{ color: "var(--tv-tb-text-muted)" }} />
                         <input
                             ref={inputRef}
                             type="text"
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder="Search RELIANCE, NIFTY 25950 CE, BANKNIFTY PE, NIFTY FUT…"
-                            className="w-full rounded-xl border border-line bg-surface py-2 pl-9 pr-3 text-xs font-medium text-fg placeholder-fg-subtle focus:border-blue-500 focus:outline-hidden"
+                            className="w-full bg-transparent text-sm font-normal leading-5 focus:outline-none uppercase placeholder:normal-case placeholder:text-[var(--tv-tb-text-muted)]"
+                            style={{ color: "var(--tv-tb-text)" }}
                         />
                     </div>
 
-                    {/* Category Tabs */}
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {/* Category Tabs (TradingView-style pill tabs) */}
+                    <div className="flex flex-wrap items-center gap-1.5 px-5 py-2.5">
                         {SEARCH_TABS.map((t) => (
                             <button
                                 key={t.id || "all"}
                                 type="button"
                                 onClick={() => setTab(t.id)}
-                                className={`rounded-lg px-2.5 py-1 text-micro font-bold transition cursor-pointer ${
+                                className={`rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer ${
                                     tab === t.id
-                                        ? "bg-blue-600 text-white"
-                                        : "border border-line bg-surface text-fg-muted hover:text-fg hover:bg-surface-hover"
+                                        ? "bg-[#2962ff] text-white"
+                                        : "tv-popup-item border"
                                 }`}
+                                style={tab === t.id ? undefined : { borderColor: "var(--tv-tb-divider)" }}
                             >
                                 {t.label}
                             </button>
@@ -315,20 +324,27 @@ export default function SymbolSearchModal({ open, currentSymbol = "NIFTY", onClo
                     </div>
                 ) : (
                     /* Search Results List */
-                    <div className="flex-1 overflow-y-auto divide-y divide-line">
+                    <div className="flex-1 overflow-y-auto divide-y divide-[var(--tv-tb-divider)]">
                         {loading ? (
-                            <div className="py-10 text-center text-xs text-fg-muted">Searching symbols &amp; option contracts…</div>
+                            <div className="py-10 text-center text-sm" style={{ color: "var(--tv-tb-text-muted)" }}>
+                                Searching symbols &amp; option contracts…
+                            </div>
                         ) : results.length === 0 ? (
-                            <div className="py-10 text-center text-xs text-fg-muted">
-                                No matches for “{query}”. Try <span className="font-mono tabular-nums font-bold">NIFTY 25950 CE</span>,{" "}
-                                <span className="font-mono tabular-nums font-bold">BANKNIFTY PE</span>, or switch to the{" "}
+                            <div className="py-10 text-center text-sm" style={{ color: "var(--tv-tb-text-muted)" }}>
+                                {query.trim() ? (
+                                    <>No matches for “{query}”. </>
+                                ) : (
+                                    <>Start typing a symbol or contract. </>
+                                )}
+                                Try <span className="tabular-nums font-medium" style={{ color: "var(--tv-tb-text)" }}>NIFTY 25950 CE</span>,{" "}
+                                <span className="tabular-nums font-medium" style={{ color: "var(--tv-tb-text)" }}>BANKNIFTY PE</span>, or switch to the{" "}
                                 <button
                                     type="button"
                                     onClick={() => {
                                         setQuery("");
                                         setTab("option");
                                     }}
-                                    className="font-bold text-blue-500 underline cursor-pointer"
+                                    className="font-medium text-[#2962ff] underline cursor-pointer"
                                 >
                                     Option Chain tab
                                 </button>
@@ -342,17 +358,22 @@ export default function SymbolSearchModal({ open, currentSymbol = "NIFTY", onClo
                                         key={`${item.exchange}:${ticker}`}
                                         type="button"
                                         onClick={() => pickTicker(ticker)}
-                                        className="flex w-full items-center justify-between px-4 py-2.5 text-left hover:bg-surface-hover transition cursor-pointer"
+                                        className="tv-popup-item flex w-full items-center justify-between px-5 py-2.5 text-left cursor-pointer"
+                                        style={{ borderColor: "var(--tv-tb-divider)" }}
                                     >
-                                        <div className="min-w-0 pr-3">
-                                            <div className="text-xs font-bold text-fg truncate">{item.symbol}</div>
-                                            <div className="text-micro text-fg-subtle truncate">{item.description || item.full_name}</div>
+                                        <div className="min-w-0 pr-3 flex items-baseline gap-3">
+                                            <span className="text-sm font-medium shrink-0">{item.symbol}</span>
+                                            <span className="text-xs truncate" style={{ color: "var(--tv-tb-text-muted)" }}>
+                                                {item.description || item.full_name}
+                                            </span>
                                         </div>
                                         <div className="flex items-center gap-2 shrink-0">
-                                            <span className={`rounded-md px-2 py-0.5 text-micro font-bold uppercase ${typeBadgeCls(item.type)}`}>
+                                            <span className={`rounded-[3px] px-1.5 py-0.5 text-micro font-medium uppercase tracking-[0.4px] ${typeBadgeCls(item.type)}`}>
                                                 {item.type || "stock"}
                                             </span>
-                                            <span className="font-mono tabular-nums text-micro font-bold text-fg-subtle">{item.exchange || "NSE"}</span>
+                                            <span className="tabular-nums text-xs" style={{ color: "var(--tv-tb-text-muted)" }}>
+                                                {item.exchange || "NSE"}
+                                            </span>
                                         </div>
                                     </button>
                                 );

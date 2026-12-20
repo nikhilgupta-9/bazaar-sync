@@ -46,7 +46,7 @@ export const INDICATORS = [
         label: "VWAP",
         description: "Volume Weighted Average Price",
         category: "overlays",
-        tvName: "Volume Weighted Average Price",
+        tvName: "VWAP",
         forceOverlay: false,
     },
     {
@@ -62,7 +62,7 @@ export const INDICATORS = [
         label: "SMA",
         description: "Simple Moving Average",
         category: "trend",
-        tvName: "Moving Average Simple",
+        tvName: "Moving Average",
         forceOverlay: false,
     },
     {
@@ -70,7 +70,7 @@ export const INDICATORS = [
         label: "Supertrend",
         description: "ST (10, 3)",
         category: "trend",
-        tvName: "Supertrend",
+        tvName: "SuperTrend",
         forceOverlay: false,
     },
     {
@@ -131,7 +131,7 @@ export const INDICATORS = [
         label: "ADX/DMI",
         description: "Directional Index",
         category: "momentum",
-        tvName: "Directional Movement Index",
+        tvName: "Directional Movement",
         forceOverlay: false,
     },
     {

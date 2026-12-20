@@ -145,6 +145,106 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Native TradingView charting library font stack & header/popup tokens */
+.font-tv {
+  font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+  font-feature-settings: "tnum" on, "lnum" on;
+}
+
+:root {
+  --tv-tb-bg: #ffffff;
+  --tv-tb-text: #131722;
+  --tv-tb-text-muted: #787b86;
+  --tv-tb-hover: #f0f3fa;
+  --tv-tb-active-bg: #e3effd;
+  --tv-tb-active-text: #2962ff;
+  --tv-tb-divider: #e0e3eb;
+  --tv-tb-border: #e0e3eb;
+  --tv-tb-popup-bg: #ffffff;
+  --tv-tb-popup-hover: #f0f3fa;
+  --tv-tb-popup-active: #2962ff;
+  --tv-tb-popup-active-bg: #e3effd;
+  --tv-tb-popup-shadow: 0 2px 6px rgba(19, 23, 34, 0.16);
+}
+
+.dark {
+  --tv-tb-bg: #0b1420;
+  --tv-tb-text: #d1d4dc;
+  --tv-tb-text-muted: #868993;
+  --tv-tb-hover: #2a2e39;
+  --tv-tb-active-bg: rgba(41, 98, 255, 0.18);
+  --tv-tb-active-text: #2962ff;
+  --tv-tb-divider: #2a2e39;
+  --tv-tb-border: #2a2e39;
+  --tv-tb-popup-bg: #1e222d;
+  --tv-tb-popup-hover: #2a2e39;
+  --tv-tb-popup-active: #2962ff;
+  --tv-tb-popup-active-bg: rgba(41, 98, 255, 0.22);
+  --tv-tb-popup-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+.tv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border-radius: 4px;
+  color: var(--tv-tb-text);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: background-color 60ms ease, color 60ms ease;
+}
+
+.tv-btn:hover {
+  background-color: var(--tv-tb-hover);
+}
+
+.tv-btn-active {
+  color: var(--tv-tb-active-text);
+  background-color: var(--tv-tb-active-bg);
+}
+
+.tv-btn-active:hover {
+  color: var(--tv-tb-active-text);
+  background-color: var(--tv-tb-active-bg);
+}
+
+.tv-sep {
+  display: inline-block;
+  width: 1px;
+  height: 22px;
+  background-color: var(--tv-tb-divider);
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+
+.tv-popup {
+  background-color: var(--tv-tb-popup-bg);
+  color: var(--tv-tb-text);
+  border-radius: 6px;
+  box-shadow: var(--tv-tb-popup-shadow);
+  border: 1px solid var(--tv-tb-divider);
+}
+
+.tv-popup-item {
+  color: var(--tv-tb-text);
+  transition: background-color 60ms ease, color 60ms ease;
+}
+
+.tv-popup-item:hover {
+  background-color: var(--tv-tb-popup-hover);
+}
+
+.tv-popup-item-active {
+  background-color: var(--tv-tb-popup-active-bg);
+  color: var(--tv-tb-popup-active);
+}
+
+.tv-popup-item-active:hover {
+  background-color: var(--tv-tb-popup-active-bg);
+}
+
 /* Shared body/UI text size for dense pages (option chain table, badges,
    labels, prose copy) — scales smoothly across viewports. */
 .text-chain {

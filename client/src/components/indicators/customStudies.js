@@ -93,15 +93,15 @@ function makeFvgStudy(PineJS) {
                 { id: "bottom", type: "line" },
             ],
             filledAreas: [
-                { id: "fvgFill", objAId: "top", objBId: "bottom", title: "FVG Zone", isHidden: false },
+                { id: "fvgFill", objAId: "top", objBId: "bottom", type: "plot_plot", title: "FVG Zone", isHidden: false },
             ],
             defaults: {
                 filledAreasStyle: {
                     fvgFill: { color: "#26a69a", transparency: 80, visible: true },
                 },
                 styles: {
-                    top: { linestyle: 0, linewidth: 1, plottype: 0, visible: true, color: "#26a69a" },
-                    bottom: { linestyle: 0, linewidth: 1, plottype: 0, visible: true, color: "#ef5350" },
+                    top: { linestyle: 0, linewidth: 1, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#26a69a" },
+                    bottom: { linestyle: 0, linewidth: 1, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#ef5350" },
                 },
                 precision: 2,
                 inputs: {},
@@ -211,15 +211,15 @@ function makeOrderBlocksStudy(PineJS) {
                 { id: "bottom", type: "line" },
             ],
             filledAreas: [
-                { id: "obFill", objAId: "top", objBId: "bottom", title: "Order Block Zone", isHidden: false },
+                { id: "obFill", objAId: "top", objBId: "bottom", type: "plot_plot", title: "Order Block Zone", isHidden: false },
             ],
             defaults: {
                 filledAreasStyle: {
                     obFill: { color: "#7e57c2", transparency: 85, visible: true },
                 },
                 styles: {
-                    top: { linestyle: 0, linewidth: 1, plottype: 0, visible: true, color: "#7e57c2" },
-                    bottom: { linestyle: 0, linewidth: 1, plottype: 0, visible: true, color: "#7e57c2" },
+                    top: { linestyle: 0, linewidth: 1, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#7e57c2" },
+                    bottom: { linestyle: 0, linewidth: 1, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#7e57c2" },
                 },
                 precision: 2,
                 inputs: { swingLength: 5 },
@@ -372,13 +372,13 @@ function makeMtfStudy(PineJS, { id, name, shortDescription, compute, lengthInput
             is_hidden_study: false,
             isCustomIndicator: true,
             format: { type: "price", precision: 2 },
-            plots: [{ id: "value", type: "line" }],
+            plots: [{ id: "mtfValue", type: "line" }],
             defaults: {
-                styles: { value: { linestyle: 0, linewidth: 2, plottype: 0, visible: true, color: "#ff9800" } },
+                styles: { mtfValue: { linestyle: 0, linewidth: 2, plottype: 0, trackPrice: false, transparency: 0, visible: true, color: "#ff9800" } },
                 precision: 2,
                 inputs: { length: lengthInput, higherTfFactor: 5 },
             },
-            styles: { value: { title: shortDescription } },
+            styles: { mtfValue: { title: shortDescription } },
             inputs: [
                 { id: "length", name: "Length", type: "integer", defval: lengthInput, min: 1, max: 500 },
                 { id: "higherTfFactor", name: "Higher TF Multiple (x current)", type: "integer", defval: 5, min: 2, max: 60 },
@@ -451,7 +451,6 @@ function makePerCandleDeltaStudy(PineJS) {
             palettes: {
                 deltaPalette: {
                     colors: [{ name: "Positive Delta" }, { name: "Negative Delta" }],
-                    valToIndex: { 0: 0, 1: 1 },
                 },
             },
             defaults: {
@@ -464,13 +463,13 @@ function makePerCandleDeltaStudy(PineJS) {
                     },
                 },
                 styles: {
-                    delta: { linestyle: 0, linewidth: 2, plottype: 5, trackPrice: false, visible: true, color: "#059669" },
+                    delta: { linestyle: 0, linewidth: 2, plottype: 5, trackPrice: false, transparency: 0, visible: true, color: "#059669" },
                 },
                 precision: 0,
                 inputs: {},
             },
             styles: {
-                delta: { title: "Volume Delta", histogramBase: 0 },
+                delta: { title: "Volume Delta", histogramBase: 0, joinPoints: false },
             },
             inputs: [],
         },
@@ -507,8 +506,8 @@ function makeBigTradesStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    bullBig: { color: "#06b6d4", textColor: "#06b6d4", transparency: 0, visible: true, plottype: "shape_circle", location: "BelowBar", size: "normal" },
-                    bearBig: { color: "#f97316", textColor: "#f97316", transparency: 0, visible: true, plottype: "shape_circle", location: "AboveBar", size: "normal" },
+                    bullBig: { color: "#06b6d4", transparency: 0, visible: true, plottype: "shape_circle", location: "BelowBar" },
+                    bearBig: { color: "#f97316", transparency: 0, visible: true, plottype: "shape_circle", location: "AboveBar" },
                 },
                 precision: 2,
                 inputs: { multiplier: 2.0 },
@@ -536,7 +535,7 @@ function makeBigTradesStudy(PineJS) {
                 const vol = effectiveVolume(bar);
                 const avg = slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length;
                 if (vol < avg * mult) return [NaNValue, NaNValue];
-                return bar.close >= bar.open ? [bar.low, NaNValue] : [NaNValue, bar.high];
+                return bar.close >= bar.open ? [1, NaNValue] : [NaNValue, 1];
             };
         },
     };
@@ -564,9 +563,9 @@ function makeFootprintStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    pocNode: { linestyle: 0, linewidth: 2, plottype: 2, visible: true, color: "#f59e0b" },
-                    buyImb: { color: "#10b981", textColor: "#10b981", transparency: 0, visible: true, plottype: "shape_triangle_up", location: "BelowBar" },
-                    sellImb: { color: "#f43f5e", textColor: "#f43f5e", transparency: 0, visible: true, plottype: "shape_triangle_down", location: "AboveBar" },
+                    pocNode: { linestyle: 0, linewidth: 2, plottype: 3, trackPrice: false, transparency: 0, visible: true, color: "#f59e0b" },
+                    buyImb: { color: "#10b981", transparency: 0, visible: true, plottype: "shape_triangle_up", location: "BelowBar" },
+                    sellImb: { color: "#f43f5e", transparency: 0, visible: true, plottype: "shape_triangle_down", location: "AboveBar" },
                 },
                 precision: 2,
                 inputs: {},
@@ -594,8 +593,8 @@ function makeFootprintStudy(PineJS) {
                 const imb = avgVol > 0 && Math.abs(delta) >= avgVol * 0.65;
                 return [
                     barPoc,
-                    imb && delta > 0 ? bar.low : NaNValue,
-                    imb && delta < 0 ? bar.high : NaNValue,
+                    imb && delta > 0 ? 1 : NaNValue,
+                    imb && delta < 0 ? 1 : NaNValue,
                 ];
             };
         },
