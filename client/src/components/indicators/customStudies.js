@@ -506,8 +506,8 @@ function makeBigTradesStudy(PineJS) {
             ],
             defaults: {
                 styles: {
-                    bullBig: { color: "#00e5ff", transparency: 0, visible: true, plottype: "shape_circle", location: "BelowBar", size: "normal" },
-                    bearBig: { color: "#ff1744", transparency: 0, visible: true, plottype: "shape_circle", location: "AboveBar", size: "normal" },
+                    bullBig: { color: "#00c853", transparency: 10, visible: true, plottype: "shape_circle", location: "BelowBar", size: "large" },
+                    bearBig: { color: "#ff1744", transparency: 10, visible: true, plottype: "shape_circle", location: "AboveBar", size: "large" },
                 },
                 precision: 2,
                 inputs: { multiplier: 1.45 },

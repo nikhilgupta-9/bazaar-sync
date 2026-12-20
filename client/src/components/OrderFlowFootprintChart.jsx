@@ -61,6 +61,15 @@ function istDateKey(sec) {
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 
+function hexToRgba(hex, alpha) {
+    const clean = String(hex || "").replace("#", "");
+    if (clean.length !== 6) return `rgba(0, 200, 83, ${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 function drawRoundedRect(ctx, x, y, w, h, r) {
     const rr = Math.max(0, Math.min(r, w / 2, h / 2));
     ctx.beginPath();
@@ -708,6 +717,18 @@ export default function OrderFlowFootprintChart({
                 visibleBars.reduce((acc, b) => acc + (b.vol || 0), 0) / Math.max(1, visibleBars.length);
             const effAvgVol = Math.min(avgVol || Infinity, visAvgVol) || visAvgVol;
             const minRowPx = Math.max(14, numFontPx + 6);
+            // Global cluster reference across visible bars so Big Trade circles scale proportionally
+            let visMaxCellVol = 1;
+            let visCellSum = 0;
+            let visCellCount = 0;
+            for (const vb of visibleBars) {
+                for (const c of vb.cells) {
+                    if (c.total > visMaxCellVol) visMaxCellVol = c.total;
+                    visCellSum += c.total;
+                    visCellCount += 1;
+                }
+            }
+            const visAvgCellVol = visCellCount ? visCellSum / visCellCount : 1;
 
             for (let i = 0; i < visibleBars.length; i++) {
                 const b = visibleBars[i];
@@ -908,29 +929,95 @@ export default function OrderFlowFootprintChart({
                     }
                 }
 
-                // Glowing circular Big Trades bubble placed cleanly ABOVE the Δ pill (never covers numbers!)
-                const isVisBig = b.isBig || (effAvgVol > 0 && b.vol >= effAvgVol * Math.max(1.15, effective.bigTradeMult * 0.92));
-                if (effective.showBigTrades && isVisBig) {
-                    const bubCol = b.isBull ? effective.bigBuyColor : effective.bigSellColor;
-                    const by = Math.max(mainTop - 38, yHigh - (effective.showFootprint && slotW >= 44 ? (isWide ? 42 : 36) : 18));
-                    const bw = isWide ? 48 : 42;
-                    const bh = isWide ? 18 : 16;
-                    ctx.save();
-                    ctx.shadowColor = bubCol;
-                    ctx.shadowBlur = isDark ? 10 : 4;
-                    drawRoundedRect(ctx, cx - bw / 2, by - bh / 2, bw, bh, bh / 2);
-                    ctx.fillStyle = bubCol;
-                    ctx.fill();
-                    ctx.shadowBlur = 0;
-                    ctx.strokeStyle = isDark ? "rgba(255,255,255,0.65)" : "#ffffff";
-                    ctx.lineWidth = 1.2;
-                    ctx.stroke();
-                    ctx.fillStyle = "#ffffff";
-                    ctx.font = `800 ${isWide ? 9.5 : 8.5}px ${fontStack}`;
-                    ctx.textAlign = "center";
-                    ctx.textBaseline = "middle";
-                    ctx.fillText(fmtVol(b.vol), cx, by + 0.5);
-                    ctx.restore();
+                // VolumeLens-style glowing CIRCULAR Big Trades bubbles with volume INSIDE
+                if (effective.showBigTrades && b.cells.length) {
+                    const clusterThresh = visAvgCellVol * Math.max(1.25, effective.bigTradeMult * 0.98);
+                    const isVisBig = b.isBig || (effAvgVol > 0 && b.vol >= effAvgVol * Math.max(1.12, effective.bigTradeMult * 0.88));
+                    let bubbles = [];
+
+                    if (effective.showFootprint && showNumbers) {
+                        // Pick up to 2 standout clusters (1 on narrow mobile) that fit cleanly inside [yHigh, yLow]
+                        const maxBubbles = isMobile ? 1 : 2;
+                        const ranked = [...b.cells]
+                            .filter((c) => c.total >= clusterThresh)
+                            .sort((a, c2) => c2.total - a.total);
+                        if (!ranked.length && isVisBig) {
+                            const top = [...b.cells].sort((a, c2) => c2.total - a.total)[0];
+                            if (top) ranked.push(top);
+                        }
+                        const picked = [];
+                        for (const c of ranked) {
+                            if (picked.length >= maxBubbles) break;
+                            const py = yOf(c.price);
+                            if (picked.some((p) => Math.abs(p.y - py) < 28)) continue;
+                            picked.push({
+                                y: py,
+                                vol: c.total,
+                                isBuy: c.ask >= c.bid,
+                                ratio: Math.min(1, c.total / Math.max(1, visMaxCellVol)),
+                            });
+                        }
+                        bubbles = picked;
+                    } else if (isVisBig) {
+                        // When Footprint numbers are hidden (or zoomed out/mobile), show a prominent circle right on the bar
+                        bubbles = [
+                            {
+                                y: yOf(b.pocPrice),
+                                vol: b.vol,
+                                isBuy: b.delta >= 0 || b.isBull,
+                                ratio: Math.min(1, b.vol / Math.max(1, effAvgVol * 2.2)),
+                            },
+                        ];
+                    }
+
+                    // Size proportionally & clamp strictly inside the candle [yHigh + r, yLow - r] so bubbles never hit footers/Volume labels
+                    const minR = isMobile ? 10 : isWide ? 12 : 11;
+                    const maxR = isMobile ? 14 : is2K ? 20 : isWide ? 18 : 15;
+                    for (const bub of bubbles) {
+                        bub.r = Math.round(minR + bub.ratio * (maxR - minR));
+                    }
+                    bubbles.sort((a, c2) => a.y - c2.y);
+
+                    // Draw circles with crisp glowing halo ring + bold white volume text inside
+                    for (const bub of bubbles) {
+                        const bubCol = bub.isBuy ? effective.bigBuyColor : effective.bigSellColor;
+                        const r = bub.r;
+                        const lowClamp = Math.max(mainTop + r, Math.min(yHigh + r, yLow - r));
+                        const highClamp = Math.min(candleBottom - r - 2, Math.max(yLow - r, yHigh + r));
+                        const cyBub = Math.max(lowClamp, Math.min(highClamp, bub.y));
+                        const label = fmtVol(bub.vol);
+                        const fontPx = r >= 18 ? 10 : r >= 14 ? 9 : 8.5;
+
+                        ctx.save();
+                        // Soft outer VolumeLens glow halo
+                        ctx.shadowColor = bubCol;
+                        ctx.shadowBlur = isDark ? 12 : 6;
+                        ctx.beginPath();
+                        ctx.arc(cx, cyBub, r, 0, Math.PI * 2);
+                        ctx.fillStyle = hexToRgba(bubCol, isDark ? 0.80 : 0.88);
+                        ctx.fill();
+                        ctx.shadowBlur = 0;
+
+                        // Bright crisp inner ring highlight
+                        ctx.lineWidth = isDark ? 1.8 : 1.5;
+                        ctx.strokeStyle = bub.isBuy ? (isDark ? "#b9f6ca" : "#ffffff") : (isDark ? "#ff8a80" : "#ffffff");
+                        ctx.stroke();
+
+                        // Subtle concentric gloss ring for VolumeLens bubble look
+                        ctx.beginPath();
+                        ctx.arc(cx, cyBub, Math.max(3, r - 3), 0, Math.PI * 2);
+                        ctx.lineWidth = 0.8;
+                        ctx.strokeStyle = "rgba(255,255,255,0.28)";
+                        ctx.stroke();
+
+                        // Bold white volume label centered inside circle
+                        ctx.fillStyle = "#ffffff";
+                        ctx.font = `800 ${fontPx}px ${fontStack}`;
+                        ctx.textAlign = "center";
+                        ctx.textBaseline = "middle";
+                        ctx.fillText(label, cx, cyBub + 0.5);
+                        ctx.restore();
+                    }
                 }
 
                 // Absorption / Exhaustion diamond marker cleanly below mini bar (never touches numbers)
