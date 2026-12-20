@@ -547,7 +547,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
     return (
         <div>
             {isHistorical && (
-                <div className="mb-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+                <div className="mb-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 px-3 py-1.5 text-[0.6875rem] text-amber-700 dark:text-amber-400">
                     Market closed — showing the last trading day ({tradeDate}), not live.
                 </div>
             )}
@@ -565,7 +565,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                             key={tool.key}
                             onClick={() => setActiveTool((tk) => (tk === tool.key ? null : tool.key))}
                             title={tool.label}
-                            className={`w-9 rounded-lg border px-1 py-1.5 text-[10px] font-bold transition ${
+                            className={`w-9 rounded-lg border px-1 py-1.5 text-[0.625rem] font-bold transition ${
                                 activeTool === tool.key
                                     ? "border-emerald-500 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400"
                                     : "border-gray-200 dark:border-white/10 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
@@ -574,7 +574,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                             {tool.icon}
                         </button>
                     ))}
-                    <button onClick={clearDrawings} title="Clear drawings" className="w-9 rounded-lg border border-gray-200 dark:border-white/10 px-1 py-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5">
+                    <button onClick={clearDrawings} title="Clear drawings" className="w-9 rounded-lg border border-gray-200 dark:border-white/10 px-1 py-1.5 text-[0.625rem] font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5">
                         ✕
                     </button>
                 </div>
@@ -584,7 +584,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                     {!isCombined && (
                         <div className="mb-2 flex justify-end">
                             <div className="relative">
-                                <button onClick={() => setIndicatorsOpen((v) => !v)} className="rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] px-2.5 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 shadow-xs transition">
+                                <button onClick={() => setIndicatorsOpen((v) => !v)} className="rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] px-2.5 py-1 text-[0.6875rem] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 shadow-xs transition">
                                     Indicators
                                 </button>
                                 {indicatorsOpen && (
@@ -611,7 +611,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                             <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] p-2 shadow-xs">
                                 <div className="mb-1.5 flex items-center justify-between px-2 text-xs font-bold text-gray-700 dark:text-gray-200">
                                     <div className="flex items-center gap-2">
-                                        <span className="rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/40 px-2 py-0.5 text-[11px] font-bold">
+                                        <span className="rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/40 px-2 py-0.5 text-[0.6875rem] font-bold">
                                             Strategy Intraday P&L
                                         </span>
                                         {strategyCandles && strategyCandles.length > 0 && (
@@ -620,7 +620,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                                             </span>
                                         )}
                                     </div>
-                                    <span className="text-[10px] text-gray-400 font-normal">Close-to-close repriced (₹)</span>
+                                    <span className="text-[0.625rem] text-gray-400 font-normal">Close-to-close repriced (₹)</span>
                                 </div>
                                 {strategyCandles ? (
                                     <div ref={strategyContainerRef} className="rounded-lg overflow-hidden" />
@@ -635,7 +635,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                             <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] p-2 shadow-xs">
                                 <div className="mb-1.5 flex items-center justify-between px-2 text-xs font-bold text-gray-700 dark:text-gray-200">
                                     <div className="flex items-center gap-2">
-                                        <span className="rounded bg-gray-100 dark:bg-white/10 text-gray-800 dark:text-gray-200 px-2 py-0.5 text-[11px] font-bold">
+                                        <span className="rounded bg-gray-100 dark:bg-white/10 text-gray-800 dark:text-gray-200 px-2 py-0.5 text-[0.6875rem] font-bold">
                                             {symbol} Spot Intraday
                                         </span>
                                         {niftyCandles && niftyCandles.length > 0 && (
@@ -644,7 +644,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                                             </span>
                                         )}
                                     </div>
-                                    <span className="text-[10px] text-gray-400 font-normal">1-min candles</span>
+                                    <span className="text-[0.625rem] text-gray-400 font-normal">1-min candles</span>
                                 </div>
                                 <div ref={niftyContainerRef} className="rounded-lg overflow-hidden" />
                             </div>
@@ -652,7 +652,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                     ) : (
                         <div>
                             <div className="mb-1.5 flex items-center justify-between px-2 text-xs font-bold text-gray-700 dark:text-gray-200">
-                                <span className="rounded bg-gray-100 dark:bg-white/10 text-gray-800 dark:text-gray-200 px-2 py-0.5 text-[11px] font-bold">
+                                <span className="rounded bg-gray-100 dark:bg-white/10 text-gray-800 dark:text-gray-200 px-2 py-0.5 text-[0.6875rem] font-bold">
                                     {showStrategyOnly ? "Strategy Intraday P&L" : `${symbol} Spot Intraday`}
                                 </span>
                             </div>
@@ -660,7 +660,7 @@ export default function LiveIntradayChart({ symbol, mode, legs = [], selectedExp
                         </div>
                     )}
 
-                    <div className="mt-2 text-[10px] text-gray-400 dark:text-gray-500">
+                    <div className="mt-2 text-[0.625rem] text-gray-400 dark:text-gray-500">
                         {isCombined || showStrategyOnly
                             ? "Strategy P&L is repriced from each leg's entry IV — an approximation, not exact live premiums."
                             : `${symbol} intraday, live from our own feed.`}

@@ -100,12 +100,12 @@ export default function ContractChartModal({ symbol, strike, expiry, right, ceBu
                         </div>
 
                         {chartMode === "contract" && (
-                            <span className="rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#121c2b] px-2.5 py-1 text-[11px] font-semibold text-gray-700 dark:text-gray-300 shadow-2xs">
+                            <span className="rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#121c2b] px-2.5 py-1 text-[0.6875rem] font-semibold text-gray-700 dark:text-gray-300 shadow-2xs">
                                 Exp: {formatExpiry(expiry)}
                             </span>
                         )}
                         {chartMode === "contract" && !isFut && (ceBuildup || peBuildup) && (
-                            <span className="flex items-center gap-1.5 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#121c2b] px-2.5 py-1 text-[11px] font-semibold text-gray-500 dark:text-gray-400 shadow-2xs">
+                            <span className="flex items-center gap-1.5 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#121c2b] px-2.5 py-1 text-[0.6875rem] font-semibold text-gray-500 dark:text-gray-400 shadow-2xs">
                                 <span className="flex items-center gap-1">
                                     <span className="text-emerald-600 dark:text-emerald-400">CE</span>
                                     <BuildupBadge code={ceBuildup} />
@@ -117,7 +117,7 @@ export default function ContractChartModal({ symbol, strike, expiry, right, ceBu
                                 </span>
                             </span>
                         )}
-                        <span className="hidden sm:inline text-[11.5px] font-medium text-gray-500 dark:text-gray-400">
+                        <span className="hidden sm:inline text-[0.71875rem] font-medium text-gray-500 dark:text-gray-400">
                             TradingView · Real-time ticks &amp; 100+ indicators
                         </span>
                     </div>

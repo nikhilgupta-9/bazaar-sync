@@ -64,20 +64,20 @@ export default function SavedStrategiesModal({ onClose, onLoad }) {
                                     <div key={s.id} className="flex items-center justify-between gap-2 px-3 py-2.5 hover:bg-gray-50 dark:hover:bg-white/[0.03] transition-colors rounded-lg">
                                         <div className="min-w-0">
                                             <div className="truncate text-xs font-semibold text-gray-800 dark:text-gray-200">{s.name}</div>
-                                            <div className="text-[10px] text-gray-400 dark:text-gray-500">
+                                            <div className="text-[0.625rem] text-gray-400 dark:text-gray-500">
                                                 {s.underlying} · {legs.length} leg{legs.length === 1 ? "" : "s"} · {new Date(s.created_at).toLocaleDateString()}
                                             </div>
                                         </div>
                                         <div className="flex shrink-0 items-center gap-1.5">
                                             <button
                                                 onClick={() => onLoad(legs, s.underlying)}
-                                                className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 shadow-xs transition"
+                                                className="rounded-md bg-emerald-600 px-2.5 py-1 text-[0.6875rem] font-semibold text-white hover:bg-emerald-500 shadow-xs transition"
                                             >
                                                 Load
                                             </button>
                                             <button
                                                 onClick={() => handleDelete(s.id)}
-                                                className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[11px] font-semibold text-gray-500 dark:text-gray-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 transition"
+                                                className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[0.6875rem] font-semibold text-gray-500 dark:text-gray-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 transition"
                                             >
                                                 Delete
                                             </button>

@@ -35,7 +35,7 @@ export default function PremiumFeaturesModal({ onClose }) {
                         {user ? "Your plan doesn't include this yet — subscribe to unlock premium trading tools." : "Log in and subscribe to unlock premium trading tools."}
                     </p>
 
-                    <ul className="mb-4 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-gray-700">
+                    <ul className="mb-4 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[0.6875rem] text-gray-700">
                         {FEATURES.map((f) => (
                             <li key={f} className="flex items-center gap-1.5">
                                 <span className="text-blue-500">✓</span> {f}

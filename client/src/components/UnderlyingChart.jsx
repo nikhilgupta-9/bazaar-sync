@@ -88,7 +88,7 @@ export default function UnderlyingChart({ symbol, days = 30 }) {
     return (
         <div>
             <div ref={containerRef} />
-            <div className="mt-1 text-[10px] text-gray-400">
+            <div className="mt-1 text-[0.625rem] text-gray-400">
                 {symbol} daily/minute OHLCV from our own stored history — not a live TradingView feed.
             </div>
         </div>

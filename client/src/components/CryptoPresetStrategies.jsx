@@ -450,11 +450,11 @@ export default function CryptoPresetStrategies({
                     <div>
                         <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
                             Ready-Made Crypto Strategies
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono font-semibold">
+                            <span className="text-[0.625rem] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono font-semibold">
                                 {selectedCoin} · Bazaar Sync Crypto
                             </span>
                         </h3>
-                        <p className="text-[10px] text-gray-400 mt-0.5">
+                        <p className="text-[0.625rem] text-gray-400 mt-0.5">
                             1-Click multi-leg options & perpetual futures presets mapped to live strikes & premiums
                         </p>
                     </div>
@@ -521,12 +521,12 @@ export default function CryptoPresetStrategies({
                                                         {preset.name}
                                                     </h4>
                                                     {preset.badge && (
-                                                        <span className="text-[9px] px-1 py-0.2 rounded font-mono font-extrabold bg-amber-500 text-black">
+                                                        <span className="text-[0.5625rem] px-1 py-0.2 rounded font-mono font-extrabold bg-amber-500 text-black">
                                                             {preset.badge}
                                                         </span>
                                                     )}
                                                 </div>
-                                                <div className="flex items-center gap-1.5 mt-1 flex-wrap text-[10px]">
+                                                <div className="flex items-center gap-1.5 mt-1 flex-wrap text-[0.625rem]">
                                                     <span
                                                         className={`px-1.5 py-0.2 rounded font-bold border ${
                                                             isBullish
@@ -557,24 +557,24 @@ export default function CryptoPresetStrategies({
                                             )}
                                         </div>
 
-                                        <p className="text-[11px] text-gray-400 mb-3 line-clamp-2">
+                                        <p className="text-[0.6875rem] text-gray-400 mb-3 line-clamp-2">
                                             {preset.description}
                                         </p>
 
                                         {/* Legs Breakdown */}
                                         <div className="space-y-1 mb-3 pt-2 border-t border-[#252b3d]">
-                                            <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center justify-between">
+                                            <div className="text-[0.625rem] font-bold uppercase tracking-wider text-gray-400 flex items-center justify-between">
                                                 <span>Planned Legs ({preset.legs.length})</span>
                                                 <span className="font-mono text-gray-400">Mark Price</span>
                                             </div>
                                             {preset.legs.map((leg, idx) => (
                                                 <div
                                                     key={idx}
-                                                    className="flex items-center justify-between text-[11px] font-mono px-2 py-1 rounded bg-[#0b0e14] border border-[#252b3d]"
+                                                    className="flex items-center justify-between text-[0.6875rem] font-mono px-2 py-1 rounded bg-[#0b0e14] border border-[#252b3d]"
                                                 >
                                                     <div className="flex items-center gap-1.5 min-w-0">
                                                         <span
-                                                            className={`px-1 py-0.2 rounded text-[9px] font-extrabold ${
+                                                            className={`px-1 py-0.2 rounded text-[0.5625rem] font-extrabold ${
                                                                 leg.action === "BUY"
                                                                     ? "bg-emerald-500/20 text-emerald-400"
                                                                     : "bg-rose-500/20 text-rose-400"

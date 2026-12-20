@@ -1424,7 +1424,7 @@ export default function TradingViewChart({
                                             <button
                                                 type="button"
                                                 onClick={enableAllOrderFlow}
-                                                className="rounded-[4px] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.3px] cursor-pointer hover:opacity-90"
+                                                className="rounded-[4px] px-1.5 py-0.5 text-[0.625rem] font-bold uppercase tracking-[0.3px] cursor-pointer hover:opacity-90"
                                                 style={{
                                                     background: "linear-gradient(135deg, rgba(0,200,83,0.2), rgba(41,121,255,0.22))",
                                                     color: isDark ? "#69f0ae" : "#00702e",

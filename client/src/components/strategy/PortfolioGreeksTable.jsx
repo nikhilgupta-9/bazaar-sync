@@ -27,15 +27,15 @@ export default function PortfolioGreeksTable({ legs, netGreeks }) {
             <thead>
                 <tr className="text-gray-400 dark:text-gray-400 bg-gray-50/40 dark:bg-[#070e17] border-b border-gray-200 dark:border-white/10">
                     <th className="px-2 py-2.5 w-8"></th>
-                    <th className="px-3 py-2.5 text-center font-bold uppercase tracking-wider text-[10px]">Lots</th>
-                    <th className="px-3 py-2.5 text-center font-bold uppercase tracking-wider text-[10px]">Qty</th>
-                    <th className="px-3 py-2.5 text-left font-bold uppercase tracking-wider text-[10px]">Expiry</th>
-                    <th className="px-3 py-2.5 text-center font-bold uppercase tracking-wider text-[10px]">Strike</th>
-                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[10px]">IV</th>
-                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[10px]">Delta</th>
-                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[10px]">Theta</th>
-                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[10px]">Gamma</th>
-                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[10px]">Vega</th>
+                    <th className="px-3 py-2.5 text-center font-bold uppercase tracking-wider text-[0.625rem]">Lots</th>
+                    <th className="px-3 py-2.5 text-center font-bold uppercase tracking-wider text-[0.625rem]">Qty</th>
+                    <th className="px-3 py-2.5 text-left font-bold uppercase tracking-wider text-[0.625rem]">Expiry</th>
+                    <th className="px-3 py-2.5 text-center font-bold uppercase tracking-wider text-[0.625rem]">Strike</th>
+                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[0.625rem]">IV</th>
+                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[0.625rem]">Delta</th>
+                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[0.625rem]">Theta</th>
+                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[0.625rem]">Gamma</th>
+                    <th className="px-3 py-2.5 text-right font-bold uppercase tracking-wider text-[0.625rem]">Vega</th>
                 </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-white/5">
@@ -44,7 +44,7 @@ export default function PortfolioGreeksTable({ legs, netGreeks }) {
                     return (
                         <tr key={leg.id} className="hover:bg-gray-50/40 dark:hover:bg-white/5 transition-colors">
                             <td className="px-2 py-2.5 text-center">
-                                <span className={`inline-block w-5 text-center rounded text-[10px] font-black text-white ${leg.action === "buy" ? "bg-emerald-600" : "bg-rose-600"}`}>
+                                <span className={`inline-block w-5 text-center rounded text-[0.625rem] font-black text-white ${leg.action === "buy" ? "bg-emerald-600" : "bg-rose-600"}`}>
                                     {leg.action === "buy" ? "B" : "S"}
                                 </span>
                             </td>

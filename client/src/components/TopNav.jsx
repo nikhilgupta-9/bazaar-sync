@@ -283,7 +283,7 @@ function NavDropdown({ label, basePath, items, widthClass = "w-80" }) {
                                         </span>
                                         {link.badge && (
                                             <span
-                                                className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider uppercase border shrink-0 ${
+                                                className={`rounded px-1.5 py-0.5 text-[0.5625rem] font-extrabold tracking-wider uppercase border shrink-0 ${
                                                     link.badgeColor ||
                                                     "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300 border-gray-200 dark:border-gray-700"
                                                 }`}
@@ -293,7 +293,7 @@ function NavDropdown({ label, basePath, items, widthClass = "w-80" }) {
                                         )}
                                     </div>
                                     {link.desc && (
-                                        <p className="mt-0.5 text-[11px] leading-tight text-gray-500 dark:text-gray-400 line-clamp-1">
+                                        <p className="mt-0.5 text-[0.6875rem] leading-tight text-gray-500 dark:text-gray-400 line-clamp-1">
                                             {link.desc}
                                         </p>
                                     )}
@@ -439,7 +439,7 @@ export default function TopNav() {
                                 to="/profile"
                                 className="flex items-center gap-2 rounded-[5px] border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-bold text-gray-700 hover:border-emerald-500/50 hover:bg-white dark:border-gray-800 dark:bg-gray-800/80 dark:text-gray-200 dark:hover:bg-gray-800 transition"
                             >
-                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-black text-white overflow-hidden shrink-0">
+                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[0.625rem] font-black text-white overflow-hidden shrink-0">
                                     {user.avatar_url ? (
                                         <img src={user.avatar_url} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                                     ) : (
@@ -447,7 +447,7 @@ export default function TopNav() {
                                     )}
                                 </span>
                                 <span className="hidden sm:inline max-w-[100px] truncate">{user.name}</span>
-                                <span className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase ${isPro ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300"}`}>
+                                <span className={`rounded px-1.5 py-0.2 text-[0.5625rem] font-black uppercase ${isPro ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300"}`}>
                                     {isPro ? "PRO" : "FREE"}
                                 </span>
                             </NavLink>
@@ -484,7 +484,7 @@ export default function TopNav() {
                     {links.map((link) =>
                         link.dropdown === "strategy-builder" ? (
                             <div key="strategy-builder" className="border-t border-gray-100 py-2 dark:border-gray-800">
-                                <div className="px-2 py-1 text-[11px] font-black uppercase tracking-wider text-gray-400">Strategy Builder</div>
+                                <div className="px-2 py-1 text-[0.6875rem] font-black uppercase tracking-wider text-gray-400">Strategy Builder</div>
                                 <div className="flex flex-col gap-1 mt-1">
                                     {STRATEGY_BUILDER_LINKS.map((sub) => (
                                         <NavLink
@@ -507,7 +507,7 @@ export default function TopNav() {
                             </div>
                         ) : link.dropdown === "simulator" ? (
                             <div key="simulator" className="border-t border-gray-100 py-2 dark:border-gray-800">
-                                <div className="px-2 py-1 text-[11px] font-black uppercase tracking-wider text-gray-400">Option Backtesting</div>
+                                <div className="px-2 py-1 text-[0.6875rem] font-black uppercase tracking-wider text-gray-400">Option Backtesting</div>
                                 <div className="flex flex-col gap-1 mt-1">
                                     {SIMULATOR_LINKS.map((sub) => (
                                         <NavLink
@@ -530,7 +530,7 @@ export default function TopNav() {
                                                 <span>{sub.label}</span>
                                             </span>
                                             {sub.badge && (
-                                                <span className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase border ${sub.badgeColor}`}>
+                                                <span className={`rounded px-1.5 py-0.5 text-[0.5625rem] font-extrabold uppercase border ${sub.badgeColor}`}>
                                                     {sub.badge}
                                                 </span>
                                             )}
@@ -556,7 +556,7 @@ export default function TopNav() {
                         )
                     )}
                     <div className="mt-1 border-t border-gray-100 pt-2 dark:border-gray-800">
-                        <div className="px-2 py-1 text-[11px] font-black uppercase tracking-wider text-gray-400">Equity Analytics</div>
+                        <div className="px-2 py-1 text-[0.6875rem] font-black uppercase tracking-wider text-gray-400">Equity Analytics</div>
                         <div className="flex flex-col gap-1 mt-1">
                             {EQUITY_DATA_LINKS.map((link) => (
                                 <NavLink
@@ -578,7 +578,7 @@ export default function TopNav() {
                                         <span>{link.label}</span>
                                     </span>
                                     {link.badge && (
-                                        <span className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase border ${link.badgeColor}`}>
+                                        <span className={`rounded px-1.5 py-0.5 text-[0.5625rem] font-extrabold uppercase border ${link.badgeColor}`}>
                                             {link.badge}
                                         </span>
                                     )}
@@ -594,7 +594,7 @@ export default function TopNav() {
                                 className="flex items-center justify-between rounded-lg bg-gray-50 px-3 py-2 text-xs font-bold text-gray-700 dark:bg-gray-800 dark:text-gray-200"
                             >
                                 <span className="flex items-center gap-2">
-                                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-black text-white overflow-hidden shrink-0">
+                                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-[0.625rem] font-black text-white overflow-hidden shrink-0">
                                         {user.avatar_url ? (
                                             <img src={user.avatar_url} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
                                         ) : (
@@ -603,7 +603,7 @@ export default function TopNav() {
                                     </span>
                                     <span>My Profile ({user.name})</span>
                                 </span>
-                                <span className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase ${isPro ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300"}`}>
+                                <span className={`rounded px-1.5 py-0.2 text-[0.5625rem] font-black uppercase ${isPro ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300"}`}>
                                     {isPro ? "PRO" : "FREE"}
                                 </span>
                             </NavLink>

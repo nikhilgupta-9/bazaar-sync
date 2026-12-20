@@ -213,11 +213,11 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                 <h2 className="text-base font-extrabold tracking-wide text-white">
                                     DAY TRADER AI DESK
                                 </h2>
-                                <span className="rounded-full bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 text-[10px] font-black uppercase text-cyan-300">
+                                <span className="rounded-full bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 text-[0.625rem] font-black uppercase text-cyan-300">
                                     11 Skills Active · NSE IST
                                 </span>
                             </div>
-                            <p className="text-[11px] text-gray-400">
+                            <p className="text-[0.6875rem] text-gray-400">
                                 Institutional Intraday Intelligence for {symbol} · 09:15 to 15:30 IST Session
                             </p>
                         </div>
@@ -282,7 +282,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                             </div>
                         </div>
 
-                        <p className="text-[11px] text-gray-500 max-w-sm">
+                        <p className="text-[0.6875rem] text-gray-500 max-w-sm">
                             Please contact your Administrator or System Owner to activate <strong>Day Trader Desk Access</strong> for your user profile in the Admin Panel.
                         </p>
 
@@ -309,11 +309,11 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    <div className="flex items-center gap-1.5 text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md text-[11px]">
+                                    <div className="flex items-center gap-1.5 text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md text-[0.6875rem]">
                                         <FiAlertTriangle className="w-3 h-3 text-amber-400" />
                                         <span>3:25 PM Auto Square-Off: <strong>{summary.session.minutesToSquareOff} mins left</strong></span>
                                     </div>
-                                    <div className="text-gray-400 text-[11px]">
+                                    <div className="text-gray-400 text-[0.6875rem]">
                                         India VIX: <strong className="text-white font-mono">{summary.news?.indiaVix || 14.35}</strong>
                                     </div>
                                 </div>
@@ -341,7 +341,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                     >
                                         <Icon className="w-4 h-4" />
                                         <span>{t.label}</span>
-                                        <span className="rounded-full bg-white/10 px-1.5 py-0.2 text-[9px] text-gray-300">
+                                        <span className="rounded-full bg-white/10 px-1.5 py-0.2 text-[0.5625rem] text-gray-300">
                                             {t.badge}
                                         </span>
                                     </button>
@@ -359,7 +359,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                     <div className="rounded-xl border border-white/10 bg-[#141722] p-4 space-y-3">
                                         <div className="flex items-center justify-between">
                                             <div className="flex items-center gap-2">
-                                                <span className="rounded bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                <span className="rounded bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                     Skill #1
                                                 </span>
                                                 <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -367,7 +367,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                     Trader Scanner (ORB Breakouts & Flags)
                                                 </h4>
                                             </div>
-                                            <span className="text-[11px] text-gray-400">
+                                            <span className="text-[0.6875rem] text-gray-400">
                                                 Active Setups: <strong className="text-cyan-300 font-mono">{summary?.scanner?.activeSetupsCount || 0}</strong>
                                             </span>
                                         </div>
@@ -393,32 +393,32 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                     <div className="flex items-center justify-between mb-1.5">
                                                         <div className="flex items-center gap-1.5">
                                                             <strong className="text-xs text-white">{setup.symbol}</strong>
-                                                            <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded uppercase ${
+                                                            <span className={`text-[0.625rem] font-bold px-1.5 py-0.2 rounded uppercase ${
                                                                 setup.direction === "BULLISH" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"
                                                             }`}>
                                                                 {setup.direction}
                                                             </span>
                                                         </div>
-                                                        <span className="text-[10px] font-mono text-cyan-300 bg-cyan-500/15 px-1.5 py-0.2 rounded">
+                                                        <span className="text-[0.625rem] font-mono text-cyan-300 bg-cyan-500/15 px-1.5 py-0.2 rounded">
                                                             Score: {setup.score}%
                                                         </span>
                                                     </div>
                                                     <div className="text-xs font-semibold text-gray-300 mb-2">{setup.pattern}</div>
-                                                    <div className="grid grid-cols-3 gap-1 text-[11px] font-mono bg-white/5 p-2 rounded">
+                                                    <div className="grid grid-cols-3 gap-1 text-[0.6875rem] font-mono bg-white/5 p-2 rounded">
                                                         <div>
-                                                            <div className="text-[9px] text-gray-500 uppercase">Trigger</div>
+                                                            <div className="text-[0.5625rem] text-gray-500 uppercase">Trigger</div>
                                                             <div className="text-white font-bold">{setup.entryPrice}</div>
                                                         </div>
                                                         <div>
-                                                            <div className="text-[9px] text-gray-500 uppercase">Stop Loss</div>
+                                                            <div className="text-[0.5625rem] text-gray-500 uppercase">Stop Loss</div>
                                                             <div className="text-rose-400 font-bold">{setup.stopLoss}</div>
                                                         </div>
                                                         <div>
-                                                            <div className="text-[9px] text-gray-500 uppercase">Target 1</div>
+                                                            <div className="text-[0.5625rem] text-gray-500 uppercase">Target 1</div>
                                                             <div className="text-emerald-400 font-bold">{setup.target1}</div>
                                                         </div>
                                                     </div>
-                                                    <div className="text-[10px] text-gray-400 mt-2 flex items-center justify-between">
+                                                    <div className="text-[0.625rem] text-gray-400 mt-2 flex items-center justify-between">
                                                         <span>{setup.triggerCondition}</span>
                                                         <span className="text-cyan-400 font-bold">Select Setup →</span>
                                                     </div>
@@ -433,7 +433,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                         <div className="rounded-xl border border-white/10 bg-[#141722] p-4 space-y-3">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="rounded bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Skill #2
                                                     </span>
                                                     <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -454,7 +454,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                             <div className="space-y-2 text-xs">
                                                 {summary?.news?.newsFeed?.slice(0, 3).map((n) => (
                                                     <div key={n.id} className="p-2 rounded border border-white/5 bg-[#0e1017]">
-                                                        <div className="flex items-center justify-between text-[10px] text-gray-400 mb-0.5">
+                                                        <div className="flex items-center justify-between text-[0.625rem] text-gray-400 mb-0.5">
                                                             <span>{n.source}</span>
                                                             <span className="font-mono">{n.time}</span>
                                                         </div>
@@ -468,7 +468,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                         <div className="rounded-xl border border-white/10 bg-[#141722] p-4 space-y-3">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="rounded bg-violet-500/20 text-violet-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-violet-500/20 text-violet-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Skill #11 (Pelosi)
                                                     </span>
                                                     <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -476,20 +476,20 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                         FII/DII & Bulk/Block Deals Tracker
                                                     </h4>
                                                 </div>
-                                                <span className="text-[10px] font-bold text-violet-300 uppercase">
+                                                <span className="text-[0.625rem] font-bold text-violet-300 uppercase">
                                                     NSE Disclosures
                                                 </span>
                                             </div>
 
                                             <div className="grid grid-cols-2 gap-2 text-xs font-mono">
                                                 <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-2 text-center">
-                                                    <div className="text-[10px] text-gray-400 uppercase">FII Net Cash</div>
+                                                    <div className="text-[0.625rem] text-gray-400 uppercase">FII Net Cash</div>
                                                     <div className="text-emerald-400 font-bold text-sm">
                                                         +₹{summary?.fiiDii?.fiiCashNetCrores || 1245.8} Cr
                                                     </div>
                                                 </div>
                                                 <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-2 text-center">
-                                                    <div className="text-[10px] text-gray-400 uppercase">DII Net Cash</div>
+                                                    <div className="text-[0.625rem] text-gray-400 uppercase">DII Net Cash</div>
                                                     <div className="text-emerald-400 font-bold text-sm">
                                                         +₹{summary?.fiiDii?.diiCashNetCrores || 2890.4} Cr
                                                     </div>
@@ -497,12 +497,12 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                             </div>
 
                                             <div className="text-xs space-y-1.5">
-                                                <div className="text-[11px] font-semibold text-gray-400">Top NSE Institutional Bulk Deals:</div>
+                                                <div className="text-[0.6875rem] font-semibold text-gray-400">Top NSE Institutional Bulk Deals:</div>
                                                 {summary?.fiiDii?.bulkAndBlockDeals?.slice(0, 3).map((deal, idx) => (
-                                                    <div key={idx} className="flex items-center justify-between p-1.5 rounded bg-[#0e1017] border border-white/5 text-[11px]">
+                                                    <div key={idx} className="flex items-center justify-between p-1.5 rounded bg-[#0e1017] border border-white/5 text-[0.6875rem]">
                                                         <div>
                                                             <strong className="text-white mr-1.5">{deal.stock}</strong>
-                                                            <span className="text-gray-400 text-[10px]">{deal.clientName}</span>
+                                                            <span className="text-gray-400 text-[0.625rem]">{deal.clientName}</span>
                                                         </div>
                                                         <div className="text-right font-mono">
                                                             <span className={`font-bold mr-1.5 ${deal.dealType === "BUY" ? "text-emerald-400" : "text-rose-400"}`}>
@@ -530,7 +530,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
 
                                         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                                             <div>
-                                                <label className="text-[10px] uppercase font-bold text-gray-400 mb-1 block">Direction</label>
+                                                <label className="text-[0.625rem] uppercase font-bold text-gray-400 mb-1 block">Direction</label>
                                                 <div className="flex gap-1">
                                                     <button
                                                         onClick={() => { setSide("BUY"); setOptRight("CE"); }}
@@ -552,7 +552,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                             </div>
 
                                             <div>
-                                                <label className="text-[10px] uppercase font-bold text-gray-400 mb-1 block">Entry Trigger (₹)</label>
+                                                <label className="text-[0.625rem] uppercase font-bold text-gray-400 mb-1 block">Entry Trigger (₹)</label>
                                                 <input
                                                     type="number"
                                                     value={entryPrice}
@@ -562,7 +562,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                             </div>
 
                                             <div>
-                                                <label className="text-[10px] uppercase font-bold text-gray-400 mb-1 block">Stop Loss (₹)</label>
+                                                <label className="text-[0.625rem] uppercase font-bold text-gray-400 mb-1 block">Stop Loss (₹)</label>
                                                 <input
                                                     type="number"
                                                     value={stopLoss}
@@ -572,7 +572,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                             </div>
 
                                             <div>
-                                                <label className="text-[10px] uppercase font-bold text-gray-400 mb-1 block">Target (₹)</label>
+                                                <label className="text-[0.625rem] uppercase font-bold text-gray-400 mb-1 block">Target (₹)</label>
                                                 <input
                                                     type="number"
                                                     value={targetPrice}
@@ -582,7 +582,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                             </div>
 
                                             <div>
-                                                <label className="text-[10px] uppercase font-bold text-gray-400 mb-1 block">Lots (Qty: {lots * (summary?.exit?.lotSize || 65)})</label>
+                                                <label className="text-[0.625rem] uppercase font-bold text-gray-400 mb-1 block">Lots (Qty: {lots * (summary?.exit?.lotSize || 65)})</label>
                                                 <div className="flex items-center gap-1">
                                                     <button
                                                         onClick={() => setLots(Math.max(1, lots - 1))}
@@ -606,7 +606,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                     <div className="rounded-xl border border-cyan-500/30 bg-gradient-to-r from-cyan-950/20 via-[#141722] to-[#141722] p-4 space-y-3">
                                         <div className="flex items-center justify-between">
                                             <div className="flex items-center gap-2">
-                                                <span className="rounded bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                <span className="rounded bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                     Skill #5
                                                 </span>
                                                 <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -628,34 +628,34 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                             <div className="space-y-3 pt-2">
                                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
                                                     <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-2.5">
-                                                        <div className="text-[10px] text-gray-400 uppercase">Win Probability</div>
+                                                        <div className="text-[0.625rem] text-gray-400 uppercase">Win Probability</div>
                                                         <div className="text-lg font-bold text-emerald-400">{mcResult.winProbability}%</div>
-                                                        <div className="text-[10px] text-gray-500">Hits Target First</div>
+                                                        <div className="text-[0.625rem] text-gray-500">Hits Target First</div>
                                                     </div>
                                                     <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 p-2.5">
-                                                        <div className="text-[10px] text-gray-400 uppercase">Loss Probability</div>
+                                                        <div className="text-[0.625rem] text-gray-400 uppercase">Loss Probability</div>
                                                         <div className="text-lg font-bold text-rose-400">{mcResult.lossProbability}%</div>
-                                                        <div className="text-[10px] text-gray-500">Hits Stop-Loss First</div>
+                                                        <div className="text-[0.625rem] text-gray-500">Hits Stop-Loss First</div>
                                                     </div>
                                                     <div className="rounded-lg bg-cyan-500/10 border border-cyan-500/30 p-2.5">
-                                                        <div className="text-[10px] text-gray-400 uppercase">Expected Value (EV)</div>
+                                                        <div className="text-[0.625rem] text-gray-400 uppercase">Expected Value (EV)</div>
                                                         <div className="text-lg font-bold text-cyan-300">
                                                             {mcResult.expectedValueRupees >= 0 ? "+" : ""}₹{mcResult.expectedValueRupees.toLocaleString("en-IN")}
                                                         </div>
-                                                        <div className="text-[10px] text-gray-500">Net Trade Edge</div>
+                                                        <div className="text-[0.625rem] text-gray-500">Net Trade Edge</div>
                                                     </div>
                                                     <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5">
-                                                        <div className="text-[10px] text-gray-400 uppercase">VaR 95% Worst Case</div>
+                                                        <div className="text-[0.625rem] text-gray-400 uppercase">VaR 95% Worst Case</div>
                                                         <div className="text-lg font-bold text-amber-400">
                                                             ₹{mcResult.var95WorstCaseRupees.toLocaleString("en-IN")}
                                                         </div>
-                                                        <div className="text-[10px] text-gray-500">Intraday Drawdown Risk</div>
+                                                        <div className="text-[0.625rem] text-gray-500">Intraday Drawdown Risk</div>
                                                     </div>
                                                 </div>
 
                                                 {/* P&L Distribution Chart */}
                                                 <div className="h-44 w-full bg-[#0e1017] rounded-lg border border-white/5 p-2">
-                                                    <div className="text-[10px] font-bold text-gray-400 mb-1">
+                                                    <div className="text-[0.625rem] font-bold text-gray-400 mb-1">
                                                         10,000 Monte Carlo Simulation Payoff Frequency Distribution
                                                     </div>
                                                     <ResponsiveContainer width="100%" height="85%">
@@ -674,12 +674,12 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
 
                                                 {/* Historical Analogue Days */}
                                                 <div className="rounded-lg bg-[#0e1017] border border-white/5 p-3 text-xs">
-                                                    <div className="text-[11px] font-semibold text-gray-400 mb-2">
+                                                    <div className="text-[0.6875rem] font-semibold text-gray-400 mb-2">
                                                         Historical Analogue Sessions with Identical Morning Structure:
                                                     </div>
                                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                                         {mcResult.historicalAnalogue?.map((h, i) => (
-                                                            <div key={i} className="flex items-center justify-between p-2 rounded bg-white/5 text-[11px]">
+                                                            <div key={i} className="flex items-center justify-between p-2 rounded bg-white/5 text-[0.6875rem]">
                                                                 <span className="font-mono text-gray-300">{h.date} · {h.setup}</span>
                                                                 <span className={`font-bold ${h.win ? "text-emerald-400" : "text-rose-400"}`}>
                                                                     {h.outcome}
@@ -702,7 +702,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                         <div className="rounded-xl border border-white/10 bg-[#141722] p-4 space-y-3">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="rounded bg-rose-500/20 text-rose-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-rose-500/20 text-rose-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Skill #6
                                                     </span>
                                                     <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -731,7 +731,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                     </div>
                                                     <div className="space-y-1.5 pt-1">
                                                         {riskResult.checks?.map((c, i) => (
-                                                            <div key={i} className="flex items-start gap-2 p-1.5 rounded bg-[#0e1017] text-[11px]">
+                                                            <div key={i} className="flex items-start gap-2 p-1.5 rounded bg-[#0e1017] text-[0.6875rem]">
                                                                 {c.passed ? (
                                                                     <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" />
                                                                 ) : (
@@ -753,7 +753,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                         <div className="rounded-xl border border-white/10 bg-[#141722] p-4 space-y-3">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="rounded bg-amber-500/20 text-amber-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-amber-500/20 text-amber-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Skill #7
                                                     </span>
                                                     <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -776,7 +776,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                         onClick={() => handleCalculateBudget(amt)}
                                                         className="p-2 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-center text-xs font-mono cursor-pointer transition"
                                                     >
-                                                        <div className="text-[10px] text-gray-400">Risk</div>
+                                                        <div className="text-[0.625rem] text-gray-400">Risk</div>
                                                         <div className="text-white font-bold">₹{amt.toLocaleString("en-IN")}</div>
                                                     </button>
                                                 ))}
@@ -788,7 +788,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                         <span>Recommended Sizing:</span>
                                                         <strong className="text-amber-400">{budgetResult.recommendedLots} Lot(s) ({budgetResult.totalQuantity} Qty)</strong>
                                                     </div>
-                                                    <div className="flex justify-between text-gray-400 text-[11px]">
+                                                    <div className="flex justify-between text-gray-400 text-[0.6875rem]">
                                                         <span>Effective Risk:</span>
                                                         <span className="text-rose-400">₹{budgetResult.actualRiskRupees.toLocaleString("en-IN")}</span>
                                                     </div>
@@ -806,7 +806,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                     <div className="rounded-xl border border-cyan-500/30 bg-[#141722] p-5 space-y-4">
                                         <div className="flex items-center justify-between">
                                             <div className="flex items-center gap-2">
-                                                <span className="rounded bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                <span className="rounded bg-cyan-500/20 text-cyan-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                     Skill #8
                                                 </span>
                                                 <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -814,7 +814,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                     Trader Broker Staging & Execution Ticket
                                                 </h4>
                                             </div>
-                                            <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-400 uppercase">
+                                            <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[0.625rem] font-bold text-emerald-400 uppercase">
                                                 Ready to Route
                                             </span>
                                         </div>
@@ -827,7 +827,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                     {symbol} {Math.round(entryPrice / 50) * 50} {optRight} (MIS Intraday)
                                                 </strong>
                                             </div>
-                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px]">
+                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[0.6875rem]">
                                                 <div>
                                                     <span className="text-gray-500 block uppercase">Order Type</span>
                                                     <strong className="text-gray-200">MARKET / STOP-LIMIT</strong>
@@ -860,7 +860,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                         )}
 
                                         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                                            <div className="text-[11px] text-gray-400">
+                                            <div className="text-[0.6875rem] text-gray-400">
                                                 Orders execute directly into your BazaarSync Paper Trading account with live P&L tracking.
                                             </div>
                                             <button
@@ -880,7 +880,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                         <div className="rounded-xl border border-white/10 bg-[#141722] p-4 space-y-3">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="rounded bg-sky-500/20 text-sky-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-sky-500/20 text-sky-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Skill #9
                                                     </span>
                                                     <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -894,27 +894,27 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                                 <div className="p-2.5 rounded bg-[#0e1017] border border-white/5 flex items-center justify-between">
                                                     <div>
                                                         <div className="font-semibold text-white">Entry Trigger Alert</div>
-                                                        <div className="text-[10px] text-gray-400">Notify when Spot crosses ₹{entryPrice}</div>
+                                                        <div className="text-[0.625rem] text-gray-400">Notify when Spot crosses ₹{entryPrice}</div>
                                                     </div>
-                                                    <span className="rounded bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Active
                                                     </span>
                                                 </div>
                                                 <div className="p-2.5 rounded bg-[#0e1017] border border-white/5 flex items-center justify-between">
                                                     <div>
                                                         <div className="font-semibold text-white">Trailing Stop-Loss Alert</div>
-                                                        <div className="text-[10px] text-gray-400">Notify when Spot breaches ₹{stopLoss}</div>
+                                                        <div className="text-[0.625rem] text-gray-400">Notify when Spot breaches ₹{stopLoss}</div>
                                                     </div>
-                                                    <span className="rounded bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Active
                                                     </span>
                                                 </div>
                                                 <div className="p-2.5 rounded bg-[#0e1017] border border-white/5 flex items-center justify-between">
                                                     <div>
                                                         <div className="font-semibold text-white">15:15 IST Pre-Close Warning</div>
-                                                        <div className="text-[10px] text-gray-400">Auto-triggers 10 mins before broker square-off</div>
+                                                        <div className="text-[0.625rem] text-gray-400">Auto-triggers 10 mins before broker square-off</div>
                                                     </div>
-                                                    <span className="rounded bg-amber-500/20 text-amber-400 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-amber-500/20 text-amber-400 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Scheduled
                                                     </span>
                                                 </div>
@@ -925,7 +925,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                                         <div className="rounded-xl border border-white/10 bg-[#141722] p-4 space-y-3">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="rounded bg-teal-500/20 text-teal-300 px-1.5 py-0.5 text-[10px] font-bold uppercase">
+                                                    <span className="rounded bg-teal-500/20 text-teal-300 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase">
                                                         Skill #10
                                                     </span>
                                                     <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
@@ -940,26 +940,26 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
 
                                             <div className="grid grid-cols-2 gap-2 text-xs font-mono">
                                                 <div className="p-2 rounded bg-[#0e1017] border border-white/5">
-                                                    <div className="text-[10px] text-gray-400 uppercase">PCR Level</div>
+                                                    <div className="text-[0.625rem] text-gray-400 uppercase">PCR Level</div>
                                                     <div className="text-emerald-400 font-bold">{summary?.analyst?.faoMetrics?.pcr || 1.18}</div>
                                                 </div>
                                                 <div className="p-2 rounded bg-[#0e1017] border border-white/5">
-                                                    <div className="text-[10px] text-gray-400 uppercase">Max Pain Strike</div>
+                                                    <div className="text-[0.625rem] text-gray-400 uppercase">Max Pain Strike</div>
                                                     <div className="text-white font-bold">{summary?.analyst?.faoMetrics?.maxPainStrike || 25000}</div>
                                                 </div>
                                                 <div className="p-2 rounded bg-[#0e1017] border border-white/5">
-                                                    <div className="text-[10px] text-gray-400 uppercase">Delivery %</div>
+                                                    <div className="text-[0.625rem] text-gray-400 uppercase">Delivery %</div>
                                                     <div className="text-cyan-300 font-bold">{summary?.analyst?.cashDeliveryMetrics?.deliveryPercentage || "58.4%"}</div>
                                                 </div>
                                                 <div className="p-2 rounded bg-[#0e1017] border border-white/5">
-                                                    <div className="text-[10px] text-gray-400 uppercase">IV Percentile</div>
+                                                    <div className="text-[0.625rem] text-gray-400 uppercase">IV Percentile</div>
                                                     <div className="text-amber-400 font-bold">{summary?.analyst?.faoMetrics?.ivPercentile || 42}%</div>
                                                 </div>
                                             </div>
 
                                             <div className="text-xs space-y-1">
                                                 {summary?.analyst?.confluenceSignals?.slice(0, 2).map((sig, idx) => (
-                                                    <div key={idx} className="flex items-center gap-1.5 text-[11px] text-gray-300">
+                                                    <div key={idx} className="flex items-center gap-1.5 text-[0.6875rem] text-gray-300">
                                                         <span className="h-1.5 w-1.5 rounded-full bg-teal-400" />
                                                         <span>{sig.signal}</span>
                                                     </div>
@@ -975,7 +975,7 @@ export default function DayTraderDeskModal({ isOpen, onClose, symbol = "NIFTY", 
                 )}
 
                 {/* MODAL FOOTER */}
-                <div className="px-5 py-3 border-t border-white/10 bg-[#090b10] flex items-center justify-between text-[11px] text-gray-400 shrink-0">
+                <div className="px-5 py-3 border-t border-white/10 bg-[#090b10] flex items-center justify-between text-[0.6875rem] text-gray-400 shrink-0">
                     <div className="flex items-center gap-2">
                         <span className="h-2 w-2 rounded-full bg-cyan-400" />
                         <span>Indian Market Compliant · Real-time NSE Parameters</span>

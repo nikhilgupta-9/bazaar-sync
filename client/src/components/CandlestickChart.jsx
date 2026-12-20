@@ -536,7 +536,7 @@ const CandlestickChart = forwardRef(function CandlestickChart({ symbol, date, co
                         onClick={() => tool.wired && setActiveTool((t) => (t === tool.key ? null : tool.key))}
                         disabled={!tool.wired}
                         title={tool.wired ? tool.label : `${tool.label} — coming soon`}
-                        className={`w-9 rounded-md border px-1 py-1.5 text-[10px] font-bold transition disabled:opacity-30 disabled:cursor-not-allowed ${
+                        className={`w-9 rounded-md border px-1 py-1.5 text-[0.625rem] font-bold transition disabled:opacity-30 disabled:cursor-not-allowed ${
                             activeTool === tool.key
                                 ? "border-emerald-300 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300"
                                 : "border-gray-200 dark:border-white/10 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
@@ -548,7 +548,7 @@ const CandlestickChart = forwardRef(function CandlestickChart({ symbol, date, co
                 <button
                     onClick={toggleDrawingsVisible}
                     title={drawingsVisible ? "Hide drawings" : "Show drawings"}
-                    className={`w-9 rounded-md border px-1 py-1.5 text-[10px] font-bold transition ${
+                    className={`w-9 rounded-md border px-1 py-1.5 text-[0.625rem] font-bold transition ${
                         drawingsVisible ? "border-gray-200 dark:border-white/10 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5" : "border-amber-300 dark:border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300"
                     }`}
                 >
@@ -557,7 +557,7 @@ const CandlestickChart = forwardRef(function CandlestickChart({ symbol, date, co
                 <button
                     onClick={clearDrawings}
                     title="Clear drawings"
-                    className="w-9 rounded-md border border-gray-200 dark:border-white/10 px-1 py-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
+                    className="w-9 rounded-md border border-gray-200 dark:border-white/10 px-1 py-1.5 text-[0.625rem] font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
                 >
                     ✕
                 </button>
@@ -571,7 +571,7 @@ const CandlestickChart = forwardRef(function CandlestickChart({ symbol, date, co
                                 <button
                                     key={tf.key}
                                     onClick={() => setTimeframe(tf.key)}
-                                    className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
+                                    className={`rounded-md border px-2 py-1 text-[0.6875rem] font-semibold transition ${
                                         timeframe === tf.key ? "bg-emerald-600 dark:bg-emerald-500 text-white border-emerald-600 dark:border-emerald-500" : "bg-gray-100 dark:bg-[#070e17] border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/5"
                                     }`}
                                 >
@@ -583,7 +583,7 @@ const CandlestickChart = forwardRef(function CandlestickChart({ symbol, date, co
                         <div className="relative">
                             <button
                                 onClick={() => setChartTypeOpen((v) => !v)}
-                                className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                                className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[0.6875rem] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
                             >
                                 {CHART_TYPES.find((t) => t.key === chartType)?.label}
                             </button>
@@ -607,7 +607,7 @@ const CandlestickChart = forwardRef(function CandlestickChart({ symbol, date, co
                             )}
                         </div>
 
-                        <label className="flex cursor-pointer items-center gap-1 text-[11px] text-gray-600 dark:text-gray-300">
+                        <label className="flex cursor-pointer items-center gap-1 text-[0.6875rem] text-gray-600 dark:text-gray-300">
                             <input type="checkbox" checked={showVolume} onChange={() => setShowVolume((v) => !v)} /> Volume
                         </label>
                     </div>
@@ -616,7 +616,7 @@ const CandlestickChart = forwardRef(function CandlestickChart({ symbol, date, co
                         <div className="relative">
                             <button
                                 onClick={() => setIndicatorsOpen((v) => !v)}
-                                className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                                className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[0.6875rem] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
                             >
                                 Indicators
                             </button>
@@ -664,14 +664,14 @@ const CandlestickChart = forwardRef(function CandlestickChart({ symbol, date, co
                         <button
                             onClick={takeScreenshot}
                             title="Download chart as PNG"
-                            className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                            className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[0.6875rem] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
                         >
                             📷
                         </button>
                         <button
                             onClick={toggleFullscreen}
                             title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-                            className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                            className="rounded-md border border-gray-200 dark:border-white/10 px-2 py-1 text-[0.6875rem] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
                         >
                             {isFullscreen ? "⤡" : "⤢"}
                         </button>

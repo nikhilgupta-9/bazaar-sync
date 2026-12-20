@@ -561,7 +561,7 @@ export default function PresetStrategies({ data, onApply, fetchExpiryRows, bare 
                         <button
                             key={c}
                             onClick={() => setSelectedCategory(c)}
-                            className={`flex items-center justify-center rounded-lg px-1.5 sm:px-2.5 py-1 text-[11px] sm:text-xs font-bold transition-all cursor-pointer truncate border ${
+                            className={`flex items-center justify-center rounded-lg px-1.5 sm:px-2.5 py-1 text-[0.6875rem] sm:text-xs font-bold transition-all cursor-pointer truncate border ${
                                 isActive
                                     ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500/60 text-emerald-700 dark:text-emerald-400"
                                     : "bg-surface-raised border-line text-fg-muted hover:bg-surface-hover hover:text-fg"

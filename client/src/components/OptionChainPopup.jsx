@@ -301,7 +301,7 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
 
                 {/* Calls vs Puts Banner */}
                 <div
-                    className="grid grid-cols-[1fr_auto_1fr] items-center border-b px-3 py-1 text-[10px] font-bold uppercase tracking-wider shrink-0"
+                    className="grid grid-cols-[1fr_auto_1fr] items-center border-b px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider shrink-0"
                     style={{ borderColor: "var(--tv-tb-divider)", backgroundColor: isDark ? "#0d1624" : "#f8fafc" }}
                 >
                     <span style={{ color: isDark ? "#69f0ae" : "#00702e" }}>Calls (CE)</span>
@@ -335,9 +335,9 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
                             No option chain rows available for {parsed.symbol}.
                         </div>
                     ) : (
-                        <table className="w-full min-w-[680px] border-collapse text-[11px] sm:text-xs tabular-nums">
+                        <table className="w-full min-w-[680px] border-collapse text-[0.6875rem] sm:text-xs tabular-nums">
                             <thead
-                                className="sticky top-0 z-20 text-[10px] font-bold uppercase tracking-wide"
+                                className="sticky top-0 z-20 text-[0.625rem] font-bold uppercase tracking-wide"
                                 style={{
                                     backgroundColor: isDark ? "#111b2b" : "#f1f5f9",
                                     color: "var(--tv-tb-text-muted)",
@@ -469,7 +469,7 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
                                             >
                                                 <span>{strike}</span>
                                                 {isAtm && (
-                                                    <span className="ml-1 text-[9px] font-black uppercase tracking-tight opacity-85">
+                                                    <span className="ml-1 text-[0.5625rem] font-black uppercase tracking-tight opacity-85">
                                                         ATM
                                                     </span>
                                                 )}
@@ -526,7 +526,7 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
 
                 {/* Compact Footer Legend */}
                 <div
-                    className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-1.5 text-[10px] shrink-0"
+                    className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-1.5 text-[0.625rem] shrink-0"
                     style={{ borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-text-muted)" }}
                 >
                     <div className="flex items-center gap-3">

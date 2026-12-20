@@ -174,7 +174,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                 {leg.strike} {leg.type}
                             </span>
                             <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
+                                className={`rounded-full px-2 py-0.5 text-[0.625rem] font-bold shrink-0 ${
                                     isSell
                                         ? "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200/60 dark:border-rose-900/40"
                                         : "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-900/40"
@@ -204,7 +204,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                 <div className="px-4 sm:px-5 py-4">
 
                 {/* Input Mode Selector Tabs */}
-                <div className="mb-4 grid grid-cols-3 gap-1 rounded-lg bg-gray-100 dark:bg-[#070e17] p-1 text-[11px] sm:text-xs font-bold">
+                <div className="mb-4 grid grid-cols-3 gap-1 rounded-lg bg-gray-100 dark:bg-[#070e17] p-1 text-[0.6875rem] sm:text-xs font-bold">
                     <button
                         type="button"
                         onClick={() => setInputMode("percent")}
@@ -255,7 +255,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                 Stop Loss {inputMode === "percent" ? "(%)" : inputMode === "points" ? "(Points)" : "(Price)"}
                             </span>
                             {activeSlPrice != null && (
-                                <span className="rounded-full bg-white dark:bg-[#0b1420] border border-rose-200 dark:border-rose-900/40 px-2 py-0.5 text-[11px] font-bold font-mono text-gray-800 dark:text-gray-200">
+                                <span className="rounded-full bg-white dark:bg-[#0b1420] border border-rose-200 dark:border-rose-900/40 px-2 py-0.5 text-[0.6875rem] font-bold font-mono text-gray-800 dark:text-gray-200">
                                     @ ₹{activeSlPrice.toFixed(2)}
                                 </span>
                             )}
@@ -297,7 +297,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                         key={p}
                                         type="button"
                                         onClick={() => setSlPercent(String(p))}
-                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition ${
+                                        className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-bold transition ${
                                             slPercent === String(p)
                                                 ? "bg-rose-600 text-white shadow-xs"
                                                 : "bg-white dark:bg-[#070e17] border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-rose-400"
@@ -316,7 +316,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                         key={pts}
                                         type="button"
                                         onClick={() => setSlPoints(String(pts))}
-                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition ${
+                                        className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-bold transition ${
                                             slPoints === String(pts)
                                                 ? "bg-rose-600 text-white shadow-xs"
                                                 : "bg-white dark:bg-[#070e17] border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-rose-400"
@@ -330,9 +330,9 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
 
                         {/* Resulting P&L preview or error */}
                         {slError ? (
-                            <div className="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">{slError}</div>
+                            <div className="mt-1.5 text-[0.6875rem] font-semibold text-rose-600 dark:text-rose-400">{slError}</div>
                         ) : slPnl != null ? (
-                            <div className="mt-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center justify-between">
+                            <div className="mt-1.5 text-[0.6875rem] font-bold text-rose-600 dark:text-rose-400 flex items-center justify-between">
                                 <span>Max Loss on hit:</span>
                                 <span className="font-mono tabular-nums">{formatPrice(slPnl)}</span>
                             </div>
@@ -349,7 +349,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                 Target {inputMode === "percent" ? "(%)" : inputMode === "points" ? "(Points)" : "(Price)"}
                             </span>
                             {activeTgPrice != null && (
-                                <span className="rounded-full bg-white dark:bg-[#0b1420] border border-emerald-200 dark:border-emerald-900/40 px-2 py-0.5 text-[11px] font-bold font-mono text-gray-800 dark:text-gray-200">
+                                <span className="rounded-full bg-white dark:bg-[#0b1420] border border-emerald-200 dark:border-emerald-900/40 px-2 py-0.5 text-[0.6875rem] font-bold font-mono text-gray-800 dark:text-gray-200">
                                     @ ₹{activeTgPrice.toFixed(2)}
                                 </span>
                             )}
@@ -391,7 +391,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                         key={p}
                                         type="button"
                                         onClick={() => setTgPercent(String(p))}
-                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition ${
+                                        className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-bold transition ${
                                             tgPercent === String(p)
                                                 ? "bg-emerald-600 text-white shadow-xs"
                                                 : "bg-white dark:bg-[#070e17] border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-emerald-400"
@@ -410,7 +410,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
                                         key={pts}
                                         type="button"
                                         onClick={() => setTgPoints(String(pts))}
-                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold transition ${
+                                        className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-bold transition ${
                                             tgPoints === String(pts)
                                                 ? "bg-emerald-600 text-white shadow-xs"
                                                 : "bg-white dark:bg-[#070e17] border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-emerald-400"
@@ -424,9 +424,9 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
 
                         {/* Resulting P&L preview or error */}
                         {tgError ? (
-                            <div className="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">{tgError}</div>
+                            <div className="mt-1.5 text-[0.6875rem] font-semibold text-rose-600 dark:text-rose-400">{tgError}</div>
                         ) : tgPnl != null ? (
-                            <div className="mt-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center justify-between">
+                            <div className="mt-1.5 text-[0.6875rem] font-bold text-emerald-600 dark:text-emerald-400 flex items-center justify-between">
                                 <span>Profit on hit:</span>
                                 <span className="font-mono tabular-nums">+{formatPrice(tgPnl)}</span>
                             </div>
@@ -436,7 +436,7 @@ export default function PriceSlTgModal({ leg, ltp, onClose, onSave }) {
 
                 {/* SLTG Mode Option: StockMojo Parity */}
                 <div className="mb-4 rounded-lg bg-gray-50 dark:bg-[#070e17] p-2.5 border border-gray-100 dark:border-white/5">
-                    <div className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Execution Mode</div>
+                    <div className="text-[0.6875rem] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Execution Mode</div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                         <label className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition ${mode === SLTG_MODES.SQUARE_OFF ? "bg-blue-50/60 dark:bg-blue-950/40 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-bold" : "border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-white/20"}`}>
                             <input

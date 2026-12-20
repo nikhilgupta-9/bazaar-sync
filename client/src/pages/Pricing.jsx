@@ -406,15 +406,15 @@ export default function Pricing() {
                                             </div>
 
                                             {plan.badge ? (
-                                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-[0.625rem] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                                                     <FiTrendingUp size={12} /> {plan.badge}
                                                 </span>
                                             ) : savingsPct && savingsPct > 0 ? (
-                                                <span className="inline-flex items-center rounded-full bg-blue-500/10 border border-blue-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                                                <span className="inline-flex items-center rounded-full bg-blue-500/10 border border-blue-500/20 px-2.5 py-1 text-[0.625rem] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400">
                                                     Save {savingsPct}%
                                                 </span>
                                             ) : (
-                                                <span className="inline-flex items-center rounded-full bg-gray-100 dark:bg-white/5 px-2.5 py-1 text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                                                <span className="inline-flex items-center rounded-full bg-gray-100 dark:bg-white/5 px-2.5 py-1 text-[0.625rem] font-bold text-gray-500 dark:text-gray-400">
                                                     Standard
                                                 </span>
                                             )}
@@ -432,7 +432,7 @@ export default function Pricing() {
                                                             {formatPlanPrice(couponPreview.perPlan[plan.id].finalAmountPaise)}
                                                         </span>
                                                     </div>
-                                                    <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                                    <div className="text-[0.6875rem] font-bold text-emerald-600 dark:text-emerald-400">
                                                         Discount Applied with {couponPreview.code}
                                                     </div>
                                                 </div>
@@ -448,7 +448,7 @@ export default function Pricing() {
                                                     )}
                                                 </div>
                                             )}
-                                            <div className="text-[11px] font-medium text-gray-400 dark:text-gray-500 mt-1">
+                                            <div className="text-[0.6875rem] font-medium text-gray-400 dark:text-gray-500 mt-1">
                                                 Inclusive of all platform analytics • No auto-debit
                                             </div>
                                         </div>
@@ -498,7 +498,7 @@ export default function Pricing() {
                             <FiLock size={18} />
                         </div>
                         <div className="text-xs font-bold text-gray-900 dark:text-white">Razorpay Secure</div>
-                        <div className="text-[11px] text-gray-500 dark:text-gray-400">UPI, Cards &amp; Netbanking</div>
+                        <div className="text-[0.6875rem] text-gray-500 dark:text-gray-400">UPI, Cards &amp; Netbanking</div>
                     </div>
 
                     <div className="rounded-2xl border border-white/60 bg-white/60 p-4 shadow-xs backdrop-blur-xl dark:border-white/10 dark:bg-[#0c1524]/60 text-center">
@@ -506,7 +506,7 @@ export default function Pricing() {
                             <FiZap size={18} />
                         </div>
                         <div className="text-xs font-bold text-gray-900 dark:text-white">Instant Activation</div>
-                        <div className="text-[11px] text-gray-500 dark:text-gray-400">Zero waiting time</div>
+                        <div className="text-[0.6875rem] text-gray-500 dark:text-gray-400">Zero waiting time</div>
                     </div>
 
                     <div className="rounded-2xl border border-white/60 bg-white/60 p-4 shadow-xs backdrop-blur-xl dark:border-white/10 dark:bg-[#0c1524]/60 text-center">
@@ -514,7 +514,7 @@ export default function Pricing() {
                             <FiShield size={18} />
                         </div>
                         <div className="text-xs font-bold text-gray-900 dark:text-white">Zero Broker Risk</div>
-                        <div className="text-[11px] text-gray-500 dark:text-gray-400">100% Virtual Simulations</div>
+                        <div className="text-[0.6875rem] text-gray-500 dark:text-gray-400">100% Virtual Simulations</div>
                     </div>
 
                     <div className="rounded-2xl border border-white/60 bg-white/60 p-4 shadow-xs backdrop-blur-xl dark:border-white/10 dark:bg-[#0c1524]/60 text-center">
@@ -522,7 +522,7 @@ export default function Pricing() {
                             <FiActivity size={18} />
                         </div>
                         <div className="text-xs font-bold text-gray-900 dark:text-white">Continuous Upgrades</div>
-                        <div className="text-[11px] text-gray-500 dark:text-gray-400">New features included</div>
+                        <div className="text-[0.6875rem] text-gray-500 dark:text-gray-400">New features included</div>
                     </div>
                 </div>
 

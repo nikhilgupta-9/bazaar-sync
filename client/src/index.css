@@ -73,12 +73,18 @@
   --color-up: var(--bs-up);
   --color-down: var(--bs-down);
 }
-/* The two small sizes the app needs below text-xs (12px). Nothing goes under 10px. */
+/* The two small sizes the app needs below text-xs (12px). Nothing goes under 10px.
+   In rem, not px — Tailwind's own text-xs/text-sm/etc. are rem-based, which is
+   what lets the big-screen (institute display) media queries below scale the
+   whole site by bumping html's root font-size. A px value here would stay
+   pixel-fixed no matter how large the screen is, which is exactly what made
+   every text-micro/text-label badge across the app look too small on a huge
+   display even though the rest of the text scaled correctly. */
 @theme {
-  --text-micro: 10px;
-  --text-micro--line-height: 14px;
-  --text-label: 11px;
-  --text-label--line-height: 16px;
+  --text-micro: 0.625rem;       /* 10px at the default 16px root */
+  --text-micro--line-height: 0.875rem;
+  --text-label: 0.6875rem;      /* 11px at the default 16px root */
+  --text-label--line-height: 1rem;
 }
 
 /* Horizontally scrollable pill rows: keep them swipeable but hide the bar.

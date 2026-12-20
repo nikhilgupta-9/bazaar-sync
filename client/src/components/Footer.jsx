@@ -187,7 +187,7 @@ export default function Footer() {
                                     >
                                         <span>{p.label}</span>
                                         {p.badge && (
-                                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200 dark:bg-emerald-950/80 dark:border-emerald-700/50 dark:text-emerald-300 group-hover:bg-emerald-600 group-hover:text-white transition">
+                                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[0.625rem] font-bold text-emerald-700 border border-emerald-200 dark:bg-emerald-950/80 dark:border-emerald-700/50 dark:text-emerald-300 group-hover:bg-emerald-600 group-hover:text-white transition">
                                                 {p.badge}
                                             </span>
                                         )}

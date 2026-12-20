@@ -322,26 +322,26 @@ const StrategyChart = forwardRef(function StrategyChart({ replayData, date, curr
                         key={tool.key}
                         onClick={() => setActiveTool((t) => (t === tool.key ? null : tool.key))}
                         title={tool.label}
-                        className={`w-9 rounded-lg border px-1 py-1.5 text-[10px] font-bold transition ${
+                        className={`w-9 rounded-lg border px-1 py-1.5 text-[0.625rem] font-bold transition ${
                             activeTool === tool.key ? "border-emerald-500 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400" : "border-gray-200 dark:border-white/10 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
                         }`}
                     >
                         {tool.icon}
                     </button>
                 ))}
-                <button onClick={clearDrawings} title="Clear drawings" className="w-9 rounded-lg border border-gray-200 dark:border-white/10 px-1 py-1.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5">
+                <button onClick={clearDrawings} title="Clear drawings" className="w-9 rounded-lg border border-gray-200 dark:border-white/10 px-1 py-1.5 text-[0.625rem] font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5">
                     ✕
                 </button>
             </div>
 
             <div className="min-w-0 flex-1">
                 {preview && (
-                    <div className="mb-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 px-3 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+                    <div className="mb-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 px-3 py-1.5 text-[0.6875rem] text-emerald-700 dark:text-emerald-300">
                         Live preview of this strategy's P&L across the day — click <span className="font-semibold text-emerald-900 dark:text-emerald-200">Run Simulation</span> to scrub minute-by-minute and autoplay.
                     </div>
                 )}
                 <div className="mb-2 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-[11px]">
+                    <div className="flex items-center gap-2 text-[0.6875rem]">
                         <span className="font-semibold text-gray-500 dark:text-gray-400">Strategy P&L (approx. candles)</span>
                         <button
                             onClick={() => setInverted((v) => !v)}
@@ -361,7 +361,7 @@ const StrategyChart = forwardRef(function StrategyChart({ replayData, date, curr
                     </div>
 
                     <div className="relative">
-                        <button onClick={() => setIndicatorsOpen((v) => !v)} className="rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] px-2.5 py-1 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 shadow-xs transition">
+                        <button onClick={() => setIndicatorsOpen((v) => !v)} className="rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] px-2.5 py-1 text-[0.6875rem] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 shadow-xs transition">
                             Indicators
                         </button>
                         {indicatorsOpen && (
@@ -380,7 +380,7 @@ const StrategyChart = forwardRef(function StrategyChart({ replayData, date, curr
                     </div>
                 </div>
                 <div ref={containerRef} />
-                <div className="mt-2 text-[11px] text-gray-400 dark:text-gray-500 text-center">
+                <div className="mt-2 text-[0.6875rem] text-gray-400 dark:text-gray-500 text-center">
                     Candles are close-to-close between real stored per-minute P&L samples — not true intra-minute price action (only one price was ever recorded per minute).
                 </div>
             </div>

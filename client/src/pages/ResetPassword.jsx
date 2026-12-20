@@ -157,7 +157,7 @@ export default function ResetPassword() {
                                     <label htmlFor="reset-password" className="block text-xs font-bold text-fg">
                                         New Password
                                     </label>
-                                    <span id="reset-password-hint" className="text-[11px] text-fg-subtle">
+                                    <span id="reset-password-hint" className="text-[0.6875rem] text-fg-subtle">
                                         Min. 8 characters
                                     </span>
                                 </div>
@@ -208,13 +208,13 @@ export default function ResetPassword() {
                                                 />
                                             ))}
                                         </div>
-                                        <span className="text-[11px] font-medium text-fg-muted whitespace-nowrap">
+                                        <span className="text-[0.6875rem] font-medium text-fg-muted whitespace-nowrap">
                                             {strength.label}
                                         </span>
                                     </div>
                                 )}
                                 {fieldErrors.password && (
-                                    <p id="reset-password-error" className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                    <p id="reset-password-error" className="mt-1.5 text-[0.6875rem] font-medium text-rose-600 dark:text-rose-400">
                                         {fieldErrors.password}
                                     </p>
                                 )}
@@ -256,7 +256,7 @@ export default function ResetPassword() {
                                     </button>
                                 </div>
                                 {fieldErrors.confirm && (
-                                    <p id="reset-confirm-error" className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                    <p id="reset-confirm-error" className="mt-1.5 text-[0.6875rem] font-medium text-rose-600 dark:text-rose-400">
                                         {fieldErrors.confirm}
                                     </p>
                                 )}

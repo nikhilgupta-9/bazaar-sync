@@ -52,7 +52,7 @@ export default function MarketTickerBar() {
         <div className="bg-gray-900 text-gray-200 text-xs py-1.5 px-4 lg:py-0.5 border-b border-gray-800 overflow-x-auto no-scrollbar select-none">
             <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-6">
                 <div className="flex items-center gap-6 shrink-0">
-                    <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-gray-400 uppercase">
+                    <span className="flex items-center gap-1.5 text-[0.6875rem] font-semibold tracking-wider text-gray-400 uppercase">
                         <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                         Market Pulse
                     </span>
@@ -70,7 +70,7 @@ export default function MarketTickerBar() {
                                     <span className="font-medium text-gray-300 group-hover:text-emerald-400">{idx.name}</span>
                                     <span className="font-semibold tabular-nums text-white font-mono">{formatPrice(idx.price)}</span>
                                     <span
-                                        className={`flex items-center text-[11px] tabular-nums font-medium font-mono ${
+                                        className={`flex items-center text-[0.6875rem] tabular-nums font-medium font-mono ${
                                             isPositive ? "text-emerald-400" : "text-rose-400"
                                         }`}
                                     >
@@ -82,7 +82,7 @@ export default function MarketTickerBar() {
                     </div>
                 </div>
 
-                <div className="hidden lg:flex items-center gap-4 text-[11px] text-gray-400">
+                <div className="hidden lg:flex items-center gap-4 text-[0.6875rem] text-gray-400">
                     <Link to="/pricing" className="text-amber-400 hover:text-amber-300 font-medium">
                         ✦ Upgrade to Pro
                     </Link>

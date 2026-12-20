@@ -97,7 +97,7 @@ function SymbolOption({ sym, active, isFav, onPick, onToggleFav, disabled = fals
                 </div>
             </div>
             {disabled ? (
-                <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase text-fg-subtle border border-line rounded shrink-0">
+                <span className="px-1.5 py-0.5 text-[0.5625rem] font-bold uppercase text-fg-subtle border border-line rounded shrink-0">
                     Soon
                 </span>
             ) : (
@@ -1262,7 +1262,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     >
                                         Historical
                                         {!historicalAllowed && (
-                                            <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[8px] font-black leading-none text-amber-700 dark:text-amber-300">
+                                            <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[0.5rem] font-black leading-none text-amber-700 dark:text-amber-300">
                                                 PRO
                                             </span>
                                         )}
@@ -1967,20 +1967,20 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             >
                                                 <div className="flex flex-col items-center">
                                                     <div className="flex items-center gap-1">
-                                                        <span className="text-xs sm:text-[13px] font-black text-fg">{fmtStrike(strike)}</span>
+                                                        <span className="text-xs sm:text-[0.8125rem] font-black text-fg">{fmtStrike(strike)}</span>
                                                         {isAtm && (
-                                                            <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-black text-emerald-700 dark:text-emerald-300 leading-none">
+                                                            <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[0.5625rem] font-black text-emerald-700 dark:text-emerald-300 leading-none">
                                                                 ATM
                                                             </span>
                                                         )}
                                                         {isMaxPain && (
-                                                            <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[9px] font-black leading-[1.05] text-blue-700 dark:text-blue-300" title="Max Pain strike">
+                                                            <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[0.5625rem] font-black leading-[1.05] text-blue-700 dark:text-blue-300" title="Max Pain strike">
                                                                 Max<br />Pain
                                                             </span>
                                                         )}
                                                         {!isAtm && !isMaxPain && (isEpmLower || isEpmUpper) && (
                                                             <span
-                                                                className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[9px] font-black text-purple-700 dark:text-purple-300 leading-none"
+                                                                className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[0.5625rem] font-black text-purple-700 dark:text-purple-300 leading-none"
                                                                 title={`EPM ${isEpmUpper ? "upper" : "lower"} bound — sentiment-skewed expected-move band, not a forecast`}
                                                             >
                                                                 EPM

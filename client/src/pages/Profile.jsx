@@ -441,7 +441,7 @@ export default function Profile() {
                                 )}
                                 {isProUser && (
                                     <span
-                                        className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-amber-400 text-amber-950 ring-2 ring-white dark:ring-gray-900 text-[10px] font-black shadow-xs z-10"
+                                        className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-amber-400 text-amber-950 ring-2 ring-white dark:ring-gray-900 text-[0.625rem] font-black shadow-xs z-10"
                                         title="Pro Member"
                                     >
                                         ★
@@ -494,7 +494,7 @@ export default function Profile() {
                                             style={{ width: `${completionScore}%` }}
                                         />
                                     </div>
-                                    <span className="text-[10px] font-bold text-gray-500">
+                                    <span className="text-[0.625rem] font-bold text-gray-500">
                                         Profile {completionScore}% Complete
                                     </span>
                                 </div>
@@ -571,7 +571,7 @@ export default function Profile() {
                                 <div className="mt-2 text-2xl font-black text-gray-900 dark:text-white">
                                     {formatRupees(w?.balance || 0)}
                                 </div>
-                                <div className="mt-2 flex items-center justify-between text-[11px] text-gray-500">
+                                <div className="mt-2 flex items-center justify-between text-[0.6875rem] text-gray-500">
                                     <span>Margin Blocked: {formatRupees(w?.margin_utilized || 0)}</span>
                                     {isProUser && (
                                         <button
@@ -594,7 +594,7 @@ export default function Profile() {
                                 <div className="mt-2 text-2xl font-black text-gray-900 dark:text-white">
                                     {isProUser ? "Pro Active" : isTrialActive ? "2-Day Trial" : "Plan Expired"}
                                 </div>
-                                <div className="mt-2 text-[11px] text-gray-500">
+                                <div className="mt-2 text-[0.6875rem] text-gray-500">
                                     {isProUser
                                         ? `Renews on ${formatDateTime(u?.pro_expires_at)}`
                                         : isTrialActive
@@ -623,7 +623,7 @@ export default function Profile() {
                                     {(stats?.totalRealizedPnl || 0) >= 0 ? "+" : ""}
                                     {formatRupees(stats?.totalRealizedPnl || 0)}
                                 </div>
-                                <div className="mt-2 text-[11px] text-gray-500">
+                                <div className="mt-2 text-[0.6875rem] text-gray-500">
                                     Across {stats?.closedTrades || 0} completed trades
                                 </div>
                             </div>
@@ -637,7 +637,7 @@ export default function Profile() {
                                 <div className="mt-2 text-2xl font-black text-gray-900 dark:text-white">
                                     {stats?.winRate || 0}%
                                 </div>
-                                <div className="mt-2 text-[11px] text-gray-500">
+                                <div className="mt-2 text-[0.6875rem] text-gray-500">
                                     {stats?.winTrades || 0} Wins / {stats?.lossTrades || 0} Losses
                                 </div>
                             </div>
@@ -664,19 +664,19 @@ export default function Profile() {
 
                             <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                                 <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800">
-                                    <div className="text-gray-400 font-semibold text-[11px]">Trading Style</div>
+                                    <div className="text-gray-400 font-semibold text-[0.6875rem]">Trading Style</div>
                                     <div className="mt-1 font-bold text-gray-900 dark:text-white">{formData.trading_style}</div>
                                 </div>
                                 <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800">
-                                    <div className="text-gray-400 font-semibold text-[11px]">Primary Broker</div>
+                                    <div className="text-gray-400 font-semibold text-[0.6875rem]">Primary Broker</div>
                                     <div className="mt-1 font-bold text-gray-900 dark:text-white">{formData.primary_broker}</div>
                                 </div>
                                 <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800">
-                                    <div className="text-gray-400 font-semibold text-[11px]">Default Risk / Trade</div>
+                                    <div className="text-gray-400 font-semibold text-[0.6875rem]">Default Risk / Trade</div>
                                     <div className="mt-1 font-bold text-emerald-600 dark:text-emerald-400">{formData.default_risk_pct}%</div>
                                 </div>
                                 <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-800">
-                                    <div className="text-gray-400 font-semibold text-[11px]">Default Timeframe</div>
+                                    <div className="text-gray-400 font-semibold text-[0.6875rem]">Default Timeframe</div>
                                     <div className="mt-1 font-bold text-gray-900 dark:text-white">{formData.default_timeframe.toUpperCase()}</div>
                                 </div>
                             </div>
@@ -696,7 +696,7 @@ export default function Profile() {
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                                 {/* Monthly Plan */}
                                 <div className="relative rounded-2xl border-2 border-emerald-500 bg-white p-6 shadow-sm dark:bg-gray-900 dark:border-emerald-500">
-                                    <span className="absolute -top-3 left-6 rounded-full bg-emerald-600 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow-xs">
+                                    <span className="absolute -top-3 left-6 rounded-full bg-emerald-600 px-3 py-0.5 text-[0.625rem] font-black uppercase tracking-wider text-white shadow-xs">
                                         Most Popular
                                     </span>
                                     <div className="text-sm font-bold text-gray-900 dark:text-white">Pro Monthly</div>
@@ -920,7 +920,7 @@ export default function Profile() {
                                         />
                                         <span className="absolute right-3.5 top-2.5 text-xs text-gray-400 font-bold">%</span>
                                     </div>
-                                    <span className="text-[10px] text-gray-400 mt-1 block">Recommended: 1% to 3%</span>
+                                    <span className="text-[0.625rem] text-gray-400 mt-1 block">Recommended: 1% to 3%</span>
                                 </div>
 
                                 <div>
@@ -939,7 +939,7 @@ export default function Profile() {
                                         />
                                         <span className="absolute right-3.5 top-2.5 text-xs text-gray-400 font-bold">%</span>
                                     </div>
-                                    <span className="text-[10px] text-gray-400 mt-1 block">Used for SL triggers in simulator</span>
+                                    <span className="text-[0.625rem] text-gray-400 mt-1 block">Used for SL triggers in simulator</span>
                                 </div>
 
                                 <div>
@@ -958,7 +958,7 @@ export default function Profile() {
                                         />
                                         <span className="absolute right-3.5 top-2.5 text-xs text-gray-400 font-bold">%</span>
                                     </div>
-                                    <span className="text-[10px] text-gray-400 mt-1 block">Target exit in strategy payoff</span>
+                                    <span className="text-[0.625rem] text-gray-400 mt-1 block">Target exit in strategy payoff</span>
                                 </div>
 
                                 <div>
@@ -977,7 +977,7 @@ export default function Profile() {
                                             </option>
                                         ))}
                                     </ThemeSelect>
-                                    <span className="text-[10px] text-gray-400 mt-1 block">For Historical Charts & Replay</span>
+                                    <span className="text-[0.625rem] text-gray-400 mt-1 block">For Historical Charts & Replay</span>
                                 </div>
                             </div>
                         </div>
@@ -1096,7 +1096,7 @@ export default function Profile() {
                                         </div>
 
                                         <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                                            <span className="text-[11px] text-gray-400">Or choose quick avatar:</span>
+                                            <span className="text-[0.6875rem] text-gray-400">Or choose quick avatar:</span>
                                             {[
                                                 { label: "🐂 Bull", url: "https://api.dicebear.com/7.x/bottts/svg?seed=BullTrader" },
                                                 { label: "🐻 Bear", url: "https://api.dicebear.com/7.x/bottts/svg?seed=BearTrader" },
@@ -1143,7 +1143,7 @@ export default function Profile() {
                                         disabled
                                         className="w-full rounded-xl border border-gray-200 bg-gray-100 px-3.5 py-2.5 text-xs text-gray-500 cursor-not-allowed dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-400"
                                     />
-                                    <span className="text-[10px] text-gray-400 mt-1 block">
+                                    <span className="text-[0.625rem] text-gray-400 mt-1 block">
                                         Email is verified and permanently linked to your account.
                                     </span>
                                 </div>
@@ -1162,7 +1162,7 @@ export default function Profile() {
                                             className="w-full rounded-xl border border-gray-200 bg-gray-50 pl-12 pr-3.5 py-2.5 text-xs text-gray-900 focus:border-emerald-500 focus:bg-white focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                                         />
                                     </div>
-                                    <span className="text-[10px] text-gray-400 mt-1 block">
+                                    <span className="text-[0.625rem] text-gray-400 mt-1 block">
                                         Used for trade alerts, margin calls, and Razorpay invoices.
                                     </span>
                                 </div>
@@ -1333,7 +1333,7 @@ export default function Profile() {
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs">
                                         <thead>
-                                            <tr className="border-b border-gray-100 dark:border-gray-800 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                                            <tr className="border-b border-gray-100 dark:border-gray-800 text-[0.6875rem] font-bold text-gray-400 uppercase tracking-wider">
                                                 <th className="py-3 px-3">Symbol / Strategy</th>
                                                 <th className="py-3 px-3">Contract</th>
                                                 <th className="py-3 px-3">Side</th>
@@ -1354,20 +1354,20 @@ export default function Profile() {
                                                         <td className="py-3 px-3 font-bold text-gray-900 dark:text-white">
                                                             {t.symbol}
                                                             {t.strategy_name && (
-                                                                <span className="block text-[10px] text-gray-400 font-normal">
+                                                                <span className="block text-[0.625rem] text-gray-400 font-normal">
                                                                     {t.strategy_name}
                                                                 </span>
                                                             )}
                                                         </td>
                                                         <td className="py-3 px-3">
                                                             {t.strike} {t.opt_right}
-                                                            <span className="block text-[10px] text-gray-400">
+                                                            <span className="block text-[0.625rem] text-gray-400">
                                                                 {t.expiry}
                                                             </span>
                                                         </td>
                                                         <td className="py-3 px-3">
                                                             <span
-                                                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                                                className={`px-1.5 py-0.5 rounded text-[0.625rem] font-bold uppercase ${
                                                                     t.side === "long"
                                                                         ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
                                                                         : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400"
@@ -1398,7 +1398,7 @@ export default function Profile() {
                                                         </td>
                                                         <td className="py-3 px-3">
                                                             <span
-                                                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                                                className={`px-2 py-0.5 rounded-full text-[0.625rem] font-bold uppercase ${
                                                                     t.status === "open"
                                                                         ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
                                                                         : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
@@ -1407,7 +1407,7 @@ export default function Profile() {
                                                                 {t.status}
                                                             </span>
                                                         </td>
-                                                        <td className="py-3 px-3 text-gray-400 text-[11px]">
+                                                        <td className="py-3 px-3 text-gray-400 text-[0.6875rem]">
                                                             {formatDateTime(t.entry_time || t.created_at)}
                                                         </td>
                                                     </tr>
@@ -1450,7 +1450,7 @@ export default function Profile() {
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs">
                                         <thead>
-                                            <tr className="border-b border-gray-100 dark:border-gray-800 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                                            <tr className="border-b border-gray-100 dark:border-gray-800 text-[0.6875rem] font-bold text-gray-400 uppercase tracking-wider">
                                                 <th className="py-3 px-3">Date</th>
                                                 <th className="py-3 px-3">Transaction / Description</th>
                                                 <th className="py-3 px-3">Type</th>
@@ -1472,7 +1472,7 @@ export default function Profile() {
                                                             {p.note || p.type}
                                                         </td>
                                                         <td className="py-3 px-3">
-                                                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                                                            <span className="px-2 py-0.5 rounded-md text-[0.625rem] font-bold uppercase bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
                                                                 {p.type.replace(/_/g, " ")}
                                                             </span>
                                                         </td>
@@ -1489,11 +1489,11 @@ export default function Profile() {
                                                         <td className="py-3 px-3 font-semibold text-gray-700 dark:text-gray-300">
                                                             {formatRupees(p.balance_after)}
                                                         </td>
-                                                        <td className="py-3 px-3 font-mono text-[11px] text-gray-500">
+                                                        <td className="py-3 px-3 font-mono text-[0.6875rem] text-gray-500">
                                                             {p.razorpay_payment_id || p.razorpay_order_id || "SYSTEM_GRANT"}
                                                         </td>
                                                         <td className="py-3 px-3">
-                                                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold text-[11px]">
+                                                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold text-[0.6875rem]">
                                                                 <FiCheckCircle size={12} /> Success
                                                             </span>
                                                         </td>
@@ -1596,14 +1596,14 @@ export default function Profile() {
                                         <div className="font-bold text-emerald-800 dark:text-emerald-300">
                                             Single-Device Security Active
                                         </div>
-                                        <div className="text-emerald-700/80 dark:text-emerald-400/80 text-[11px] mt-0.5">
+                                        <div className="text-emerald-700/80 dark:text-emerald-400/80 text-[0.6875rem] mt-0.5">
                                             Your account is restricted to 1 active device at a time. If anyone logs into your account elsewhere, this session will immediately terminate.
                                         </div>
                                     </div>
                                 </div>
 
                                 <div className="p-4 rounded-xl border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
-                                    <div className="flex items-center justify-between text-gray-500 text-[11px] mb-2">
+                                    <div className="flex items-center justify-between text-gray-500 text-[0.6875rem] mb-2">
                                         <span className="font-semibold uppercase tracking-wider">Current Session Info</span>
                                         <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
                                             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" /> Active
@@ -1621,7 +1621,7 @@ export default function Profile() {
                                         </div>
                                         <div className="flex justify-between">
                                             <span className="text-gray-400">Account ID:</span>
-                                            <span className="font-mono text-[11px]">#{u?.id}</span>
+                                            <span className="font-mono text-[0.6875rem]">#{u?.id}</span>
                                         </div>
                                     </div>
                                 </div>

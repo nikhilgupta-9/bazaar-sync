@@ -279,28 +279,28 @@ export default function HistoricalChart() {
                                 </h4>
                                 <ul className="space-y-1.5 text-fg-muted">
                                     <li className="flex justify-between">
-                                        <span>Trendline:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Alt + T</kbd>
+                                        <span>Trendline:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Alt + T</kbd>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Horizontal Level:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Alt + H</kbd>
+                                        <span>Horizontal Level:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Alt + H</kbd>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Fibonacci Retracement:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Alt + F</kbd>
+                                        <span>Fibonacci Retracement:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Alt + F</kbd>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Demand/Supply Zone:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Alt + R</kbd>
+                                        <span>Demand/Supply Zone:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Alt + R</kbd>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Long Risk:Reward (R:R):</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Alt + L</kbd>
+                                        <span>Long Risk:Reward (R:R):</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Alt + L</kbd>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Short Risk:Reward (R:R):</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Alt + S</kbd>
+                                        <span>Short Risk:Reward (R:R):</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Alt + S</kbd>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Price Range (Ruler):</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Alt + M</kbd>
+                                        <span>Price Range (Ruler):</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Alt + M</kbd>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Undo / Redo:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Ctrl + Z / Y</kbd>
+                                        <span>Undo / Redo:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Ctrl + Z / Y</kbd>
                                     </li>
                                 </ul>
                             </div>
@@ -323,10 +323,10 @@ export default function HistoricalChart() {
                                         <span>Fullscreen Mode:</span> <span className="font-medium">Top Bar Button</span>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Cancel Tool / Deselect:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Esc</kbd>
+                                        <span>Cancel Tool / Deselect:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Esc</kbd>
                                     </li>
                                     <li className="flex justify-between">
-                                        <span>Delete Selected:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[10px]">Delete</kbd>
+                                        <span>Delete Selected:</span> <kbd className="rounded bg-surface-raised px-1.5 py-0.5 font-mono text-[0.625rem]">Delete</kbd>
                                     </li>
                                 </ul>
                             </div>

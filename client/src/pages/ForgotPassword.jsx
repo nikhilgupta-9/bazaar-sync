@@ -131,7 +131,7 @@ export default function ForgotPassword() {
                                     />
                                 </div>
                                 {emailError && (
-                                    <p id="forgot-email-error" className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                    <p id="forgot-email-error" className="mt-1.5 text-[0.6875rem] font-medium text-rose-600 dark:text-rose-400">
                                         {emailError}
                                     </p>
                                 )}

@@ -149,7 +149,7 @@ function SymbolOption({ sym, active, isFav, onPick, onToggleFav, disabled = fals
                 </div>
             </div>
             {disabled ? (
-                <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase text-gray-400 border border-gray-300 dark:border-white/10 rounded shrink-0">
+                <span className="px-1.5 py-0.5 text-[0.5625rem] font-bold uppercase text-gray-400 border border-gray-300 dark:border-white/10 rounded shrink-0">
                     Soon
                 </span>
             ) : (
@@ -177,7 +177,7 @@ function SymbolTab({ icon: Icon, label, count, active, onClick }) {
         <button
             type="button"
             onClick={onClick}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 text-[12px] font-bold border-b-2 transition cursor-pointer ${
+            className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 text-[0.75rem] font-bold border-b-2 transition cursor-pointer ${
                 active
                     ? "border-emerald-600 text-emerald-700 dark:text-emerald-400"
                     : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
@@ -185,7 +185,7 @@ function SymbolTab({ icon: Icon, label, count, active, onClick }) {
         >
             <Icon size={13} className="shrink-0" />
             <span>{label}</span>
-            <span className="text-[10px] font-normal text-gray-400">({count})</span>
+            <span className="text-[0.625rem] font-normal text-gray-400">({count})</span>
         </button>
     );
 }
@@ -194,7 +194,7 @@ function SymbolTab({ icon: Icon, label, count, active, onClick }) {
 function SymbolCategoryGroup({ icon: Icon, label, children }) {
     return (
         <div className="border-b border-gray-100 dark:border-white/5 last:border-b-0">
-            <div className="flex items-center gap-2 px-3 py-1.5 text-[11px] font-extrabold text-gray-500 dark:text-gray-400">
+            <div className="flex items-center gap-2 px-3 py-1.5 text-[0.6875rem] font-extrabold text-gray-500 dark:text-gray-400">
                 <Icon size={12} className="shrink-0" />
                 <span>{label}</span>
             </div>
@@ -247,7 +247,7 @@ function IconTip({ label, children }) {
     return (
         <span className="relative inline-flex group/tip">
             {children}
-            <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1 -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-gray-900 dark:bg-black px-1.5 py-0.5 text-[10px] font-semibold text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover/tip:opacity-100">
+            <span className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1 -translate-x-1/2 whitespace-nowrap rounded-[5px] bg-gray-900 dark:bg-black px-1.5 py-0.5 text-[0.625rem] font-semibold text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover/tip:opacity-100">
                 {label}
             </span>
         </span>
@@ -1468,7 +1468,7 @@ export default function StrategyBuilder() {
                                                                                     </span>
                                                                                 )}
                                                                                 {isNearest && (
-                                                                                    <span className="rounded-[3px] bg-blue-50 dark:bg-blue-950/60 px-1 py-0.2 text-[9px] font-bold text-blue-600 dark:text-blue-400">
+                                                                                    <span className="rounded-[3px] bg-blue-50 dark:bg-blue-950/60 px-1 py-0.2 text-[0.5625rem] font-bold text-blue-600 dark:text-blue-400">
                                                                                         Near
                                                                                     </span>
                                                                                 )}

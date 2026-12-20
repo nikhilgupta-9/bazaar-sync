@@ -26,7 +26,7 @@ export default function Logo({ size = "md", showTagline = false }) {
                     <span className="text-gray-900 dark:text-white">Sync</span>
                 </div>
                 {showTagline && (
-                    <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400">NSE Options Analytics &amp; Backtesting</div>
+                    <div className="text-[0.6875rem] font-medium text-gray-500 dark:text-gray-400">NSE Options Analytics &amp; Backtesting</div>
                 )}
             </div>
         </div>

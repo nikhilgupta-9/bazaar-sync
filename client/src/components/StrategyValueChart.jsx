@@ -58,7 +58,7 @@ export default function StrategyValueChart({ totalPnl, resetKey }) {
                     <Line type="monotone" dataKey="pnl" name="Live Strategy P&L" stroke="#2563eb" strokeWidth={2} dot={false} />
                 </LineChart>
             </ResponsiveContainer>
-            <div className="mt-1 text-[10px] text-gray-400">
+            <div className="mt-1 text-[0.625rem] text-gray-400">
                 Session-only: combined live P&L of all legs, sampled every {SAMPLE_MS / 1000}s since this position was
                 built — not persisted across reloads.
             </div>

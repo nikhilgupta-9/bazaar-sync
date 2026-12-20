@@ -139,7 +139,7 @@ function ActionTooltip({ label, children, side = "top" }) {
           side === "top" ? "bottom-full mb-1.5" : "top-full mt-1.5"
         } left-1/2 -translate-x-1/2 z-50 hidden group-hover:flex flex-col items-center whitespace-nowrap transition-all duration-150`}
       >
-        <div className="rounded bg-neutral-900/95 dark:bg-black px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold text-white shadow-xl ring-1 ring-white/10 tracking-wide">
+        <div className="rounded bg-neutral-900/95 dark:bg-black px-2 py-0.5 text-[0.625rem] sm:text-[0.6875rem] font-semibold text-white shadow-xl ring-1 ring-white/10 tracking-wide">
           {label}
         </div>
         <div
@@ -256,7 +256,7 @@ function SymbolOption({ sym, active, isFav, onPick, onToggleFav, disabled = fals
         </div>
       </div>
       {disabled ? (
-        <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase text-gray-400 border border-gray-300 dark:border-white/10 rounded shrink-0">
+        <span className="px-1.5 py-0.5 text-[0.5625rem] font-bold uppercase text-gray-400 border border-gray-300 dark:border-white/10 rounded shrink-0">
           Soon
         </span>
       ) : (
@@ -284,7 +284,7 @@ function SymbolTab({ icon: Icon, label, count, active, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 text-[12px] font-bold border-b-2 transition cursor-pointer ${
+      className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-2 text-[0.75rem] font-bold border-b-2 transition cursor-pointer ${
         active
           ? "border-emerald-600 text-emerald-700 dark:text-emerald-400"
           : "border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
@@ -292,7 +292,7 @@ function SymbolTab({ icon: Icon, label, count, active, onClick }) {
     >
       <Icon size={13} className="shrink-0" />
       <span>{label}</span>
-      <span className="text-[10px] font-normal text-gray-400">({count})</span>
+      <span className="text-[0.625rem] font-normal text-gray-400">({count})</span>
     </button>
   );
 }
@@ -301,7 +301,7 @@ function SymbolTab({ icon: Icon, label, count, active, onClick }) {
 function SymbolCategoryGroup({ icon: Icon, label, children }) {
   return (
     <div className="border-b border-gray-100 dark:border-white/5 last:border-b-0">
-      <div className="flex items-center gap-2 px-3 py-1.5 text-[11px] font-extrabold text-gray-500 dark:text-gray-400">
+      <div className="flex items-center gap-2 px-3 py-1.5 text-[0.6875rem] font-extrabold text-gray-500 dark:text-gray-400">
         <Icon size={12} className="shrink-0" />
         <span>{label}</span>
       </div>
@@ -2737,7 +2737,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                             ? "Option-chain minute data exists, but OHLCV minute data is missing"
                                             : undefined
                                 }
-                                className={`group relative rounded-[5px] py-1.5 text-[12px] font-bold transition ${
+                                className={`group relative rounded-[5px] py-1.5 text-[0.75rem] font-bold transition ${
                                   !cell.inMonth
                                     ? "text-gray-300 dark:text-gray-700 cursor-default"
                                     : isPending
@@ -3425,7 +3425,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                         )}
                         <td className={`py-1 w-12 text-center border-x border-gray-200 dark:border-white/10 ${isAtm ? "bg-emerald-100/40 dark:bg-emerald-950/40 font-bold" : "bg-gray-50/60 dark:bg-surface-muted/80 group-hover:bg-gray-100/80 dark:group-hover:bg-white/5"}`}>
                           <span
-                            className={`inline-flex items-center justify-center rounded-lg px-0.5 py-0.5 text-[13px] font-bold tabular-nums font-mono leading-none ${
+                            className={`inline-flex items-center justify-center rounded-lg px-0.5 py-0.5 text-[0.8125rem] font-bold tabular-nums font-mono leading-none ${
                               isAtm
                                 ? "bg-emerald-600 text-white shadow-2xs font-bold"
                                 : "border border-gray-300 dark:border-white/10 text-gray-900 dark:text-gray-100"

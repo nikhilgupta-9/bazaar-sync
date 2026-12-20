@@ -192,7 +192,7 @@ export function SymbolLogo({ symbol, size = "md", className = "" }) {
         md: "h-7 w-7 rounded-lg shadow-xs",
         lg: "h-9 w-9 rounded-xl shadow-sm",
     };
-    const labelTextSizes = { xs: "text-[6px]", sm: "text-[7px]", md: "text-[8px]", lg: "text-[9px]" };
+    const labelTextSizes = { xs: "text-[0.375rem]", sm: "text-[0.4375rem]", md: "text-[0.5rem]", lg: "text-[0.5625rem]" };
 
     const isLoaded = Boolean(activeUrl && loadedUrl === activeUrl);
 

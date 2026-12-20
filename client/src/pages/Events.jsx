@@ -212,7 +212,7 @@ export default function Events() {
                         </div>
                         <div className="pr-2">
                             <div className="text-xs font-bold text-gray-900 dark:text-white">100% Free Workshops</div>
-                            <div className="text-[11px] text-gray-500 dark:text-gray-400">Interactive live Q&amp;A</div>
+                            <div className="text-[0.6875rem] text-gray-500 dark:text-gray-400">Interactive live Q&amp;A</div>
                         </div>
                     </div>
                 </div>
@@ -224,7 +224,7 @@ export default function Events() {
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                         <div className="space-y-3 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wide text-white animate-pulse">
+                                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-0.5 text-[0.6875rem] font-black uppercase tracking-wide text-white animate-pulse">
                                     Next Upcoming Live Event
                                 </span>
                                 <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
@@ -266,7 +266,7 @@ export default function Events() {
                                 const { month, day, weekday } = formatDateBadge(featuredEvent.event_date);
                                 return (
                                     <>
-                                        <span className="text-[11px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                                        <span className="text-[0.6875rem] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                                             {month}
                                         </span>
                                         <span className="text-4xl font-black text-gray-900 dark:text-white my-0.5">
@@ -358,13 +358,13 @@ export default function Events() {
                                 <div className="flex flex-col sm:flex-row items-start gap-4">
                                     {/* Date Badge */}
                                     <div className="flex sm:flex-col items-center justify-center rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-center shrink-0 w-full sm:w-16 dark:border-gray-800 dark:bg-gray-800/80">
-                                        <span className="text-[10px] font-black uppercase text-emerald-600 dark:text-emerald-400">
+                                        <span className="text-[0.625rem] font-black uppercase text-emerald-600 dark:text-emerald-400">
                                             {month}
                                         </span>
                                         <span className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white px-2 sm:px-0">
                                             {day}
                                         </span>
-                                        <span className="text-[10px] font-semibold text-gray-400">
+                                        <span className="text-[0.625rem] font-semibold text-gray-400">
                                             {weekday}
                                         </span>
                                     </div>
@@ -373,22 +373,22 @@ export default function Events() {
                                     <div className="flex-1 min-w-0 space-y-2">
                                         <div className="flex flex-wrap items-center gap-2">
                                             {status.type === "live" && (
-                                                <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-0.5 text-[10px] font-black text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                                                <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-0.5 text-[0.625rem] font-black text-rose-600 dark:text-rose-400 border border-rose-500/20">
                                                     <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-ping" /> Live Today
                                                 </span>
                                             )}
                                             {status.type === "soon" && (
-                                                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[0.625rem] font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                                                     {status.label}
                                                 </span>
                                             )}
                                             {status.type === "upcoming" && (
-                                                <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 px-2 py-0.5 text-[10px] font-bold text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                                                <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 px-2 py-0.5 text-[0.625rem] font-bold text-blue-600 dark:text-blue-400 border border-blue-500/20">
                                                     Upcoming
                                                 </span>
                                             )}
                                             {status.type === "past" && (
-                                                <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600 dark:bg-gray-800 dark:text-gray-400">
+                                                <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-[0.625rem] font-bold text-gray-600 dark:bg-gray-800 dark:text-gray-400">
                                                     Completed Archive
                                                 </span>
                                             )}
@@ -471,11 +471,11 @@ export default function Events() {
                                     Indian Indices Expiry Days
                                 </h3>
                             </div>
-                            <span className="rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400">
+                            <span className="rounded px-1.5 py-0.5 text-[0.5625rem] font-black uppercase tracking-wider bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400">
                                 NSE / BSE
                             </span>
                         </div>
-                        <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                        <p className="text-[0.6875rem] text-gray-500 dark:text-gray-400 leading-relaxed">
                             Standard derivatives contracts expiry cycle for major underlying indices in India:
                         </p>
 
@@ -486,14 +486,14 @@ export default function Events() {
                                     className="flex items-center justify-between rounded-xl border border-gray-100 bg-gray-50/70 p-2.5 dark:border-gray-800 dark:bg-gray-800/40"
                                 >
                                     <div className="flex items-center gap-2">
-                                        <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-black ${item.color}`}>
+                                        <span className={`rounded-md border px-1.5 py-0.5 text-[0.625rem] font-black ${item.color}`}>
                                             {item.symbol}
                                         </span>
                                         <span className="text-xs font-bold text-gray-900 dark:text-white">
                                             {item.day}
                                         </span>
                                     </div>
-                                    <span className="text-[10px] font-medium text-gray-500 dark:text-gray-400">
+                                    <span className="text-[0.625rem] font-medium text-gray-500 dark:text-gray-400">
                                         {item.type}
                                     </span>
                                 </div>

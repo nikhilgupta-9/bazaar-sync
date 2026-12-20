@@ -1503,7 +1503,7 @@ export default function HistoricalPriceChart({
                         </button>
                         {indicatorsOpen && (
                             <div className="absolute left-0 top-full z-50 mt-1 min-w-[200px] rounded-xl border border-gray-200 bg-white p-2.5 shadow-2xl dark:border-gray-700 dark:bg-gray-800 animate-fade-in">
-                                <div className="mb-1.5 text-[10px] font-bold uppercase text-gray-400">Overlays & Oscillators</div>
+                                <div className="mb-1.5 text-[0.625rem] font-bold uppercase text-gray-400">Overlays & Oscillators</div>
                                 {[
                                     { key: "ema9", label: "EMA (9)" },
                                     { key: "ema21", label: "EMA (21)" },
@@ -1620,7 +1620,7 @@ export default function HistoricalPriceChart({
                                             e.stopPropagation();
                                             setOpenFlyout(openFlyout === group.id ? null : group.id);
                                         }}
-                                        className="absolute -right-1 bottom-0 flex h-3 w-3 items-center justify-center rounded-full bg-gray-200 text-[8px] text-gray-600 hover:bg-emerald-500 hover:text-white dark:bg-gray-700 dark:text-gray-300"
+                                        className="absolute -right-1 bottom-0 flex h-3 w-3 items-center justify-center rounded-full bg-gray-200 text-[0.5rem] text-gray-600 hover:bg-emerald-500 hover:text-white dark:bg-gray-700 dark:text-gray-300"
                                     >
                                         ▸
                                     </button>
@@ -1629,7 +1629,7 @@ export default function HistoricalPriceChart({
                                 {/* Flyout Drawer */}
                                 {openFlyout === group.id && (
                                     <div className="absolute left-full top-0 ml-2 z-50 min-w-[200px] rounded-xl border border-gray-200 bg-white p-1.5 shadow-2xl dark:border-gray-700 dark:bg-gray-800">
-                                        <div className="mb-1 px-2 py-0.5 text-[10px] font-bold uppercase text-gray-400">
+                                        <div className="mb-1 px-2 py-0.5 text-[0.625rem] font-bold uppercase text-gray-400">
                                             {group.title}
                                         </div>
                                         {group.tools.map((t) => (
@@ -1647,7 +1647,7 @@ export default function HistoricalPriceChart({
                                                     <span className="font-mono text-sm">{t.icon}</span>
                                                     <span>{t.label}</span>
                                                 </div>
-                                                <kbd className="rounded bg-black/10 px-1 text-[9px] dark:bg-white/10">
+                                                <kbd className="rounded bg-black/10 px-1 text-[0.5625rem] dark:bg-white/10">
                                                     {t.shortcut}
                                                 </kbd>
                                             </button>
@@ -1721,7 +1721,7 @@ export default function HistoricalPriceChart({
                 <div className="relative flex-1 overflow-hidden rounded-xl border border-gray-200/80 bg-white shadow-inner dark:border-gray-800 dark:bg-[#0b1420]">
                     {/* Live OHLC Legend */}
                     {legend && (
-                        <div className="absolute left-3 top-2.5 z-20 flex flex-wrap items-center gap-2 rounded-lg bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-gray-700 shadow-xs backdrop-blur-xs dark:bg-gray-900/90 dark:text-gray-200">
+                        <div className="absolute left-3 top-2.5 z-20 flex flex-wrap items-center gap-2 rounded-lg bg-white/90 px-2.5 py-1 text-[0.6875rem] font-semibold text-gray-700 shadow-xs backdrop-blur-xs dark:bg-gray-900/90 dark:text-gray-200">
                             <span className="font-bold text-gray-900 dark:text-white">{symbol}</span>
                             <span className="text-gray-400">·</span>
                             <span className="text-gray-400">{legend.date}</span>
@@ -1757,7 +1757,7 @@ export default function HistoricalPriceChart({
 
                     {/* Active Drawing Tool Banner & Controls */}
                     {activeTool && (
-                        <div className="absolute right-3 top-2.5 z-20 flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white shadow-md animate-fade-in">
+                        <div className="absolute right-3 top-2.5 z-20 flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-1 text-[0.6875rem] font-bold text-white shadow-md animate-fade-in">
                             <span>
                                 Active: {ALL_TOOLS_MAP[activeTool]?.label} — Click on chart to place points (
                                 {inProgressPoints.length}/{ALL_TOOLS_MAP[activeTool]?.pointsNeeded || 1})
@@ -1768,7 +1768,7 @@ export default function HistoricalPriceChart({
                                     setActiveTool(null);
                                     setInProgressPoints([]);
                                 }}
-                                className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] hover:bg-emerald-800"
+                                className="rounded bg-emerald-700 px-1.5 py-0.5 text-[0.625rem] hover:bg-emerald-800"
                             >
                                 Esc / Done
                             </button>
@@ -1778,14 +1778,14 @@ export default function HistoricalPriceChart({
                     {/* Selected Drawing Floating Action Menu */}
                     {selectedDrawingId && !activeTool && (
                         <div className="absolute left-1/2 top-2.5 -translate-x-1/2 z-20 flex items-center gap-2 rounded-xl border border-gray-200 bg-white/95 px-3 py-1.5 text-xs shadow-xl backdrop-blur-md dark:border-gray-700 dark:bg-gray-800/95 animate-fade-in">
-                            <span className="font-bold text-emerald-600 text-[11px]">Selected Drawing</span>
+                            <span className="font-bold text-emerald-600 text-[0.6875rem]">Selected Drawing</span>
                             <div className="h-3 w-px bg-gray-300 dark:bg-gray-600" />
                             {[1, 2, 3, 4].map((w) => (
                                 <button
                                     key={w}
                                     type="button"
                                     onClick={() => updateSelectedDrawingStyle({ lineWidth: w })}
-                                    className="px-1.5 py-0.5 text-[10px] font-bold rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+                                    className="px-1.5 py-0.5 text-[0.625rem] font-bold rounded hover:bg-gray-100 dark:hover:bg-gray-700"
                                 >
                                     {w}px
                                 </button>

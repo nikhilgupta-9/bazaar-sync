@@ -761,11 +761,11 @@ export default function BitcoinSimulator() {
                         <div>
                             <div className="flex items-center gap-1.5">
                                 <h1 className="text-sm font-black text-white tracking-tight">Crypto Simulator</h1>
-                                <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-400 font-mono text-[10px] font-bold">
+                                <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-400 font-mono text-[0.625rem] font-bold">
                                     2024–2026
                                 </span>
                             </div>
-                            <div className="text-[10px] text-gray-400 hidden sm:block">
+                            <div className="text-[0.625rem] text-gray-400 hidden sm:block">
                                 Strictly BTC, ETH & SOL Historical Backtesting
                             </div>
                         </div>
@@ -797,7 +797,7 @@ export default function BitcoinSimulator() {
                             }`}
                         >
                             <span>₹ INR</span>
-                            <span className="text-[10px] opacity-80 font-mono">
+                            <span className="text-[0.625rem] opacity-80 font-mono">
                                 (₹{usdtInrRate.toFixed(1)})
                             </span>
                         </button>
@@ -812,7 +812,7 @@ export default function BitcoinSimulator() {
                                     key={p.date}
                                     type="button"
                                     onClick={() => handleDateChange(p.date)}
-                                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                                    className={`px-2 py-0.5 rounded-lg text-[0.6875rem] font-bold transition cursor-pointer ${
                                         isCurrent
                                             ? "bg-amber-500/20 text-amber-300 border border-amber-500/50"
                                             : "text-gray-400 hover:text-gray-200"
@@ -831,14 +831,14 @@ export default function BitcoinSimulator() {
                     {isAuthenticated ? (
                         <div className="flex items-center gap-2">
                             <div className="flex items-center gap-2 bg-[#121929] border border-gray-800 px-2.5 py-1 rounded-xl text-xs">
-                                <div className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-[10px]">
+                                <div className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-[0.625rem]">
                                     {user?.name ? user.name[0].toUpperCase() : "U"}
                                 </div>
                                 <span className="font-semibold text-gray-200 max-w-[90px] truncate hidden sm:inline">
                                     {user?.name || "Member"}
                                 </span>
                                 <span
-                                    className={`rounded px-1.5 py-0.2 text-[9px] font-black uppercase ${
+                                    className={`rounded px-1.5 py-0.2 text-[0.5625rem] font-black uppercase ${
                                         isPro
                                             ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
                                             : "bg-gray-700 text-gray-300"
@@ -909,7 +909,7 @@ export default function BitcoinSimulator() {
                         {!isAuthenticated ? (
                             <Link
                                 to="/login?redirect=/simulator/bitcoin"
-                                className="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-0.5 rounded-md text-[11px] font-bold transition"
+                                className="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-0.5 rounded-md text-[0.6875rem] font-bold transition"
                             >
                                 Log In
                             </Link>
@@ -917,7 +917,7 @@ export default function BitcoinSimulator() {
                             <button
                                 type="button"
                                 onClick={() => setShowProModal(true)}
-                                className="bg-amber-500 hover:bg-amber-400 text-black px-2.5 py-0.5 rounded-md text-[11px] font-black transition cursor-pointer"
+                                className="bg-amber-500 hover:bg-amber-400 text-black px-2.5 py-0.5 rounded-md text-[0.6875rem] font-black transition cursor-pointer"
                             >
                                 Upgrade PRO
                             </button>
@@ -980,7 +980,7 @@ export default function BitcoinSimulator() {
                             type="button"
                             onClick={() => jumpDay(-1)}
                             title="Previous Day"
-                            className="flex items-center gap-1 rounded-md border border-gray-700/80 bg-gray-800/60 px-2 py-0.5 text-[11px] font-semibold text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="flex items-center gap-1 rounded-md border border-gray-700/80 bg-gray-800/60 px-2 py-0.5 text-[0.6875rem] font-semibold text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             <FiLock size={10} className="text-amber-400" />
                             <span>-1d</span>
@@ -990,7 +990,7 @@ export default function BitcoinSimulator() {
                             type="button"
                             onClick={() => setExactTimePreset("BOD")}
                             title="Beginning of Day (00:00)"
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-2 py-0.5 text-[11px] font-bold text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-2 py-0.5 text-[0.6875rem] font-bold text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             BOD
                         </button>
@@ -998,21 +998,21 @@ export default function BitcoinSimulator() {
                         <button
                             type="button"
                             onClick={() => jumpTime(-60)}
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[11px] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[0.6875rem] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             -1h
                         </button>
                         <button
                             type="button"
                             onClick={() => jumpTime(-15)}
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[11px] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[0.6875rem] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             -15m
                         </button>
                         <button
                             type="button"
                             onClick={() => jumpTime(-1)}
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[11px] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[0.6875rem] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             -1m
                         </button>
@@ -1038,21 +1038,21 @@ export default function BitcoinSimulator() {
                         <button
                             type="button"
                             onClick={() => jumpTime(1)}
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[11px] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[0.6875rem] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             +1m
                         </button>
                         <button
                             type="button"
                             onClick={() => jumpTime(15)}
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[11px] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[0.6875rem] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             +15m
                         </button>
                         <button
                             type="button"
                             onClick={() => jumpTime(60)}
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[11px] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-1.5 py-0.5 text-[0.6875rem] font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             +1h
                         </button>
@@ -1060,7 +1060,7 @@ export default function BitcoinSimulator() {
                             type="button"
                             onClick={() => setExactTimePreset("EOD")}
                             title="End of Day (23:59)"
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-2 py-0.5 text-[11px] font-bold text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-2 py-0.5 text-[0.6875rem] font-bold text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             EOD
                         </button>
@@ -1068,7 +1068,7 @@ export default function BitcoinSimulator() {
                             type="button"
                             onClick={() => jumpDay(1)}
                             title="Next Day"
-                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-2 py-0.5 text-[11px] font-semibold text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
+                            className="rounded-md border border-gray-700/80 bg-gray-800/60 px-2 py-0.5 text-[0.6875rem] font-semibold text-gray-300 hover:bg-gray-700 hover:text-white transition cursor-pointer"
                         >
                             +1d
                         </button>
@@ -1132,7 +1132,7 @@ export default function BitcoinSimulator() {
                     >
                         <span>Positions</span>
                         {legs.length > 0 && (
-                            <span className="rounded-full bg-emerald-500 text-black px-1.5 py-0.2 text-[10px] font-black">
+                            <span className="rounded-full bg-emerald-500 text-black px-1.5 py-0.2 text-[0.625rem] font-black">
                                 {legs.length}
                             </span>
                         )}
@@ -1222,7 +1222,7 @@ export default function BitcoinSimulator() {
                                             <span className="text-amber-400 font-bold">{asset.icon}</span>
                                             <span>{asset.name} ({asset.symbol})</span>
                                         </div>
-                                        <span className="text-gray-400 text-[11px] font-mono">
+                                        <span className="text-gray-400 text-[0.6875rem] font-mono">
                                             {formatMoney(asset.basePrice)}
                                         </span>
                                     </button>
@@ -1326,7 +1326,7 @@ export default function BitcoinSimulator() {
                                 }`}
                             >
                                 <span>{exp.label}</span>
-                                <span className={`text-[10px] ${isSelected ? "text-black/80 font-bold" : "text-amber-400/80"}`}>
+                                <span className={`text-[0.625rem] ${isSelected ? "text-black/80 font-bold" : "text-amber-400/80"}`}>
                                     {exp.subLabel}
                                 </span>
                                 {hasLegsInExp && (
@@ -1348,7 +1348,7 @@ export default function BitcoinSimulator() {
                     </button>
                 </div>
 
-                <div className="text-[11px] text-gray-400 hidden sm:flex items-center gap-2 shrink-0 font-medium">
+                <div className="text-[0.6875rem] text-gray-400 hidden sm:flex items-center gap-2 shrink-0 font-medium">
                     <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                     <span>Real-time Historical Replay Engine</span>
                 </div>
@@ -1369,39 +1369,39 @@ export default function BitcoinSimulator() {
                             {/* Key Performance Matrix Cards */}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                                 <div className="rounded-2xl border border-gray-800 bg-[#0c121e] p-4">
-                                    <div className="text-[11px] font-bold text-gray-400 uppercase">Max Profit</div>
+                                    <div className="text-[0.6875rem] font-bold text-gray-400 uppercase">Max Profit</div>
                                     <div className="text-lg font-black text-emerald-400 font-mono mt-1">
                                         {portfolioSummary.maxProfit > 999999
                                             ? "Unlimited"
                                             : formatMoney(portfolioSummary.maxProfit, 2)}
                                     </div>
-                                    <div className="text-[10px] text-gray-500 mt-0.5">At Expiry</div>
+                                    <div className="text-[0.625rem] text-gray-500 mt-0.5">At Expiry</div>
                                 </div>
 
                                 <div className="rounded-2xl border border-gray-800 bg-[#0c121e] p-4">
-                                    <div className="text-[11px] font-bold text-gray-400 uppercase">Max Loss</div>
+                                    <div className="text-[0.6875rem] font-bold text-gray-400 uppercase">Max Loss</div>
                                     <div className="text-lg font-black text-rose-400 font-mono mt-1">
                                         {portfolioSummary.maxLoss < -999999
                                             ? "Unlimited"
                                             : formatMoney(Math.abs(portfolioSummary.maxLoss), 2)}
                                     </div>
-                                    <div className="text-[10px] text-gray-500 mt-0.5">Capped Risk</div>
+                                    <div className="text-[0.625rem] text-gray-500 mt-0.5">Capped Risk</div>
                                 </div>
 
                                 <div className="rounded-2xl border border-gray-800 bg-[#0c121e] p-4">
-                                    <div className="text-[11px] font-bold text-gray-400 uppercase">Probability of Profit</div>
+                                    <div className="text-[0.6875rem] font-bold text-gray-400 uppercase">Probability of Profit</div>
                                     <div className="text-lg font-black text-amber-400 font-mono mt-1">
                                         {portfolioSummary.pop}%
                                     </div>
-                                    <div className="text-[10px] text-gray-500 mt-0.5">Estimated POP</div>
+                                    <div className="text-[0.625rem] text-gray-500 mt-0.5">Estimated POP</div>
                                 </div>
 
                                 <div className="rounded-2xl border border-gray-800 bg-[#0c121e] p-4">
-                                    <div className="text-[11px] font-bold text-gray-400 uppercase">Est. Margin Needed</div>
+                                    <div className="text-[0.6875rem] font-bold text-gray-400 uppercase">Est. Margin Needed</div>
                                     <div className="text-lg font-black text-blue-400 font-mono mt-1">
                                         {formatMoney(portfolioSummary.estMargin, 2)}
                                     </div>
-                                    <div className="text-[10px] text-gray-500 mt-0.5">Collateral</div>
+                                    <div className="text-[0.625rem] text-gray-500 mt-0.5">Collateral</div>
                                 </div>
                             </div>
 
@@ -1581,7 +1581,7 @@ export default function BitcoinSimulator() {
                             ) : (
                                 <div className="rounded-2xl border border-gray-800 bg-[#0c121e] overflow-hidden shadow-md">
                                     <table className="w-full text-left text-xs">
-                                        <thead className="bg-[#101726] border-b border-gray-800 text-gray-400 font-bold uppercase text-[10px]">
+                                        <thead className="bg-[#101726] border-b border-gray-800 text-gray-400 font-bold uppercase text-[0.625rem]">
                                             <tr>
                                                 <th className="py-3 px-4">Action</th>
                                                 <th className="py-3 px-4">Instrument</th>
@@ -1610,7 +1610,7 @@ export default function BitcoinSimulator() {
                                                     <tr key={leg.id} className="hover:bg-gray-800/40 transition">
                                                         <td className="py-3 px-4">
                                                             <span
-                                                                className={`px-2.5 py-0.5 rounded text-[10px] font-black uppercase ${
+                                                                className={`px-2.5 py-0.5 rounded text-[0.625rem] font-black uppercase ${
                                                                     leg.action === "BUY"
                                                                         ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
                                                                         : "bg-rose-500/20 text-rose-400 border border-rose-500/40"
@@ -1660,7 +1660,7 @@ export default function BitcoinSimulator() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleOpenSlModalForLeg(leg)}
-                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold font-mono transition cursor-pointer border bg-amber-500/10 text-amber-400 border-amber-500/30 hover:bg-amber-500/20"
+                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[0.6875rem] font-bold font-mono transition cursor-pointer border bg-amber-500/10 text-amber-400 border-amber-500/30 hover:bg-amber-500/20"
                                                                     title="Configure % Stop Loss & Target"
                                                                 >
                                                                     <FiShield size={11} />
@@ -1669,7 +1669,7 @@ export default function BitcoinSimulator() {
                                                                     </span>
                                                                 </button>
                                                             ) : (
-                                                                <span className="text-[10px] text-gray-500 italic">
+                                                                <span className="text-[0.625rem] text-gray-500 italic">
                                                                     N/A (Buy Only)
                                                                 </span>
                                                             )}
@@ -1708,7 +1708,7 @@ export default function BitcoinSimulator() {
                         <div className="flex-1 overflow-x-auto">
                             <table className="w-full text-center border-collapse text-xs font-mono select-none">
                                 {/* Table Header */}
-                                <thead className="sticky top-0 z-20 bg-[#0f1424] border-b border-gray-800 text-[11px] font-bold text-gray-400 shadow-sm">
+                                <thead className="sticky top-0 z-20 bg-[#0f1424] border-b border-gray-800 text-[0.6875rem] font-bold text-gray-400 shadow-sm">
                                     <tr>
                                         {/* CALLS SIDE */}
                                         <th className="py-2.5 px-3 text-left w-20">Delta</th>
@@ -1787,7 +1787,7 @@ export default function BitcoinSimulator() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleToggleLeg(row.strike, "CE", "BUY", row.call.price)}
-                                                                className={`px-2 py-1 rounded text-[10px] font-black uppercase transition cursor-pointer shadow-xs ${
+                                                                className={`px-2 py-1 rounded text-[0.625rem] font-black uppercase transition cursor-pointer shadow-xs ${
                                                                     callLeg && callLeg.action === "BUY"
                                                                         ? "bg-emerald-500 text-black ring-2 ring-emerald-300"
                                                                         : "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white border border-emerald-500/30"
@@ -1799,7 +1799,7 @@ export default function BitcoinSimulator() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleToggleLeg(row.strike, "CE", "SELL", row.call.price)}
-                                                                className={`px-2 py-1 rounded text-[10px] font-black uppercase transition cursor-pointer shadow-xs ${
+                                                                className={`px-2 py-1 rounded text-[0.625rem] font-black uppercase transition cursor-pointer shadow-xs ${
                                                                     callLeg && callLeg.action === "SELL"
                                                                         ? "bg-rose-500 text-white ring-2 ring-rose-300"
                                                                         : "bg-rose-600/20 text-rose-400 hover:bg-rose-600 hover:text-white border border-rose-500/30"
@@ -1813,7 +1813,7 @@ export default function BitcoinSimulator() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleOpenSlModalForLeg(callLeg)}
-                                                                    className="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-bold hover:bg-amber-500/30 cursor-pointer"
+                                                                    className="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[0.5625rem] font-bold hover:bg-amber-500/30 cursor-pointer"
                                                                     title="Configure % Stop Loss"
                                                                 >
                                                                     %{callLeg.slPct ?? 25}
@@ -1834,13 +1834,13 @@ export default function BitcoinSimulator() {
                                                             <span className="flex items-center gap-1">
                                                                 {row.strike}
                                                                 {row.isAtm && (
-                                                                    <span className="px-1 py-0.2 rounded bg-amber-500 text-black text-[9px] font-black uppercase tracking-wider">
+                                                                    <span className="px-1 py-0.2 rounded bg-amber-500 text-black text-[0.5625rem] font-black uppercase tracking-wider">
                                                                         ATM
                                                                     </span>
                                                                 )}
                                                             </span>
                                                             {row.isAtm && (
-                                                                <span className="text-[9px] font-medium text-amber-400">
+                                                                <span className="text-[0.5625rem] font-medium text-amber-400">
                                                                     Fut {formatMoney(syntheticFut, 1)}
                                                                 </span>
                                                             )}
@@ -1849,7 +1849,7 @@ export default function BitcoinSimulator() {
 
                                                     {/* IV (Implied Volatility) */}
                                                     <td
-                                                        className={`py-2 px-3 text-center text-[11px] ${
+                                                        className={`py-2 px-3 text-center text-[0.6875rem] ${
                                                             callLeg || putLeg
                                                                 ? "bg-amber-500/20 text-amber-200 font-bold"
                                                                 : "bg-[#0f1424] text-gray-400 border-r border-gray-800"
@@ -1868,7 +1868,7 @@ export default function BitcoinSimulator() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleToggleLeg(row.strike, "PE", "BUY", row.put.price)}
-                                                                className={`px-2 py-1 rounded text-[10px] font-black uppercase transition cursor-pointer shadow-xs ${
+                                                                className={`px-2 py-1 rounded text-[0.625rem] font-black uppercase transition cursor-pointer shadow-xs ${
                                                                     putLeg && putLeg.action === "BUY"
                                                                         ? "bg-emerald-500 text-black ring-2 ring-emerald-300"
                                                                         : "bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white border border-emerald-500/30"
@@ -1880,7 +1880,7 @@ export default function BitcoinSimulator() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleToggleLeg(row.strike, "PE", "SELL", row.put.price)}
-                                                                className={`px-2 py-1 rounded text-[10px] font-black uppercase transition cursor-pointer shadow-xs ${
+                                                                className={`px-2 py-1 rounded text-[0.625rem] font-black uppercase transition cursor-pointer shadow-xs ${
                                                                     putLeg && putLeg.action === "SELL"
                                                                         ? "bg-rose-500 text-white ring-2 ring-rose-300"
                                                                         : "bg-rose-600/20 text-rose-400 hover:bg-rose-600 hover:text-white border border-rose-500/30"
@@ -1894,7 +1894,7 @@ export default function BitcoinSimulator() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleOpenSlModalForLeg(putLeg)}
-                                                                    className="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-bold hover:bg-amber-500/30 cursor-pointer"
+                                                                    className="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[0.5625rem] font-bold hover:bg-amber-500/30 cursor-pointer"
                                                                     title="Configure % Stop Loss"
                                                                 >
                                                                     %{putLeg.slPct ?? 25}
@@ -1972,7 +1972,7 @@ export default function BitcoinSimulator() {
                             <div className="space-y-4">
                                 <div className="grid grid-cols-2 gap-2 text-xs">
                                     <div className="rounded-xl bg-[#070b14] border border-gray-800 p-2.5">
-                                        <div className="text-[10px] text-gray-400 font-bold uppercase">Max Profit</div>
+                                        <div className="text-[0.625rem] text-gray-400 font-bold uppercase">Max Profit</div>
                                         <div className="text-sm font-black text-emerald-400 font-mono mt-0.5">
                                             {portfolioSummary.maxProfit > 999999
                                                 ? "Unlimited"
@@ -1981,7 +1981,7 @@ export default function BitcoinSimulator() {
                                     </div>
 
                                     <div className="rounded-xl bg-[#070b14] border border-gray-800 p-2.5">
-                                        <div className="text-[10px] text-gray-400 font-bold uppercase">Max Loss</div>
+                                        <div className="text-[0.625rem] text-gray-400 font-bold uppercase">Max Loss</div>
                                         <div className="text-sm font-black text-rose-400 font-mono mt-0.5">
                                             {portfolioSummary.maxLoss < -999999
                                                 ? "Unlimited"
@@ -1990,14 +1990,14 @@ export default function BitcoinSimulator() {
                                     </div>
 
                                     <div className="rounded-xl bg-[#070b14] border border-gray-800 p-2.5">
-                                        <div className="text-[10px] text-gray-400 font-bold uppercase">Est. Margin</div>
+                                        <div className="text-[0.625rem] text-gray-400 font-bold uppercase">Est. Margin</div>
                                         <div className="text-sm font-black text-blue-400 font-mono mt-0.5">
                                             {formatMoney(portfolioSummary.estMargin, 2)}
                                         </div>
                                     </div>
 
                                     <div className="rounded-xl bg-[#070b14] border border-gray-800 p-2.5">
-                                        <div className="text-[10px] text-gray-400 font-bold uppercase">POP</div>
+                                        <div className="text-[0.625rem] text-gray-400 font-bold uppercase">POP</div>
                                         <div className="text-sm font-black text-amber-400 font-mono mt-0.5">
                                             {portfolioSummary.pop}%
                                         </div>
@@ -2007,7 +2007,7 @@ export default function BitcoinSimulator() {
                                 {/* Mini Payoff Curve */}
                                 <div className="h-44 w-full rounded-2xl bg-[#070b14] border border-gray-800 p-2">
                                     {legs.length === 0 ? (
-                                        <div className="h-full flex items-center justify-center text-[11px] text-gray-500 text-center px-4">
+                                        <div className="h-full flex items-center justify-center text-[0.6875rem] text-gray-500 text-center px-4">
                                             Add legs from the Option Chain to view the Payoff Chart.
                                         </div>
                                     ) : (
@@ -2210,7 +2210,7 @@ export default function BitcoinSimulator() {
                                         className="w-full text-left rounded-xl border border-gray-800 bg-[#070b14] p-3 hover:border-amber-500/50 hover:bg-amber-950/20 transition cursor-pointer"
                                     >
                                         <div className="font-bold text-white">{preset.name}</div>
-                                        <div className="text-[10px] text-gray-400 mt-0.5">{preset.desc}</div>
+                                        <div className="text-[0.625rem] text-gray-400 mt-0.5">{preset.desc}</div>
                                     </button>
                                 ))}
                             </div>
@@ -2236,7 +2236,7 @@ export default function BitcoinSimulator() {
                                         <h3 className="font-extrabold text-base text-white">
                                             Configure % Stop Loss &amp; Target
                                         </h3>
-                                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[10px] font-bold">
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[0.625rem] font-bold">
                                             BUY (Long Leg)
                                         </span>
                                     </div>
@@ -2303,8 +2303,8 @@ export default function BitcoinSimulator() {
                                                 <span className="absolute right-3 top-2 text-gray-400 font-bold">%</span>
                                             </div>
 
-                                            <div className="text-right font-mono bg-[#141926] px-3 py-1.5 rounded-lg border border-[#262e42] text-[11px]">
-                                                <span className="text-gray-400 block text-[10px]">Trigger Price</span>
+                                            <div className="text-right font-mono bg-[#141926] px-3 py-1.5 rounded-lg border border-[#262e42] text-[0.6875rem]">
+                                                <span className="text-gray-400 block text-[0.625rem]">Trigger Price</span>
                                                 <strong className="text-rose-400 font-bold">
                                                     {formatMoney(
                                                         (activeBuyLegForSl.entryPrice || 100) * (1 - legSlPctInput / 100),
@@ -2315,7 +2315,7 @@ export default function BitcoinSimulator() {
                                         </div>
 
                                         {/* Quick Presets */}
-                                        <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                        <div className="flex items-center gap-1.5 flex-wrap text-[0.6875rem]">
                                             <span className="text-gray-400">Quick SL Presets:</span>
                                             {[10, 20, 25, 35, 50, 75].map((pct) => (
                                                 <button
@@ -2371,8 +2371,8 @@ export default function BitcoinSimulator() {
                                                 <span className="absolute right-3 top-2 text-gray-400 font-bold">%</span>
                                             </div>
 
-                                            <div className="text-right font-mono bg-[#141926] px-3 py-1.5 rounded-lg border border-[#262e42] text-[11px]">
-                                                <span className="text-gray-400 block text-[10px]">Target Price</span>
+                                            <div className="text-right font-mono bg-[#141926] px-3 py-1.5 rounded-lg border border-[#262e42] text-[0.6875rem]">
+                                                <span className="text-gray-400 block text-[0.625rem]">Target Price</span>
                                                 <strong className="text-emerald-400 font-bold">
                                                     {formatMoney(
                                                         (activeBuyLegForSl.entryPrice || 100) * (1 + legTpPctInput / 100),
@@ -2382,7 +2382,7 @@ export default function BitcoinSimulator() {
                                             </div>
                                         </div>
 
-                                        <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                        <div className="flex items-center gap-1.5 flex-wrap text-[0.6875rem]">
                                             <span className="text-gray-400">Quick Target Presets:</span>
                                             {[25, 50, 75, 100, 150, 200].map((pct) => (
                                                 <button

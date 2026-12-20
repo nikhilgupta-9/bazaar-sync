@@ -29,7 +29,7 @@ export default function OrderFlowBadge({ id, active = false, isDark = true, size
     if (vis.badge) {
         content = (
             <span
-                className={`${isSm ? "text-[8px]" : "text-[9px]"} font-extrabold tracking-tight leading-none`}
+                className={`${isSm ? "text-[0.5rem]" : "text-[0.5625rem]"} font-extrabold tracking-tight leading-none`}
                 style={{ color: active ? "#ffffff" : fg }}
             >
                 {vis.badge}

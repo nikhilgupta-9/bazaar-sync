@@ -42,7 +42,7 @@ export default function SlTgModal({ leg, symbol, draft, onDraftChange, onClose, 
                     </button>
                 </div>
                 <div className="mb-4 text-xs text-gray-500 dark:text-gray-400">
-                    <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${leg.action === "buy" ? "bg-emerald-500" : "bg-rose-500"}`}>
+                    <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[0.625rem] font-bold text-white ${leg.action === "buy" ? "bg-emerald-500" : "bg-rose-500"}`}>
                         {leg.action === "buy" ? "BUY" : "SELL"}
                     </span>
                     {symbol} {leg.strike} {leg.type} · Entry {formatPrice(leg.premium)} · Lot {leg.lotSize ?? "1 (unknown)"} × {leg.qty}
@@ -57,7 +57,7 @@ export default function SlTgModal({ leg, symbol, draft, onDraftChange, onClose, 
                     placeholder="e.g. 30"
                     className="mb-1 w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 outline-none focus:border-rose-500 transition"
                 />
-                <div className="mb-3 text-[11px] text-gray-400 dark:text-gray-500">
+                <div className="mb-3 text-[0.6875rem] text-gray-400 dark:text-gray-500">
                     {slAmount != null ? `≈ ${formatPrice(slAmount)} loss on this leg triggers it` : "% of this leg's own entry notional"}
                 </div>
 
@@ -70,11 +70,11 @@ export default function SlTgModal({ leg, symbol, draft, onDraftChange, onClose, 
                     placeholder="e.g. 50"
                     className="mb-1 w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 outline-none focus:border-emerald-500 transition"
                 />
-                <div className="mb-4 text-[11px] text-gray-400 dark:text-gray-500">
+                <div className="mb-4 text-[0.6875rem] text-gray-400 dark:text-gray-500">
                     {tgAmount != null ? `≈ ${formatPrice(tgAmount)} profit on this leg triggers it` : "% of this leg's own entry notional"}
                 </div>
 
-                <div className="mb-4 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/50 p-2.5 text-[11px] text-blue-700 dark:text-blue-300">{footerCopy}</div>
+                <div className="mb-4 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/50 p-2.5 text-[0.6875rem] text-blue-700 dark:text-blue-300">{footerCopy}</div>
 
                 <div className="flex justify-end gap-2">
                     <button onClick={onClose} className="rounded-xl border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition">

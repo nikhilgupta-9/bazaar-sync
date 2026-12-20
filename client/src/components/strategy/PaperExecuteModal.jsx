@@ -104,7 +104,7 @@ export default function PaperExecuteModal({ isOpen, onClose, symbol, legs, lotSi
                                     >
                                         <div className="flex items-center gap-2">
                                             <span
-                                                className={`font-bold px-1.5 py-0.5 rounded text-[10px] ${
+                                                className={`font-bold px-1.5 py-0.5 rounded text-[0.625rem] ${
                                                     leg.action === "buy" ? "bg-blue-100 text-blue-700" : "bg-amber-100 text-amber-700"
                                                 }`}
                                             >

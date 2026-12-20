@@ -163,12 +163,12 @@ export default function IntradayChart({ symbol, mode, legs, selectedExpiry }) {
     return (
         <div>
             {isHistorical && (
-                <div className="mb-2 rounded-md bg-amber-50 px-3 py-1.5 text-[11px] text-amber-700">
+                <div className="mb-2 rounded-md bg-amber-50 px-3 py-1.5 text-[0.6875rem] text-amber-700">
                     Market closed — showing the last trading day ({tradeDate}), not live.
                 </div>
             )}
             {showStrategy && !legs.length && (
-                <div className="mb-2 rounded-md bg-gray-50 px-3 py-1.5 text-[11px] text-gray-500">
+                <div className="mb-2 rounded-md bg-gray-50 px-3 py-1.5 text-[0.6875rem] text-gray-500">
                     Add legs to see the strategy's approximate P&L over the day (repriced from each leg's entry IV — not exact).
                 </div>
             )}

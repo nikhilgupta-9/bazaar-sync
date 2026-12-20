@@ -21,14 +21,14 @@ export default function DashboardMockup({ variant = 0, className = "" }) {
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: "#eb090b" }} />
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: "#f5a623" }} />
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: "#0be55c" }} />
-                <div className="ml-3 flex-1 rounded-md px-3 py-1 text-[11px]" style={{ background: "var(--landing-track)", color: "var(--landing-text-muted)" }}>
+                <div className="ml-3 flex-1 rounded-md px-3 py-1 text-[0.6875rem]" style={{ background: "var(--landing-track)", color: "var(--landing-text-muted)" }}>
                     app.bazaarsync.com
                 </div>
             </div>
 
             {/* mini option-chain style body */}
             <div className="p-4">
-                <div className="mb-3 flex items-center justify-between text-[11px]" style={{ color: "var(--landing-text-muted)" }}>
+                <div className="mb-3 flex items-center justify-between text-[0.6875rem]" style={{ color: "var(--landing-text-muted)" }}>
                     <span>NIFTY 24,850.75</span>
                     <span style={{ color: "#0be55c" }}>▲ 0.42%</span>
                 </div>
@@ -38,7 +38,7 @@ export default function DashboardMockup({ variant = 0, className = "" }) {
                             <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: "var(--landing-track)" }}>
                                 <div className="ml-auto h-full rounded-full" style={{ width: `${b.ce}%`, background: "rgba(11,229,92,0.6)" }} />
                             </div>
-                            <div className="w-10 shrink-0 text-center text-[10px] font-semibold" style={{ color: "var(--landing-text-muted)" }}>
+                            <div className="w-10 shrink-0 text-center text-[0.625rem] font-semibold" style={{ color: "var(--landing-text-muted)" }}>
                                 {24600 + i * 50}
                             </div>
                             <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: "var(--landing-track)" }}>

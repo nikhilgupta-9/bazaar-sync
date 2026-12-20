@@ -197,7 +197,7 @@ function OptionChainSkeletonRows({ rowCount = 14 }) {
                             <div className="flex items-center justify-center gap-1">
                                 <SkeletonBone className={`h-4 w-16 ${isAtmRow ? "bg-amber-500/30 border border-amber-500/50" : "bg-amber-500/20"}`} />
                                 {isAtmRow && (
-                                    <span className="text-[8px] px-1 py-0.2 rounded bg-emerald-500/30 text-emerald-300 font-extrabold uppercase animate-pulse">
+                                    <span className="text-[0.5rem] px-1 py-0.2 rounded bg-emerald-500/30 text-emerald-300 font-extrabold uppercase animate-pulse">
                                         ATM
                                     </span>
                                 )}
@@ -1277,18 +1277,18 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     {historical ? "Crypto Options Backtester" : "Crypto Strategy Builder"}
                                 </h1>
                                 {historical ? (
-                                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 shadow-xs">
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/40 text-[0.625rem] font-bold uppercase tracking-wider inline-flex items-center gap-1 shadow-xs">
                                         <FiClock size={10} />
                                         <span>Historical Replay</span>
                                     </span>
                                 ) : (
-                                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-black uppercase tracking-wider inline-flex items-center gap-1 shadow-xs">
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[0.5625rem] font-black uppercase tracking-wider inline-flex items-center gap-1 shadow-xs">
                                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping shrink-0" />
                                         <span>LIVE CRYPTO FEED</span>
                                     </span>
                                 )}
                             </div>
-                            <div className="text-[10px] text-gray-400 font-medium">
+                            <div className="text-[0.625rem] text-gray-400 font-medium">
                                 {historical
                                     ? "Real 1-min crypto history • Payoff & Greeks at any past minute"
                                     : "Bazaar Sync Crypto Feed • Real-Time Greeks & Payoff"}
@@ -1345,7 +1345,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                 <span className={coin.color}>{coin.icon}</span>
                                 <span>{coin.symbol}</span>
                                 {coin.badge && (
-                                    <span className="text-[9px] px-1 py-0.2 rounded bg-amber-500 text-black font-extrabold">
+                                    <span className="text-[0.5625rem] px-1 py-0.2 rounded bg-amber-500 text-black font-extrabold">
                                         {coin.badge}
                                     </span>
                                 )}
@@ -1378,7 +1378,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     {currentExpiryObj?.label || selectedExpiry || "Select Expiry"}
                                 </span>
                                 {currentExpiryIndex >= 0 && (
-                                    <span className={`text-[10px] px-1.5 py-0.2 rounded font-extrabold border ${getMaturityBadge(currentExpiryIndex, currentExpiryObj).color}`}>
+                                    <span className={`text-[0.625rem] px-1.5 py-0.2 rounded font-extrabold border ${getMaturityBadge(currentExpiryIndex, currentExpiryObj).color}`}>
                                         {getMaturityBadge(currentExpiryIndex, currentExpiryObj).tag}
                                     </span>
                                 )}
@@ -1401,12 +1401,12 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                         {/* Dropdown Menu displaying all Delta maturities */}
                         {expiryDropdownOpen && (
                             <div className="absolute left-0 mt-1.5 w-80 bg-[#111420] border border-[#2b344a] rounded-xl shadow-2xl p-2 z-40 animate-in fade-in zoom-in-95 duration-100">
-                                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[#1f2638] text-[11px]">
+                                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[#1f2638] text-[0.6875rem]">
                                     <span className="font-extrabold text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
                                         <FiCalendar size={12} className="text-amber-400" />
                                         Crypto Expiries
                                     </span>
-                                    <span className="text-[10px] text-gray-400 font-mono">
+                                    <span className="text-[0.625rem] text-gray-400 font-mono">
                                         {chainData.expiries?.length || 0} Maturities
                                     </span>
                                 </div>
@@ -1431,13 +1431,13 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     }`}
                                                 >
                                                     <div className="flex items-center gap-2">
-                                                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-extrabold border ${badge.color}`}>
+                                                        <span className={`text-[0.625rem] px-1.5 py-0.5 rounded font-extrabold border ${badge.color}`}>
                                                             {badge.tag}
                                                         </span>
                                                         <span className="font-mono font-semibold">{exp.label}</span>
                                                     </div>
                                                     <div className="flex items-center gap-2">
-                                                        <span className="text-[10px] text-gray-400 font-mono">
+                                                        <span className="text-[0.625rem] text-gray-400 font-mono">
                                                             {exp.dte != null ? `${exp.dte} DTE` : ""}
                                                         </span>
                                                         {isSelected && <FiCheck size={14} className="text-amber-400" />}
@@ -1450,7 +1450,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     )}
                                 </div>
 
-                                <div className="px-2.5 py-1.5 border-t border-[#1f2638] text-[10px] text-gray-400 flex items-center justify-between">
+                                <div className="px-2.5 py-1.5 border-t border-[#1f2638] text-[0.625rem] text-gray-400 flex items-center justify-between">
                                     <span>Settles at 5:30 PM IST (12:00 UTC)</span>
                                     <span className="text-amber-400 font-mono font-bold">Delta Ex</span>
                                 </div>
@@ -1469,14 +1469,14 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                             }`}
                             title="Crypto Perpetual Futures (Long/Short 100x)"
                         >
-                            <span className="px-1.5 py-0.2 rounded bg-purple-500/30 text-purple-300 text-[10px] font-black uppercase">
+                            <span className="px-1.5 py-0.2 rounded bg-purple-500/30 text-purple-300 text-[0.625rem] font-black uppercase">
                                 FUT
                             </span>
                             <span className="font-mono">
                                 {formatMoney(chainData.futurePrice || chainData.spotPrice, 1)}
                             </span>
                             {chainData.futureBasis != null && (
-                                <span className={`text-[10px] font-mono hidden sm:inline ${
+                                <span className={`text-[0.625rem] font-mono hidden sm:inline ${
                                     chainData.futureBasis >= 0 ? "text-emerald-400" : "text-rose-400"
                                 }`}>
                                     ({chainData.futureBasis >= 0 ? "+" : ""}{formatMoney(chainData.futureBasis, 1)})
@@ -1493,17 +1493,17 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <span className="font-extrabold text-xs text-white">
                                                 {chainData.futureSymbol || `${selectedCoin}USD`} Perpetual
                                             </span>
-                                            <span className="text-[9px] px-1 py-0.2 rounded bg-purple-500/30 text-purple-300 font-bold">
+                                            <span className="text-[0.5625rem] px-1 py-0.2 rounded bg-purple-500/30 text-purple-300 font-bold">
                                                 100x
                                             </span>
                                         </div>
-                                        <div className="text-[10px] text-gray-400">Bazaar Sync Crypto Derivatives</div>
+                                        <div className="text-[0.625rem] text-gray-400">Bazaar Sync Crypto Derivatives</div>
                                     </div>
                                     <div className="text-right">
                                         <div className="font-mono font-bold text-xs text-purple-300">
                                             {formatMoney(chainData.futurePrice || chainData.spotPrice, 2)}
                                         </div>
-                                        <div className={`text-[10px] font-mono ${
+                                        <div className={`text-[0.625rem] font-mono ${
                                             (chainData.future24hChange || chainData.spot24hChange) >= 0 ? "text-emerald-400" : "text-rose-400"
                                         }`}>
                                             {(chainData.future24hChange || chainData.spot24hChange) >= 0 ? "+" : ""}
@@ -1512,21 +1512,21 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-[#0c0f18] p-2 rounded-lg border border-[#1d2335]">
+                                <div className="grid grid-cols-2 gap-2 text-[0.6875rem] font-mono bg-[#0c0f18] p-2 rounded-lg border border-[#1d2335]">
                                     <div>
-                                        <span className="text-gray-400 text-[10px] block">Basis (Fut - Spot)</span>
+                                        <span className="text-gray-400 text-[0.625rem] block">Basis (Fut - Spot)</span>
                                         <span className={chainData.futureBasis >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
                                             {chainData.futureBasis != null ? formatMoney(chainData.futureBasis, 2) : "—"}
                                         </span>
                                     </div>
                                     <div>
-                                        <span className="text-gray-400 text-[10px] block">Delta & Leverage</span>
+                                        <span className="text-gray-400 text-[0.625rem] block">Delta & Leverage</span>
                                         <span className="text-white font-bold">Δ ±1.0 • 100x</span>
                                     </div>
                                 </div>
 
                                 <div className="space-y-1.5 pt-1">
-                                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
+                                    <span className="text-[0.625rem] font-bold text-gray-400 uppercase tracking-wider block">
                                         Add Future Leg to Strategy:
                                     </span>
                                     <div className="grid grid-cols-2 gap-2">
@@ -1551,7 +1551,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     </div>
                                 </div>
 
-                                <div className="text-[10px] text-gray-400 bg-purple-950/20 p-2 rounded border border-purple-500/20">
+                                <div className="text-[0.625rem] text-gray-400 bg-purple-950/20 p-2 rounded border border-purple-500/20">
                                     💡 Combine Futures with Options for Covered Calls, Protective Puts & Delta Neutral spreads.
                                 </div>
                             </div>
@@ -1566,7 +1566,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                     >
                         <FiZap size={13} className="text-amber-400 animate-pulse" />
                         <span>Ready-Made</span>
-                        <span className="text-[9px] px-1 py-0.2 rounded bg-amber-500 text-black font-extrabold">
+                        <span className="text-[0.5625rem] px-1 py-0.2 rounded bg-amber-500 text-black font-extrabold">
                             18+
                         </span>
                     </button>
@@ -1604,7 +1604,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                     {/* Real-time Rupee Rate Pill */}
                     <div
                         onClick={fetchInrRate}
-                        className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#141926] border border-emerald-500/30 text-[11px] font-mono cursor-pointer hover:border-emerald-400/60 transition-all"
+                        className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#141926] border border-emerald-500/30 text-[0.6875rem] font-mono cursor-pointer hover:border-emerald-400/60 transition-all"
                         title={`Live FX Rate: 1 USD = ₹${usdtInrRate.toFixed(2)} (Click to refresh)`}
                     >
                         <span className="text-gray-400">1$ =</span>
@@ -1731,7 +1731,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         </div>
 
                                         {/* Day of week headers */}
-                                        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-gray-400 mb-1">
+                                        <div className="grid grid-cols-7 gap-1 text-center text-[0.625rem] font-bold text-gray-400 mb-1">
                                             {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d, i) => (
                                                 <div key={d} className={i >= 5 ? "text-rose-400/80" : ""}>{d}</div>
                                             ))}
@@ -1767,12 +1767,12 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     >
                                                         <span>{cell.day}</span>
                                                         {cell.isWeekend && !isSelected && (
-                                                            <span className="absolute -top-1 -right-0.5 rounded px-0.5 text-[7px] font-extrabold uppercase text-rose-400 bg-rose-950/90 border border-rose-900/50 leading-none">
+                                                            <span className="absolute -top-1 -right-0.5 rounded px-0.5 text-[0.4375rem] font-extrabold uppercase text-rose-400 bg-rose-950/90 border border-rose-900/50 leading-none">
                                                                 OFF
                                                             </span>
                                                         )}
                                                         {cell.isExpiry && !isSelected && !cell.isWeekend && (
-                                                            <span className="absolute -top-1 -right-0.5 rounded px-0.5 text-[7px] font-extrabold uppercase text-emerald-300 bg-emerald-950 border border-emerald-800 leading-none">
+                                                            <span className="absolute -top-1 -right-0.5 rounded px-0.5 text-[0.4375rem] font-extrabold uppercase text-emerald-300 bg-emerald-950 border border-emerald-800 leading-none">
                                                                 EXP
                                                             </span>
                                                         )}
@@ -1782,7 +1782,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         </div>
 
                                         {/* Legend & Manual Input */}
-                                        <div className="mt-2.5 pt-2 border-t border-[#1f2638] flex items-center justify-between text-[10px] text-gray-400">
+                                        <div className="mt-2.5 pt-2 border-t border-[#1f2638] flex items-center justify-between text-[0.625rem] text-gray-400">
                                             <div className="flex items-center gap-2">
                                                 <span className="flex items-center gap-1">
                                                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -1806,7 +1806,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     setHistDate(e.target.value);
                                                     setShowCalendarModal(false);
                                                 }}
-                                                className="bg-transparent font-mono text-[10px] text-amber-300 outline-none w-20 [color-scheme:dark]"
+                                                className="bg-transparent font-mono text-[0.625rem] text-amber-300 outline-none w-20 [color-scheme:dark]"
                                             />
                                         </div>
                                     </div>
@@ -1851,7 +1851,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                             ))}
                         </ThemeSelect>
 
-                        <span className="ml-auto text-[11px] text-gray-500">
+                        <span className="ml-auto text-[0.6875rem] text-gray-500">
                             Source: Historical mark price (1-min) · IV/Greeks solved from mark · bid/ask/OI not recorded
                         </span>
                     </div>
@@ -1918,7 +1918,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             {CRYPTO_COINS.find((c) => c.symbol === selectedCoin)?.icon || "₿"}
                                         </span>
                                         <span className="font-extrabold text-white font-mono">{selectedCoin}/USDT</span>
-                                        <span className="text-[10px] text-gray-400 font-semibold">Perpetual</span>
+                                        <span className="text-[0.625rem] text-gray-400 font-semibold">Perpetual</span>
                                     </div>
                                     <div
                                         className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
@@ -1930,7 +1930,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         }`}
                                     >
                                         <span>${formatNumber(chainData.spotPrice, 2)}</span>
-                                        <span className={`text-[10px] ${chainData.spot24hChange >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                                        <span className={`text-[0.625rem] ${chainData.spot24hChange >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                             {chainData.spot24hChange >= 0 ? "+" : ""}{chainData.spot24hChange.toFixed(2)}%
                                         </span>
                                     </div>
@@ -1950,7 +1950,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         <button
                                             key={tf.val}
                                             onClick={() => setChartInterval(tf.val)}
-                                            className={`px-2 py-1 text-[11px] font-bold rounded transition-all ${
+                                            className={`px-2 py-1 text-[0.6875rem] font-bold rounded transition-all ${
                                                 chartInterval === tf.val
                                                     ? "bg-amber-500 text-black font-bold shadow-sm"
                                                     : "text-gray-400 hover:text-gray-200 hover:bg-[#1a2030]"
@@ -1971,7 +1971,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         <button
                                             key={style.val}
                                             onClick={() => setChartStyle(style.val)}
-                                            className={`px-2 py-1 text-[11px] font-semibold rounded transition-all ${
+                                            className={`px-2 py-1 text-[0.6875rem] font-semibold rounded transition-all ${
                                                 chartStyle === style.val
                                                     ? "bg-amber-950/60 text-amber-200 border border-amber-500/40"
                                                     : "text-gray-400 hover:text-gray-200 hover:bg-[#1a2030]"
@@ -1984,7 +1984,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                             </div>
 
                             {/* Indicators Quick Ribbon */}
-                            <div className="bg-[#11141f] px-3.5 py-1.5 border-b border-[#1f2535] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="bg-[#11141f] px-3.5 py-1.5 border-b border-[#1f2535] flex flex-wrap items-center justify-between gap-2 text-[0.6875rem]">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="text-gray-400 font-semibold flex items-center gap-1">
                                         <FiActivity size={12} className="text-amber-400" />
@@ -2003,7 +2003,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <button
                                                 key={ind.id}
                                                 onClick={() => toggleStudy(ind.id)}
-                                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-all ${
+                                                className={`px-2 py-0.5 rounded-md text-[0.625rem] font-bold border transition-all ${
                                                     active
                                                         ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm"
                                                         : "bg-[#0b0e14] text-gray-400 border-[#252b3d] hover:border-gray-600 hover:text-gray-200"
@@ -2015,7 +2015,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     })}
                                 </div>
 
-                                <div className="flex items-center gap-1.5 text-[10px] text-gray-400">
+                                <div className="flex items-center gap-1.5 text-[0.625rem] text-gray-400">
                                     <span className="px-2 py-0.5 rounded bg-amber-950/30 text-amber-300 border border-amber-500/30 font-medium">
                                         🛠 All Drawing Tools & Indicators active via TradingView
                                     </span>
@@ -2061,7 +2061,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     <span className="font-mono font-extrabold text-white text-sm">
                                         ${formatNumber(chainData.spotPrice, 2)}
                                     </span>
-                                    <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                                    <span className={`text-[0.625rem] font-bold px-1.5 py-0.2 rounded ${
                                         chainData.spot24hChange >= 0 ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"
                                     }`}>
                                         {chainData.spot24hChange >= 0 ? "+" : ""}{Number(chainData.spot24hChange || 0).toFixed(2)}%
@@ -2075,7 +2075,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     <div className="w-24 h-3 rounded bg-gray-700/50" />
                                 </div>
                             ) : (
-                                <div className="hidden sm:flex items-center gap-1.5 text-gray-400 text-[11px] bg-[#0b0e14] px-2.5 py-1 rounded-lg border border-[#1f2535]">
+                                <div className="hidden sm:flex items-center gap-1.5 text-gray-400 text-[0.6875rem] bg-[#0b0e14] px-2.5 py-1 rounded-lg border border-[#1f2535]">
                                     <FiClock size={12} className="text-amber-400" />
                                     <span>Time to Expiry:</span>
                                     <strong className="text-amber-300 font-mono">
@@ -2086,7 +2086,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
                             {/* Feed Status & Manual Refresh Trigger */}
                             <div className="flex items-center gap-1.5">
-                                <div className={`hidden md:flex items-center gap-1.5 text-[10px] font-mono px-2 py-1 rounded-lg border transition-all ${
+                                <div className={`hidden md:flex items-center gap-1.5 text-[0.625rem] font-mono px-2 py-1 rounded-lg border transition-all ${
                                     loading
                                         ? "text-amber-300 bg-amber-950/40 border-amber-500/40 animate-pulse"
                                         : "text-emerald-400 bg-emerald-950/30 border-emerald-500/30"
@@ -2115,7 +2115,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                         ref={chainTableContainerRef}
                         className="flex-1 overflow-x-auto overflow-y-auto max-h-[720px] custom-scrollbar select-none"
                     >
-                        <table className="w-full text-center border-collapse text-[11px]">
+                        <table className="w-full text-center border-collapse text-[0.6875rem]">
                             {/* Table Header Columns */}
                             <thead className="sticky top-0 z-20 bg-[#171c2b] text-gray-400 font-semibold border-b border-[#262d42]">
                                 <tr>
@@ -2168,7 +2168,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 <td colSpan={historical ? 5 : 15} className="py-2.5 px-4 font-sans">
                                                     <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                                                         <div className="flex items-center gap-2.5 flex-wrap">
-                                                            <span className="px-2 py-0.5 rounded bg-purple-500/30 text-purple-300 font-extrabold text-[10px] tracking-wider border border-purple-500/50 uppercase">
+                                                            <span className="px-2 py-0.5 rounded bg-purple-500/30 text-purple-300 font-extrabold text-[0.625rem] tracking-wider border border-purple-500/50 uppercase">
                                                                 PERPETUAL FUTURE
                                                             </span>
                                                             <span className="font-bold text-white font-mono">{chainData.futureSymbol || `${selectedCoin}USD`}</span>
@@ -2176,26 +2176,26 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                             <span className="text-gray-400">Mark:</span>
                                                             <span className="font-mono font-bold text-purple-300">{formatMoney(chainData.futurePrice, 2)}</span>
                                                             {chainData.futureBasis != null && (
-                                                                <span className={`text-[11px] font-mono px-1.5 py-0.2 rounded font-semibold ${
+                                                                <span className={`text-[0.6875rem] font-mono px-1.5 py-0.2 rounded font-semibold ${
                                                                     chainData.futureBasis >= 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-rose-500/15 text-rose-400"
                                                                 }`}>
                                                                     Basis: {chainData.futureBasis >= 0 ? "+" : ""}{formatMoney(chainData.futureBasis, 2)}
                                                                 </span>
                                                             )}
-                                                            <span className="text-[10px] text-gray-400 hidden sm:inline">100x Max Leverage • Linear Payoff (Δ ±1.0)</span>
+                                                            <span className="text-[0.625rem] text-gray-400 hidden sm:inline">100x Max Leverage • Linear Payoff (Δ ±1.0)</span>
                                                         </div>
                                                         <div className="flex items-center gap-2">
-                                                            <span className="text-gray-400 text-[11px] hidden md:inline">Trade Future:</span>
+                                                            <span className="text-gray-400 text-[0.6875rem] hidden md:inline">Trade Future:</span>
                                                             <button
                                                                 onClick={() => handleAddFutureLeg("BUY", chainData.futurePrice)}
-                                                                className="px-2.5 py-1 rounded bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-xs"
+                                                                className="px-2.5 py-1 rounded bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold text-[0.6875rem] transition cursor-pointer flex items-center gap-1 shadow-xs"
                                                                 title="Add Long Perpetual Future Leg to Strategy Builder"
                                                             >
                                                                 <span>+ Buy FUT</span>
                                                             </button>
                                                             <button
                                                                 onClick={() => handleAddFutureLeg("SELL", chainData.futurePrice)}
-                                                                className="px-2.5 py-1 rounded bg-rose-600/90 hover:bg-rose-500 text-white font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-xs"
+                                                                className="px-2.5 py-1 rounded bg-rose-600/90 hover:bg-rose-500 text-white font-bold text-[0.6875rem] transition cursor-pointer flex items-center gap-1 shadow-xs"
                                                                 title="Add Short Perpetual Future Leg to Strategy Builder"
                                                             >
                                                                 <span>+ Sell FUT</span>
@@ -2238,7 +2238,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 title="Click to Sell Call at Bid Price"
                                             >
                                                 <div>{row.call?.bidPrice ? formatMoney(row.call.bidPrice, 2) : "—"}</div>
-                                                <div className="text-[9px] text-gray-500">{row.call?.bidIv ? `${row.call.bidIv.toFixed(1)}%` : "-"}</div>
+                                                <div className="text-[0.5625rem] text-gray-500">{row.call?.bidIv ? `${row.call.bidIv.toFixed(1)}%` : "-"}</div>
                                             </td>
                                             )}
 
@@ -2256,18 +2256,18 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         <div className="flex items-center justify-center gap-1">
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleAddLeg(row.call, "BUY", "MARK"); }}
-                                                                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10px] shadow cursor-pointer hover:scale-105 active:scale-95 transition"
+                                                                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[0.625rem] shadow cursor-pointer hover:scale-105 active:scale-95 transition"
                                                             >
                                                                 Buy
                                                             </button>
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleAddLeg(row.call, "SELL", "MARK"); }}
-                                                                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-black text-[10px] shadow cursor-pointer hover:scale-105 active:scale-95 transition"
+                                                                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-black text-[0.625rem] shadow cursor-pointer hover:scale-105 active:scale-95 transition"
                                                             >
                                                                 Sell
                                                             </button>
                                                         </div>
-                                                        <div className="text-[9px] font-mono font-bold text-emerald-300">
+                                                        <div className="text-[0.5625rem] font-mono font-bold text-emerald-300">
                                                             {formatMoney(row.call?.markPrice, 2)}
                                                         </div>
                                                     </div>
@@ -2275,19 +2275,19 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     <div className="flex items-center justify-between gap-1">
                                                         <div className="text-left">
                                                             <div className="font-bold text-white tracking-tight">{row.call?.markPrice ? formatMoney(row.call.markPrice, 2) : "—"}</div>
-                                                            <div className="text-[9px] text-emerald-400 font-mono">{row.call?.markIv ? `${row.call.markIv.toFixed(1)}%` : "-"}</div>
+                                                            <div className="text-[0.5625rem] text-emerald-400 font-mono">{row.call?.markIv ? `${row.call.markIv.toFixed(1)}%` : "-"}</div>
                                                         </div>
                                                         <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100 transition">
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleAddLeg(row.call, "BUY", "MARK"); }}
-                                                                className="w-4 h-4 rounded text-[9px] font-black bg-emerald-700/80 hover:bg-emerald-500 text-white flex items-center justify-center cursor-pointer shadow-xs active:scale-90"
+                                                                className="w-4 h-4 rounded text-[0.5625rem] font-black bg-emerald-700/80 hover:bg-emerald-500 text-white flex items-center justify-center cursor-pointer shadow-xs active:scale-90"
                                                                 title="Quick Buy Call"
                                                             >
                                                                 B
                                                             </button>
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleAddLeg(row.call, "SELL", "MARK"); }}
-                                                                className="w-4 h-4 rounded text-[9px] font-black bg-rose-700/80 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer shadow-xs active:scale-90"
+                                                                className="w-4 h-4 rounded text-[0.5625rem] font-black bg-rose-700/80 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer shadow-xs active:scale-90"
                                                                 title="Quick Sell Call"
                                                             >
                                                                 S
@@ -2304,7 +2304,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 title="Click to Buy Call at Ask Price"
                                             >
                                                 <div>{row.call?.askPrice ? formatMoney(row.call.askPrice, 2) : "—"}</div>
-                                                <div className="text-[9px] text-gray-500">{row.call?.askIv ? `${row.call.askIv.toFixed(1)}%` : "-"}</div>
+                                                <div className="text-[0.5625rem] text-gray-500">{row.call?.askIv ? `${row.call.askIv.toFixed(1)}%` : "-"}</div>
                                             </td>
                                             )}
                                             {!historical && (
@@ -2337,7 +2337,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         {row.strike.toLocaleString()}
                                                     </span>
                                                     {isAtm && (
-                                                        <span className="mt-0.5 px-2 py-0.2 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-400/60 text-[8px] font-black tracking-wider uppercase inline-flex items-center gap-1 shadow-xs animate-pulse">
+                                                        <span className="mt-0.5 px-2 py-0.2 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-400/60 text-[0.5rem] font-black tracking-wider uppercase inline-flex items-center gap-1 shadow-xs animate-pulse">
                                                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                                                             ATM
                                                         </span>
@@ -2370,7 +2370,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 title="Click to Sell Put at Bid Price"
                                             >
                                                 <div>{row.put?.bidPrice ? formatMoney(row.put.bidPrice, 2) : "—"}</div>
-                                                <div className="text-[9px] text-gray-500">{row.put?.bidIv ? `${row.put.bidIv.toFixed(1)}%` : "-"}</div>
+                                                <div className="text-[0.5625rem] text-gray-500">{row.put?.bidIv ? `${row.put.bidIv.toFixed(1)}%` : "-"}</div>
                                             </td>
                                             )}
 
@@ -2388,18 +2388,18 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         <div className="flex items-center justify-center gap-1">
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleAddLeg(row.put, "BUY", "MARK"); }}
-                                                                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10px] shadow cursor-pointer hover:scale-105 active:scale-95 transition"
+                                                                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[0.625rem] shadow cursor-pointer hover:scale-105 active:scale-95 transition"
                                                             >
                                                                 Buy
                                                             </button>
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleAddLeg(row.put, "SELL", "MARK"); }}
-                                                                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-black text-[10px] shadow cursor-pointer hover:scale-105 active:scale-95 transition"
+                                                                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-black text-[0.625rem] shadow cursor-pointer hover:scale-105 active:scale-95 transition"
                                                             >
                                                                 Sell
                                                             </button>
                                                         </div>
-                                                        <div className="text-[9px] font-mono font-bold text-rose-300">
+                                                        <div className="text-[0.5625rem] font-mono font-bold text-rose-300">
                                                             {formatMoney(row.put?.markPrice, 2)}
                                                         </div>
                                                     </div>
@@ -2408,14 +2408,14 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100 transition">
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleAddLeg(row.put, "BUY", "MARK"); }}
-                                                                className="w-4 h-4 rounded text-[9px] font-black bg-emerald-700/80 hover:bg-emerald-500 text-white flex items-center justify-center cursor-pointer shadow-xs active:scale-90"
+                                                                className="w-4 h-4 rounded text-[0.5625rem] font-black bg-emerald-700/80 hover:bg-emerald-500 text-white flex items-center justify-center cursor-pointer shadow-xs active:scale-90"
                                                                 title="Quick Buy Put"
                                                             >
                                                                 B
                                                             </button>
                                                             <button
                                                                 onClick={(e) => { e.stopPropagation(); handleAddLeg(row.put, "SELL", "MARK"); }}
-                                                                className="w-4 h-4 rounded text-[9px] font-black bg-rose-700/80 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer shadow-xs active:scale-90"
+                                                                className="w-4 h-4 rounded text-[0.5625rem] font-black bg-rose-700/80 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer shadow-xs active:scale-90"
                                                                 title="Quick Sell Put"
                                                             >
                                                                 S
@@ -2423,7 +2423,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         </div>
                                                         <div className="text-right">
                                                             <div className="font-bold text-white tracking-tight">{row.put?.markPrice ? formatMoney(row.put.markPrice, 2) : "—"}</div>
-                                                            <div className="text-[9px] text-rose-400 font-mono">{row.put?.markIv ? `${row.put.markIv.toFixed(1)}%` : "-"}</div>
+                                                            <div className="text-[0.5625rem] text-rose-400 font-mono">{row.put?.markIv ? `${row.put.markIv.toFixed(1)}%` : "-"}</div>
                                                         </div>
                                                     </div>
                                                 )}
@@ -2436,7 +2436,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 title="Click to Buy Put at Ask Price"
                                             >
                                                 <div>{row.put?.askPrice ? formatMoney(row.put.askPrice, 2) : "—"}</div>
-                                                <div className="text-[9px] text-gray-500">{row.put?.askIv ? `${row.put.askIv.toFixed(1)}%` : "-"}</div>
+                                                <div className="text-[0.5625rem] text-gray-500">{row.put?.askIv ? `${row.put.askIv.toFixed(1)}%` : "-"}</div>
                                             </td>
                                             )}
                                             {!historical && (
@@ -2562,10 +2562,10 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             </div>
                                             <div>
                                                 <div className="font-bold text-white">{user?.name || user?.email?.split("@")[0] || "Trader"}</div>
-                                                <div className="text-[10px] text-gray-400 font-mono">Demo Capital: $${formatMoney(demoBalance, 0)}</div>
+                                                <div className="text-[0.625rem] text-gray-400 font-mono">Demo Capital: $${formatMoney(demoBalance, 0)}</div>
                                             </div>
                                         </div>
-                                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[0.625rem] font-bold">
                                             Connected
                                         </span>
                                     </div>
@@ -2574,14 +2574,14 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                 {/* 1-Click Delta Popular Strategy Presets & Perpetual Futures */}
                                 <div className="space-y-2.5">
                                     <div className="flex items-center justify-between">
-                                        <span className="font-extrabold text-gray-200 flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
+                                        <span className="font-extrabold text-gray-200 flex items-center gap-1.5 uppercase tracking-wider text-[0.6875rem]">
                                             <FiZap size={13} className="text-amber-400" />
                                             <span>Delta Ready-Made Strategies</span>
                                         </span>
                                         <button
                                             type="button"
                                             onClick={() => setReadyMadeModalOpen(true)}
-                                            className="text-[10px] text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
+                                            className="text-[0.625rem] text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
                                         >
                                             <span>View All (18+)</span>
                                             <FiArrowRight size={11} />
@@ -2591,17 +2591,17 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     {/* Quick Trade Delta Perpetual Future banner */}
                                     <div className="p-2.5 rounded-xl bg-gradient-to-r from-purple-950/40 via-[#151928] to-indigo-950/40 border border-purple-500/30 flex items-center justify-between gap-2">
                                         <div className="flex items-center gap-2">
-                                            <span className="px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-300 font-black text-[9px] uppercase border border-purple-500/40">FUT</span>
+                                            <span className="px-1.5 py-0.5 rounded bg-purple-500/30 text-purple-300 font-black text-[0.5625rem] uppercase border border-purple-500/40">FUT</span>
                                             <div>
                                                  <div className="font-bold text-white text-xs">{chainData.futureSymbol || `${selectedCoin}USD`} Perpetual</div>
-                                                 <div className="text-[10px] text-gray-400 font-mono">100x Max • {formatMoney(chainData.futurePrice || chainData.spotPrice, 2)}</div>
+                                                 <div className="text-[0.625rem] text-gray-400 font-mono">100x Max • {formatMoney(chainData.futurePrice || chainData.spotPrice, 2)}</div>
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-1.5">
                                             <button
                                                 type="button"
                                                 onClick={() => handleAddFutureLeg("BUY", chainData.futurePrice)}
-                                                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] transition cursor-pointer"
+                                                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[0.625rem] transition cursor-pointer"
                                                 title="Add Long Perpetual Future Leg"
                                             >
                                                 + Long
@@ -2609,7 +2609,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <button
                                                 type="button"
                                                 onClick={() => handleAddFutureLeg("SELL", chainData.futurePrice)}
-                                                className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-[10px] transition cursor-pointer"
+                                                className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-[0.625rem] transition cursor-pointer"
                                                 title="Add Short Perpetual Future Leg"
                                             >
                                                 + Short
@@ -2644,8 +2644,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     <span>Bull Call Spread</span>
                                                     <FiTrendingUp size={13} className="text-emerald-400" />
                                                 </div>
-                                                <div className="text-[10px] text-gray-400 mt-0.5 font-mono">Buy ATM + Sell OTM Call</div>
-                                                <span className="inline-block mt-1 text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 font-bold">
+                                                <div className="text-[0.625rem] text-gray-400 mt-0.5 font-mono">Buy ATM + Sell OTM Call</div>
+                                                <span className="inline-block mt-1 text-[0.5625rem] px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 font-bold">
                                                     Bullish • Debit Spread
                                                 </span>
                                             </button>
@@ -2659,8 +2659,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     <span>Bear Put Spread</span>
                                                     <FiTrendingDown size={13} className="text-rose-400" />
                                                 </div>
-                                                <div className="text-[10px] text-gray-400 mt-0.5 font-mono">Buy ATM + Sell OTM Put</div>
-                                                <span className="inline-block mt-1 text-[9px] px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-400 font-bold">
+                                                <div className="text-[0.625rem] text-gray-400 mt-0.5 font-mono">Buy ATM + Sell OTM Put</div>
+                                                <span className="inline-block mt-1 text-[0.5625rem] px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-400 font-bold">
                                                     Bearish • Debit Spread
                                                 </span>
                                             </button>
@@ -2674,8 +2674,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     <span>Bull Put Spread</span>
                                                     <FiShield size={13} className="text-emerald-400" />
                                                 </div>
-                                                <div className="text-[10px] text-gray-400 mt-0.5 font-mono">Sell ATM + Buy OTM Put</div>
-                                                <span className="inline-block mt-1 text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 font-bold">
+                                                <div className="text-[0.625rem] text-gray-400 mt-0.5 font-mono">Sell ATM + Buy OTM Put</div>
+                                                <span className="inline-block mt-1 text-[0.5625rem] px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 font-bold">
                                                     Bullish • Credit Spread
                                                 </span>
                                             </button>
@@ -2689,8 +2689,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     <span>Bear Call Spread</span>
                                                     <FiShield size={13} className="text-rose-400" />
                                                 </div>
-                                                <div className="text-[10px] text-gray-400 mt-0.5 font-mono">Sell ATM + Buy OTM Call</div>
-                                                <span className="inline-block mt-1 text-[9px] px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-400 font-bold">
+                                                <div className="text-[0.625rem] text-gray-400 mt-0.5 font-mono">Sell ATM + Buy OTM Call</div>
+                                                <span className="inline-block mt-1 text-[0.5625rem] px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-400 font-bold">
                                                     Bearish • Credit Spread
                                                 </span>
                                             </button>
@@ -2704,8 +2704,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     <span>Long Straddle</span>
                                                     <FiActivity size={13} className="text-amber-400" />
                                                 </div>
-                                                <div className="text-[10px] text-gray-400 mt-0.5 font-mono">Buy ATM Call + Put</div>
-                                                <span className="inline-block mt-1 text-[9px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 font-bold">
+                                                <div className="text-[0.625rem] text-gray-400 mt-0.5 font-mono">Buy ATM Call + Put</div>
+                                                <span className="inline-block mt-1 text-[0.5625rem] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 font-bold">
                                                     Volatility Breakout
                                                 </span>
                                             </button>
@@ -2719,8 +2719,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     <span>Iron Condor</span>
                                                     <FiShield size={13} className="text-purple-400" />
                                                 </div>
-                                                <div className="text-[10px] text-gray-400 mt-0.5 font-mono">4-Leg Range Bound Spread</div>
-                                                <span className="inline-block mt-1 text-[9px] px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-300 font-bold">
+                                                <div className="text-[0.625rem] text-gray-400 mt-0.5 font-mono">4-Leg Range Bound Spread</div>
+                                                <span className="inline-block mt-1 text-[0.5625rem] px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-300 font-bold">
                                                     Neutral • Range Income
                                                 </span>
                                             </button>
@@ -2730,20 +2730,20 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
                                 {/* Custom Option Chain Step Guide */}
                                 <div className="rounded-xl bg-[#0e121b] border border-[#1f2535] p-3.5 space-y-2 text-xs">
-                                    <span className="font-bold text-white text-[11px] uppercase tracking-wider block">
+                                    <span className="font-bold text-white text-[0.6875rem] uppercase tracking-wider block">
                                         Or Build Custom Strategy:
                                     </span>
-                                    <div className="space-y-2 text-gray-400 text-[11px]">
+                                    <div className="space-y-2 text-gray-400 text-[0.6875rem]">
                                         <div className="flex items-center gap-2.5">
-                                            <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 font-bold flex items-center justify-center text-[10px] shrink-0 font-mono">1</span>
+                                            <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 font-bold flex items-center justify-center text-[0.625rem] shrink-0 font-mono">1</span>
                                             <span>Hover over any <strong>Mark Price</strong> on the Option Chain table</span>
                                         </div>
                                         <div className="flex items-center gap-2.5">
-                                            <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 font-bold flex items-center justify-center text-[10px] shrink-0 font-mono">2</span>
+                                            <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 font-bold flex items-center justify-center text-[0.625rem] shrink-0 font-mono">2</span>
                                             <span>Click <strong className="text-emerald-400">Buy</strong> or <strong className="text-rose-400">Sell</strong> to stack legs into your strategy</span>
                                         </div>
                                         <div className="flex items-center gap-2.5">
-                                            <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 font-bold flex items-center justify-center text-[10px] shrink-0 font-mono">3</span>
+                                            <span className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 font-bold flex items-center justify-center text-[0.625rem] shrink-0 font-mono">3</span>
                                             <span>Instant <strong>PnL Payoff Curve, Greeks & Stop Loss</strong> will appear here!</span>
                                         </div>
                                     </div>
@@ -2930,11 +2930,11 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                                     })}
                                                                 </ThemeSelect>
                                                             ) : (
-                                                                <span className="text-[10px] text-purple-400 font-bold">PERP</span>
+                                                                <span className="text-[0.625rem] text-purple-400 font-bold">PERP</span>
                                                             )}
 
                                                             {/* Leverage Badge [200x] / [100x] */}
-                                                            <span className="px-1.5 py-0.5 rounded border border-[#ff9933]/60 bg-[#24170d] text-[#ff9933] text-[10px] font-bold tracking-tight shrink-0">
+                                                            <span className="px-1.5 py-0.5 rounded border border-[#ff9933]/60 bg-[#24170d] text-[#ff9933] text-[0.625rem] font-bold tracking-tight shrink-0">
                                                                 {leg.leverage || currentCoinConfig.leverage || "200x"}
                                                             </span>
                                                         </div>
@@ -2943,7 +2943,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         <div className="flex items-center gap-2.5 shrink-0">
                                                             {/* [M] Market Price badge */}
                                                             <div className="flex items-center gap-1.5 hidden sm:flex">
-                                                                <span className="w-5 h-5 rounded flex items-center justify-center font-bold text-[10px] border border-[#ff9933]/60 bg-[#24170d] text-[#ff9933]">
+                                                                <span className="w-5 h-5 rounded flex items-center justify-center font-bold text-[0.625rem] border border-[#ff9933]/60 bg-[#24170d] text-[#ff9933]">
                                                                     M
                                                                 </span>
                                                                 <span className="text-xs text-gray-300 font-medium font-sans">
@@ -3022,7 +3022,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     {/* 4 Metrics Strip matching screenshot: Max Profit, Max Loss, Reward / Risk, Breakeven */}
                                     <div className="grid grid-cols-4 gap-2 pt-1 border-t border-[#1b202c] text-xs">
                                         <div>
-                                            <span className="text-[11px] text-gray-400 block font-sans">Max Profit</span>
+                                            <span className="text-[0.6875rem] text-gray-400 block font-sans">Max Profit</span>
                                             <strong className="text-xs font-bold text-emerald-400 font-mono">
                                                 {payoffMetrics.isMaxProfitUnlimited ? (
                                                     "Unlimited"
@@ -3033,7 +3033,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         </div>
 
                                         <div>
-                                            <span className="text-[11px] text-gray-400 block font-sans">Max Loss</span>
+                                            <span className="text-[0.6875rem] text-gray-400 block font-sans">Max Loss</span>
                                             <strong className="text-xs font-bold text-rose-400 font-mono">
                                                 {payoffMetrics.isMaxLossUnlimited ? (
                                                     "Unlimited"
@@ -3044,7 +3044,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         </div>
 
                                         <div>
-                                            <span className="text-[11px] text-gray-400 block font-sans">Reward / Risk</span>
+                                            <span className="text-[0.6875rem] text-gray-400 block font-sans">Reward / Risk</span>
                                             <strong className="text-xs font-bold text-gray-200 font-mono">
                                                 {payoffMetrics.rewardRisk === "N/A" || payoffMetrics.rewardRisk === "Unlimited"
                                                     ? "NA"
@@ -3053,7 +3053,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         </div>
 
                                         <div>
-                                            <span className="text-[11px] text-gray-400 block font-sans">Breakeven</span>
+                                            <span className="text-[0.6875rem] text-gray-400 block font-sans">Breakeven</span>
                                             <strong className="text-xs font-bold text-gray-200 font-mono truncate block" title={payoffMetrics.breakevens?.join(", ")}>
                                                 {payoffMetrics.breakevens && payoffMetrics.breakevens.length > 0
                                                     ? payoffMetrics.breakevens.map((b) => Number(b).toFixed(2)).join(", ")
@@ -3103,7 +3103,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     {payoffTab === "chart" && (
                                         <div className="flex flex-col bg-[#0a0d13] rounded-lg border border-[#1b202c] overflow-hidden">
                                             {/* Legend Bar: — On Expiry Date | Current Spot Price 74008.30 | — On Target Date */}
-                                            <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-gray-300 py-2 border-b border-[#1b202c] font-mono">
+                                            <div className="flex flex-wrap items-center justify-center gap-3 text-[0.6875rem] text-gray-300 py-2 border-b border-[#1b202c] font-mono">
                                                 <span className="flex items-center gap-1.5 text-teal-400 font-semibold">
                                                     <span className="w-3.5 h-0.5 bg-teal-400 rounded-full inline-block" />
                                                     <span>On Expiry Date</span>
@@ -3180,7 +3180,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
                                             {/* Target Date Simulator & Vega Stress Test Controls */}
                                             <div className="p-2.5 bg-[#0e111a] border-t border-[#1b202c] space-y-2 text-xs">
-                                                <div className="flex items-center justify-between text-[11px] text-gray-400 font-mono">
+                                                <div className="flex items-center justify-between text-[0.6875rem] text-gray-400 font-mono">
                                                     <span>Target Price: <strong className="text-white">${formatNumber(targetPrice)}</strong></span>
                                                     <span>PnL at Target: <strong className={targetPricePnl >= 0 ? "text-emerald-400" : "text-rose-400"}>{targetPricePnl >= 0 ? "+" : ""}{formatMoney(targetPricePnl, 2)}</strong></span>
                                                 </div>
@@ -3199,7 +3199,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
                                     {/* TAB 2: PNL Table */}
                                     {payoffTab === "pnl_table" && (
-                                        <div className="h-[260px] overflow-y-auto bg-[#0a0d13] rounded-lg p-2 font-mono text-[11px] text-gray-300 custom-scrollbar border border-[#1b202c]">
+                                        <div className="h-[260px] overflow-y-auto bg-[#0a0d13] rounded-lg p-2 font-mono text-[0.6875rem] text-gray-300 custom-scrollbar border border-[#1b202c]">
                                             <table className="w-full text-center">
                                                 <thead>
                                                     <tr className="text-gray-400 border-b border-[#1c2233]">
@@ -3230,25 +3230,25 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         <div className="p-3 bg-[#0a0d13] rounded-lg border border-[#1b202c] flex flex-col gap-3 font-mono text-xs">
                                             <div className="grid grid-cols-4 gap-2 text-center">
                                                 <div className="p-2 rounded bg-[#11141f] border border-[#1f2535]">
-                                                    <span className="text-[10px] text-gray-400 block font-sans">Net Delta</span>
+                                                    <span className="text-[0.625rem] text-gray-400 block font-sans">Net Delta</span>
                                                     <strong className={`text-xs font-bold ${strategyGreeks.delta >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                                         {strategyGreeks.delta >= 0 ? "+" : ""}{strategyGreeks.delta.toFixed(4)}
                                                     </strong>
                                                 </div>
                                                 <div className="p-2 rounded bg-[#11141f] border border-[#1f2535]">
-                                                    <span className="text-[10px] text-gray-400 block font-sans">Net Theta</span>
+                                                    <span className="text-[0.625rem] text-gray-400 block font-sans">Net Theta</span>
                                                     <strong className={`text-xs font-bold ${strategyGreeks.theta >= 0 ? "text-emerald-400" : "text-amber-400"}`}>
                                                         {strategyGreeks.theta >= 0 ? "+" : ""}${formatNumber(strategyGreeks.theta, 2)}/d
                                                     </strong>
                                                 </div>
                                                 <div className="p-2 rounded bg-[#11141f] border border-[#1f2535]">
-                                                    <span className="text-[10px] text-gray-400 block font-sans">Net Gamma</span>
+                                                    <span className="text-[0.625rem] text-gray-400 block font-sans">Net Gamma</span>
                                                     <strong className="text-xs font-bold text-blue-400">
                                                         {strategyGreeks.gamma.toFixed(6)}
                                                     </strong>
                                                 </div>
                                                 <div className="p-2 rounded bg-[#11141f] border border-[#1f2535]">
-                                                    <span className="text-[10px] text-gray-400 block font-sans">Net Vega</span>
+                                                    <span className="text-[0.625rem] text-gray-400 block font-sans">Net Vega</span>
                                                     <strong className={`text-xs font-bold ${strategyGreeks.vega >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                                         {strategyGreeks.vega >= 0 ? "+" : ""}${formatNumber(strategyGreeks.vega, 2)}
                                                     </strong>
@@ -3256,7 +3256,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             </div>
 
                                             <div className="overflow-x-auto custom-scrollbar max-h-[140px]">
-                                                <table className="w-full text-center text-[10px]">
+                                                <table className="w-full text-center text-[0.625rem]">
                                                     <thead>
                                                         <tr className="text-gray-400 border-b border-[#1c2233]">
                                                             <th className="py-1 text-left">Leg</th>
@@ -3290,7 +3290,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
                                     {/* Small Dialog Opener for SL/TP */}
                                     <div className="flex items-center justify-between text-xs bg-[#0c0f17] p-2 rounded-lg border border-[#1b202c]">
-                                        <div className="flex items-center gap-1.5 text-gray-400 text-[11px]">
+                                        <div className="flex items-center gap-1.5 text-gray-400 text-[0.6875rem]">
                                             <FiShield size={12} className={enableStopLoss ? "text-rose-400" : "text-gray-500"} />
                                             <span>Risk Controls:</span>
                                             <span className={enableStopLoss ? "text-rose-400 font-mono font-bold" : "text-gray-500"}>
@@ -3300,7 +3300,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                         <button
                                             type="button"
                                             onClick={() => setIsSlModalOpen(true)}
-                                            className="px-2 py-0.5 rounded bg-[#141926] hover:bg-[#1f2638] text-amber-300 border border-amber-500/30 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                                            className="px-2 py-0.5 rounded bg-[#141926] hover:bg-[#1f2638] text-amber-300 border border-amber-500/30 text-[0.6875rem] font-bold transition flex items-center gap-1 cursor-pointer"
                                         >
                                             <FiSliders size={10} className="text-amber-400" />
                                             <span>Config SL/TP</span>
@@ -3393,7 +3393,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     </div>
                                     <Link
                                         to="/paper-trade"
-                                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shrink-0 flex items-center gap-1 shadow transition"
+                                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[0.6875rem] font-bold shrink-0 flex items-center gap-1 shadow transition"
                                     >
                                         <span>View Position</span>
                                         <FiExternalLink size={11} />
@@ -3445,7 +3445,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                     </div>
 
                     {/* Quick status badge */}
-                    <div className="hidden sm:flex items-center gap-2 font-mono text-[11px] text-gray-400">
+                    <div className="hidden sm:flex items-center gap-2 font-mono text-[0.6875rem] text-gray-400">
                         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                         <span>Delta Derivatives Sim</span>
                     </div>
@@ -3457,13 +3457,13 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                         <div className="flex flex-wrap items-center gap-4 lg:gap-6 font-mono text-xs">
                             {/* Total Unrealized PnL */}
                             <div className="flex flex-col">
-                                <span className="text-[10px] text-gray-400 font-sans uppercase tracking-wider font-semibold">Total Unrealized P&L</span>
+                                <span className="text-[0.625rem] text-gray-400 font-sans uppercase tracking-wider font-semibold">Total Unrealized P&L</span>
                                 <div className="flex items-center gap-1.5">
                                     <span className={`w-2 h-2 rounded-full animate-ping ${portfolioSummary.totalUnrealizedPnl >= 0 ? "bg-emerald-400" : "bg-rose-400"}`} />
                                     <span className={`font-black text-sm lg:text-base ${portfolioSummary.totalUnrealizedPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                         {portfolioSummary.totalUnrealizedPnl >= 0 ? "+" : ""}{formatMoney(portfolioSummary.totalUnrealizedPnl, currency === "INR" ? 0 : 2)}
                                     </span>
-                                    <span className={`text-[11px] font-bold px-1.5 py-0.2 rounded ${
+                                    <span className={`text-[0.6875rem] font-bold px-1.5 py-0.2 rounded ${
                                         portfolioSummary.totalUnrealizedPnl >= 0 ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"
                                     }`}>
                                         {portfolioSummary.totalMarginUsed > 0
@@ -3475,7 +3475,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
                             {/* Open Positions Count */}
                             <div className="flex flex-col border-l border-[#222a3d] pl-4">
-                                <span className="text-[10px] text-gray-400 font-sans uppercase tracking-wider font-semibold">Open Positions</span>
+                                <span className="text-[0.625rem] text-gray-400 font-sans uppercase tracking-wider font-semibold">Open Positions</span>
                                 <span className="font-bold text-white text-xs lg:text-sm">
                                     {positions.length} Contract{positions.length > 1 ? "s" : ""}
                                 </span>
@@ -3483,7 +3483,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
                             {/* Margin in Use */}
                             <div className="flex flex-col border-l border-[#222a3d] pl-4">
-                                <span className="text-[10px] text-gray-400 font-sans uppercase tracking-wider font-semibold">Margin Used</span>
+                                <span className="text-[0.625rem] text-gray-400 font-sans uppercase tracking-wider font-semibold">Margin Used</span>
                                 <span className="font-bold text-gray-200 text-xs lg:text-sm">
                                     {formatMoney(portfolioSummary.totalMarginUsed, currency === "INR" ? 0 : 2)}
                                 </span>
@@ -3491,7 +3491,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
 
                             {/* Simulated Demo Wallet */}
                             <div className="hidden sm:flex flex-col border-l border-[#222a3d] pl-4">
-                                <span className="text-[10px] text-gray-400 font-sans uppercase tracking-wider font-semibold">Available Wallet</span>
+                                <span className="text-[0.625rem] text-gray-400 font-sans uppercase tracking-wider font-semibold">Available Wallet</span>
                                 <span className="font-bold text-amber-400 text-xs lg:text-sm">
                                     {formatMoney(demoBalance, currency === "INR" ? 0 : 0)}
                                 </span>
@@ -3501,7 +3501,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                         {/* Right side actions */}
                         <div className="flex items-center gap-2">
                             {!isAuthenticated && (
-                                <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/30 text-[11px] font-medium">
+                                <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/30 text-[0.6875rem] font-medium">
                                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                                     <span>Demo Mode (Guest)</span>
                                 </span>
@@ -3550,7 +3550,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                     <div className="overflow-x-auto custom-scrollbar">
                         {positions.length > 0 ? (
                             <table className="w-full text-left font-mono text-xs">
-                                <thead className="bg-[#141926] text-gray-400 uppercase text-[10px] font-bold tracking-wider border-b border-[#232a3d]">
+                                <thead className="bg-[#141926] text-gray-400 uppercase text-[0.625rem] font-bold tracking-wider border-b border-[#232a3d]">
                                     <tr>
                                         <th className="py-2.5 px-3 whitespace-nowrap">Contract</th>
                                         <th className="py-2.5 px-3 whitespace-nowrap">Side</th>
@@ -3574,7 +3574,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                     <div>
                                                         <div className="flex items-center gap-1.5 font-mono font-bold text-white text-xs">
                                                             <span>{pos.coinSymbol || "BTC"}</span>
-                                                            <span className={`px-1.5 py-0.2 rounded text-[10px] font-black ${
+                                                            <span className={`px-1.5 py-0.2 rounded text-[0.625rem] font-black ${
                                                                 pos.type === "FUT"
                                                                     ? "bg-purple-500/20 text-purple-300"
                                                                     : pos.type === "CALL"
@@ -3586,14 +3586,14 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                                     : `${pos.strike?.toLocaleString()} ${pos.type === "CALL" ? "CE" : "PE"}`}
                                                             </span>
                                                         </div>
-                                                        <div className="text-[10px] text-gray-400 font-mono">
+                                                        <div className="text-[0.625rem] text-gray-400 font-mono">
                                                             {pos.expiry}
                                                         </div>
                                                     </div>
                                                 </div>
                                             </td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
-                                                <span className={`px-2 py-0.5 rounded font-black text-[10px] ${
+                                                <span className={`px-2 py-0.5 rounded font-black text-[0.625rem] ${
                                                     pos.side === "BUY" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-rose-500/20 text-rose-400 border border-rose-500/30"
                                                 }`}>
                                                     {pos.side}
@@ -3607,19 +3607,19 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <td className="py-2.5 px-3 whitespace-nowrap">
                                                 <div className={`font-bold ${pos.unrealizedPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                                                     <span>{pos.unrealizedPnl >= 0 ? "+" : ""}{formatMoney(pos.unrealizedPnl, 2)}</span>
-                                                    <span className="text-[10px] ml-1 opacity-80">
+                                                    <span className="text-[0.625rem] ml-1 opacity-80">
                                                         ({pos.pnlPct >= 0 ? "+" : ""}{pos.pnlPct.toFixed(1)}%)
                                                     </span>
                                                 </div>
                                             </td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
-                                                <span className="px-2 py-0.5 rounded bg-rose-900/30 text-rose-300 border border-rose-700/40 text-[11px] font-bold inline-flex items-center gap-1">
+                                                <span className="px-2 py-0.5 rounded bg-rose-900/30 text-rose-300 border border-rose-700/40 text-[0.6875rem] font-bold inline-flex items-center gap-1">
                                                     <FiShield size={10} className="text-rose-400" />
                                                     <span>{pos.slAmountUsd ? `-${formatMoney(pos.slAmountUsd, 0)} MTM` : pos.slTrigger || "None"}</span>
                                                 </span>
                                             </td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
-                                                <span className="px-2 py-0.5 rounded bg-emerald-900/30 text-emerald-300 border border-emerald-700/40 text-[11px] font-bold inline-flex items-center gap-1">
+                                                <span className="px-2 py-0.5 rounded bg-emerald-900/30 text-emerald-300 border border-emerald-700/40 text-[0.6875rem] font-bold inline-flex items-center gap-1">
                                                     <FiTarget size={10} className="text-emerald-400" />
                                                     <span>{pos.tpAmountUsd ? `+${formatMoney(pos.tpAmountUsd, 0)} MTM` : pos.tpTrigger || "None"}</span>
                                                 </span>
@@ -3627,14 +3627,14 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <td className="py-2.5 px-3 whitespace-nowrap text-right space-x-1.5">
                                                 <button
                                                     onClick={() => handleOpenEditSlModal(pos)}
-                                                    className="px-2.5 py-1 rounded bg-[#232b3d] hover:bg-[#2e3952] text-gray-300 hover:text-white border border-gray-700 text-[11px] font-bold transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                                    className="px-2.5 py-1 rounded bg-[#232b3d] hover:bg-[#2e3952] text-gray-300 hover:text-white border border-gray-700 text-[0.6875rem] font-bold transition-colors inline-flex items-center gap-1 cursor-pointer"
                                                 >
                                                     <FiEdit3 size={11} />
                                                     <span>Edit SL</span>
                                                 </button>
                                                 <button
                                                     onClick={() => handleClosePosition(pos.id)}
-                                                    className="px-2.5 py-1 rounded bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-[11px] font-bold transition-colors cursor-pointer"
+                                                    className="px-2.5 py-1 rounded bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-[0.6875rem] font-bold transition-colors cursor-pointer"
                                                 >
                                                     Market Close
                                                 </button>
@@ -3689,7 +3689,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                     <div className="overflow-x-auto custom-scrollbar">
                         {stopOrders.length > 0 ? (
                             <table className="w-full text-left font-mono text-xs">
-                                <thead className="bg-[#141926] text-gray-400 uppercase text-[10px] font-bold tracking-wider border-b border-[#232a3d]">
+                                <thead className="bg-[#141926] text-gray-400 uppercase text-[0.625rem] font-bold tracking-wider border-b border-[#232a3d]">
                                     <tr>
                                         <th className="py-2.5 px-3 whitespace-nowrap">Order ID</th>
                                         <th className="py-2.5 px-3 whitespace-nowrap">Target Contract</th>
@@ -3708,7 +3708,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <td className="py-2.5 px-3 whitespace-nowrap text-white font-bold">{so.contract}</td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
                                                 <span
-                                                    className={`px-2 py-0.5 rounded font-black text-[10px] ${
+                                                    className={`px-2 py-0.5 rounded font-black text-[0.625rem] ${
                                                         so.type === "STOP_LOSS"
                                                             ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
                                                             : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
@@ -3720,7 +3720,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <td className="py-2.5 px-3 whitespace-nowrap font-bold text-gray-200">{so.condition}</td>
                                             <td className="py-2.5 px-3 whitespace-nowrap text-gray-400">{so.orderType}</td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
-                                                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold text-[10px] inline-flex items-center gap-1">
+                                                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold text-[0.625rem] inline-flex items-center gap-1">
                                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                                                     {so.status}
                                                 </span>
@@ -3729,7 +3729,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <td className="py-2.5 px-3 whitespace-nowrap text-right">
                                                 <button
                                                     onClick={() => handleCancelStopOrder(so.id)}
-                                                    className="px-2.5 py-1 rounded bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-[11px] font-bold transition-colors cursor-pointer"
+                                                    className="px-2.5 py-1 rounded bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-[0.6875rem] font-bold transition-colors cursor-pointer"
                                                 >
                                                     Cancel Trigger
                                                 </button>
@@ -3758,7 +3758,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                     <div className="overflow-x-auto custom-scrollbar">
                         {fills.length > 0 ? (
                             <table className="w-full text-left font-mono text-xs">
-                                <thead className="bg-[#141926] text-gray-400 uppercase text-[10px] font-bold tracking-wider border-b border-[#232a3d]">
+                                <thead className="bg-[#141926] text-gray-400 uppercase text-[0.625rem] font-bold tracking-wider border-b border-[#232a3d]">
                                     <tr>
                                         <th className="py-2.5 px-3 whitespace-nowrap">Fill ID</th>
                                         <th className="py-2.5 px-3 whitespace-nowrap">Order ID</th>
@@ -3779,7 +3779,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <td className="py-2.5 px-3 whitespace-nowrap text-white font-bold">{f.contract}</td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
                                                 <span
-                                                    className={`px-2 py-0.5 rounded font-black text-[10px] ${
+                                                    className={`px-2 py-0.5 rounded font-black text-[0.625rem] ${
                                                         f.side === "BUY" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"
                                                     }`}
                                                 >
@@ -3791,7 +3791,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <td className="py-2.5 px-3 whitespace-nowrap text-gray-400">{f.fee}</td>
                                             <td className="py-2.5 px-3 whitespace-nowrap text-gray-400">{f.time}</td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
-                                                <span className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-[10px] font-bold">
+                                                <span className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-[0.625rem] font-bold">
                                                     {f.type}
                                                 </span>
                                             </td>
@@ -3812,7 +3812,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                     <div className="overflow-x-auto custom-scrollbar">
                         {orderHistory.length > 0 ? (
                             <table className="w-full text-left font-mono text-xs">
-                                <thead className="bg-[#141926] text-gray-400 uppercase text-[10px] font-bold tracking-wider border-b border-[#232a3d]">
+                                <thead className="bg-[#141926] text-gray-400 uppercase text-[0.625rem] font-bold tracking-wider border-b border-[#232a3d]">
                                     <tr>
                                         <th className="py-2.5 px-3 whitespace-nowrap">Order ID</th>
                                         <th className="py-2.5 px-3 whitespace-nowrap">Contract</th>
@@ -3830,7 +3830,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             <td className="py-2.5 px-3 whitespace-nowrap text-white font-bold">{oh.contract}</td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
                                                 <span
-                                                    className={`px-2 py-0.5 rounded font-black text-[10px] ${
+                                                    className={`px-2 py-0.5 rounded font-black text-[0.625rem] ${
                                                         oh.side === "BUY" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"
                                                     }`}
                                                 >
@@ -3839,7 +3839,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                             </td>
                                             <td className="py-2.5 px-3 whitespace-nowrap text-gray-400">{oh.type}</td>
                                             <td className="py-2.5 px-3 whitespace-nowrap">
-                                                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">
+                                                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[0.625rem] font-bold">
                                                     {oh.status}
                                                 </span>
                                             </td>
@@ -3873,7 +3873,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                     <h3 className="font-bold text-sm text-white">
                                         Modify Stop Loss & Target
                                     </h3>
-                                    <div className="text-[11px] text-gray-400 font-mono">
+                                    <div className="text-[0.6875rem] text-gray-400 font-mono">
                                         {editingSlItem.symbol || editingSlItem.contract}
                                     </div>
                                 </div>
@@ -3913,7 +3913,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                 />
                             </div>
 
-                            <div className="p-2.5 rounded-lg bg-[#0c0f17] border border-[#1e2436] text-[11px] text-gray-400 space-y-1">
+                            <div className="p-2.5 rounded-lg bg-[#0c0f17] border border-[#1e2436] text-[0.6875rem] text-gray-400 space-y-1">
                                 <div className="flex justify-between">
                                     <span>Entry Price:</span>
                                     <strong className="text-white font-mono">${formatNumber(editingSlItem.entryPrice)}</strong>
@@ -3963,7 +3963,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 <h3 className="font-extrabold text-base text-white">
                                                     Configure % Stop Loss & Target
                                                 </h3>
-                                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[10px] font-bold">
+                                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[0.625rem] font-bold">
                                                     BUY (Long)
                                                 </span>
                                             </div>
@@ -4022,8 +4022,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         <span className="absolute right-3 top-2 text-gray-400 font-bold">%</span>
                                                     </div>
 
-                                                    <div className="text-right font-mono bg-[#141926] px-3 py-1.5 rounded-lg border border-[#262e42] text-[11px]">
-                                                        <span className="text-gray-400 block text-[10px]">Trigger Price</span>
+                                                    <div className="text-right font-mono bg-[#141926] px-3 py-1.5 rounded-lg border border-[#262e42] text-[0.6875rem]">
+                                                        <span className="text-gray-400 block text-[0.625rem]">Trigger Price</span>
                                                         <strong className="text-rose-400 font-bold">
                                                             {formatMoney((activeBuyLegForSl.price || 100) * (1 - legSlPctInput / 100), currency === "INR" ? 0 : 2)}
                                                         </strong>
@@ -4031,7 +4031,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 </div>
 
                                                 {/* Preset Buttons */}
-                                                <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                                <div className="flex items-center gap-1.5 flex-wrap text-[0.6875rem]">
                                                     <span className="text-gray-400">Quick SL Presets:</span>
                                                     {[10, 20, 25, 35, 50, 75].map((pct) => (
                                                         <button
@@ -4086,8 +4086,8 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                         <span className="absolute right-3 top-2 text-gray-400 font-bold">%</span>
                                                     </div>
 
-                                                    <div className="text-right font-mono bg-[#141926] px-3 py-1.5 rounded-lg border border-[#262e42] text-[11px]">
-                                                        <span className="text-gray-400 block text-[10px]">Target Price</span>
+                                                    <div className="text-right font-mono bg-[#141926] px-3 py-1.5 rounded-lg border border-[#262e42] text-[0.6875rem]">
+                                                        <span className="text-gray-400 block text-[0.625rem]">Target Price</span>
                                                         <strong className="text-emerald-400 font-bold">
                                                             {formatMoney((activeBuyLegForSl.price || 100) * (1 + legTpPctInput / 100), currency === "INR" ? 0 : 2)}
                                                         </strong>
@@ -4095,7 +4095,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 </div>
 
                                                 {/* Preset Buttons */}
-                                                <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                                <div className="flex items-center gap-1.5 flex-wrap text-[0.6875rem]">
                                                     <span className="text-gray-400">Quick Target Presets:</span>
                                                     {[25, 50, 75, 100, 150, 200].map((pct) => (
                                                         <button
@@ -4252,7 +4252,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 </div>
 
                                                 {/* Quick Presets */}
-                                                <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                                <div className="flex items-center gap-1.5 flex-wrap text-[0.6875rem]">
                                                     <span className="text-gray-400">Quick SL Presets:</span>
                                                     {slType === "mtm_loss" && (
                                                         <>
@@ -4364,7 +4364,7 @@ export default function CryptoStrategyBuilder({ historical = false }) {
                                                 </div>
 
                                                 {/* Quick Presets */}
-                                                <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                                <div className="flex items-center gap-1.5 flex-wrap text-[0.6875rem]">
                                                     <span className="text-gray-400">Quick Target Presets:</span>
                                                     {tpType === "mtm_profit" && (
                                                         <>

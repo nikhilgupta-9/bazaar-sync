@@ -339,7 +339,7 @@ export default function Auth() {
                             <FiAlertTriangle className="mt-0.5 shrink-0 text-sm text-amber-600 dark:text-amber-400" aria-hidden="true" />
                             <div>
                                 <div className="font-bold">Session Terminated</div>
-                                <div className="text-[11px] text-amber-800 dark:text-amber-300/90 leading-relaxed mt-0.5">
+                                <div className="text-[0.6875rem] text-amber-800 dark:text-amber-300/90 leading-relaxed mt-0.5">
                                     {sessionRevokedError}
                                 </div>
                             </div>
@@ -372,7 +372,7 @@ export default function Auth() {
                     {/* Divider */}
                     <div className="mb-5 flex items-center gap-3" aria-hidden="true">
                         <div className="h-px flex-1 bg-line" />
-                        <span className="text-[10px] font-bold text-fg-subtle uppercase tracking-wider">
+                        <span className="text-[0.625rem] font-bold text-fg-subtle uppercase tracking-wider">
                             or with email
                         </span>
                         <div className="h-px flex-1 bg-line" />
@@ -413,7 +413,7 @@ export default function Auth() {
                                     />
                                 </div>
                                 {fieldErrors.name && (
-                                    <p id="auth-name-error" className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                    <p id="auth-name-error" className="mt-1.5 text-[0.6875rem] font-medium text-rose-600 dark:text-rose-400">
                                         {fieldErrors.name}
                                     </p>
                                 )}
@@ -450,7 +450,7 @@ export default function Auth() {
                                 />
                             </div>
                             {fieldErrors.email && (
-                                <p id="auth-email-error" className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                <p id="auth-email-error" className="mt-1.5 text-[0.6875rem] font-medium text-rose-600 dark:text-rose-400">
                                     {fieldErrors.email}
                                 </p>
                             )}
@@ -462,7 +462,7 @@ export default function Auth() {
                                     <label htmlFor="auth-phone" className="block text-xs font-bold text-fg">
                                         Phone Number
                                     </label>
-                                    <span id="auth-phone-hint" className="text-[11px] text-fg-subtle">
+                                    <span id="auth-phone-hint" className="text-[0.6875rem] text-fg-subtle">
                                         With country code
                                     </span>
                                 </div>
@@ -493,7 +493,7 @@ export default function Auth() {
                                     />
                                 </div>
                                 {fieldErrors.phone && (
-                                    <p id="auth-phone-error" className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                    <p id="auth-phone-error" className="mt-1.5 text-[0.6875rem] font-medium text-rose-600 dark:text-rose-400">
                                         {fieldErrors.phone}
                                     </p>
                                 )}
@@ -508,12 +508,12 @@ export default function Auth() {
                                 {mode === "login" ? (
                                     <Link
                                         to="/forgot-password"
-                                        className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                                        className="text-[0.6875rem] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
                                     >
                                         Forgot Password?
                                     </Link>
                                 ) : (
-                                    <span id="auth-password-hint" className="text-[11px] text-fg-subtle">
+                                    <span id="auth-password-hint" className="text-[0.6875rem] text-fg-subtle">
                                         Min. 8 characters
                                     </span>
                                 )}
@@ -569,14 +569,14 @@ export default function Auth() {
                                             />
                                         ))}
                                     </div>
-                                    <span className="text-[11px] font-medium text-fg-muted whitespace-nowrap">
+                                    <span className="text-[0.6875rem] font-medium text-fg-muted whitespace-nowrap">
                                         {strength.label}
                                     </span>
                                 </div>
                             )}
 
                             {fieldErrors.password && (
-                                <p id="auth-password-error" className="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                <p id="auth-password-error" className="mt-1.5 text-[0.6875rem] font-medium text-rose-600 dark:text-rose-400">
                                     {fieldErrors.password}
                                 </p>
                             )}
@@ -627,7 +627,7 @@ export default function Auth() {
                 </div>
 
                 {/* Responsive Highlights Badges Under Card */}
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-semibold text-fg-muted">
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[0.6875rem] font-semibold text-fg-muted">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-surface/75 backdrop-blur-md border border-line/70 px-3 py-1.5 shadow-xs whitespace-nowrap">
                         <FiCheckCircle className="text-emerald-500 shrink-0" size={13} aria-hidden="true" />
                         Live Option Greeks
