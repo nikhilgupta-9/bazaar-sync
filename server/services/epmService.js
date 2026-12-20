@@ -735,7 +735,13 @@ async function computeChainEpm({
     const rawSelectedCandles = candlesByContract.get(`${chosen.strike}|${chosen.right}`)?.candles || [];
     const activeCalFactor = calibrated ? selectedSummary.epm.calibrationFactor : 1.0;
     const chartCandles = buildFiveMinSeriesWithBands({
-        candles: rawSelectedCandles.slice(-150), // last ~2 trading sessions of 5m candles
+        // Covers the full ~30-day lookback the upstream option_chain_history/live_option_ticks
+        // queries already fetch (fetchContractTickSeriesMap above) — ~75 five-min bars per
+        // trading day means ~20 trading days fits comfortably under 2000 bars. Was capped at
+        // 150 (~2 sessions), which hid genuinely-stored older candles from the chart — see
+        // EpmCandleBandChart.jsx's 15m/1h/1D timeframe toolbar, which needs real history to
+        // resample from.
+        candles: rawSelectedCandles.slice(-2000),
         expiryStr: selectedExpiry,
         holidayMap,
         rollingWindow: 20,
