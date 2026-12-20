@@ -39,9 +39,9 @@ coverage/
 # npm
 package-lock.json
 
-# TradingView Charting Library — licensed, obtained from TradingView, never
-# committed (see client/public/charting_library/README.md). Keep the README.
-client/public/charting_library/*
+# TradingView Charting Library — tracked in this private repo so Hostinger
+# Git auto-deploy includes charting_library.standalone.js and bundles/.
+# (Keep this repo private per TradingView's license terms.)
 # Google credentials
 server/config/google_oauth.json
 server/config/google_service_account.json
