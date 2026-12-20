@@ -133,36 +133,26 @@ html {
   text-size-adjust: 100%;
 }
 
-/* Crisp proportional scaling on 27"/32"/4K ultra-wide displays so no text or page looks stretched/tiny */
-@media (min-width: 2200px) {
-  html {
-    font-size: 16.5px;
-  }
-}
-@media (min-width: 3000px) {
-  html {
-    font-size: 17.5px;
-  }
-}
-/* A plain desk monitor run at native 4K with no OS display scaling (a real,
-   common case — a 32" 4K monitor fullscreen in the browser) also reports a
-   3840px CSS width, the exact same number a 150" auditorium projector would.
-   These two cases need opposite treatment (a 32" monitor sits close, a 150"
-   screen is viewed from across a room) and a media query alone cannot tell
-   them apart. 28px/34px here (tuned only for the projector case) made a
-   32" 4K monitor look oversized/uneven instead of crisp — found 2026-12-20.
-   Kept conservative, close-viewing-distance values instead, since a desk
-   monitor at this width is the far more common real case; a dedicated
-   "projector/kiosk mode" toggle is the correct real fix for the auditorium
-   case, not a width-only media query. */
+/* Device-wise recommended resolution table (2026-12-20, user-supplied):
+   Mobile 360x800, Large Mobile 430x932, Tablet 768x1024, Laptop 1366x768,
+   Full HD 1920x1080, QHD 2560x1440 — all 100% UI scaling, no root
+   font-size change — and 4K Monitor/TV 3840x2160 at 100-125% scaling.
+   The earlier 2200px/3000px tiers (16.5px/17.5px) scaled UP starting
+   partway into Full HD/QHD territory, contradicting "100% up to QHD" and
+   making a QHD monitor look inconsistently sized vs this table — removed.
+   Scaling now only starts at the 4K breakpoint itself, capped at 125%
+   (20px) per the table — a desk monitor at this width is the common real
+   case (a 150" projector happening to run at the same 4K pixel width is
+   a separate, rarer case a plain width media query can't distinguish;
+   see Gotcha-style note this replaced, 2026-12-20 ealier same day). */
 @media (min-width: 3840px) {
   html {
-    font-size: 18.5px;
+    font-size: 18px; /* 112.5% — mid-point of the table's 100-125% range */
   }
 }
 @media (min-width: 5500px) {
   html {
-    font-size: 20px;
+    font-size: 20px; /* 125% — the table's own upper bound, not exceeded for 8K+ */
   }
 }
 
