@@ -4,7 +4,6 @@ import {
     FiRefreshCw,
     FiActivity,
     FiClock,
-    FiSliders,
     FiLayers,
     FiChevronDown,
     FiChevronUp,
@@ -24,11 +23,6 @@ import SymbolPickerDropdown from "../components/SymbolPickerDropdown";
 import EpmCandleBandChart from "../components/EpmCandleBandChart";
 
 const QUICK_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
-const HORIZON_OPTIONS = [
-    { key: "expiry", label: "To Expiry", shortLabel: "Expiry" },
-    { key: "1d", label: "1 Trading Day", shortLabel: "1D" },
-    { key: "1h", label: "1 Hour", shortLabel: "1H" },
-];
 const MONEYNESS_ORDER = ["ITM", "ATM", "OTM"];
 const DTE_ORDER = ["0-1D", "2-4D", "5+D"];
 
@@ -73,8 +67,8 @@ export default function ExpectedMove() {
     const [expiry, setExpiry] = useState(null);
     const [selectedStrike, setSelectedStrike] = useState(null);
     const [selectedRight, setSelectedRight] = useState("CE");
-    const [horizon, setHorizon] = useState("expiry");
-    const [calibrated, setCalibrated] = useState(true);
+    const [horizon] = useState("expiry");
+    const [calibrated] = useState(true);
     const [sideFilter, setSideFilter] = useState("BOTH"); // BOTH | CE | PE
     const [showCalibrationMatrix, setShowCalibrationMatrix] = useState(false);
 
@@ -84,7 +78,6 @@ export default function ExpectedMove() {
     const reqIdRef = React.useRef(0);
     const lastFetchedKeyRef = React.useRef("");
     const [loading, setLoading] = useState(true);
-    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState(null);
     const [sortState, setSortState] = useState({ key: "strike", dir: "asc" });
 
@@ -117,8 +110,7 @@ export default function ExpectedMove() {
             if (!isRefresh && lastFetchedKeyRef.current === reqKey) return;
 
             const reqId = ++reqIdRef.current;
-            if (isRefresh || hasDataRef.current) setRefreshing(true);
-            else setLoading(true);
+            setLoading(true);
             setError(null);
 
             try {
@@ -146,7 +138,6 @@ export default function ExpectedMove() {
             } finally {
                 if (reqId === reqIdRef.current) {
                     setLoading(false);
-                    setRefreshing(false);
                 }
             }
         },
@@ -324,95 +315,11 @@ export default function ExpectedMove() {
                                 ))}
                             </ThemeSelect>
 
-                            {/* Quick Strike Selector */}
-                            <ThemeSelect
-                                aria-label="Select option strike"
-                                value={contract?.strike ?? selectedStrike ?? ""}
-                                onChange={(e) => setSelectedStrike(Number(e.target.value))}
-                                className="px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium bg-surface-muted border border-line text-fg"
-                            >
-                                {(epmData?.strikes || []).map((row) => (
-                                    <option key={row.strike} value={row.strike}>
-                                        {row.strike} {row.isAtm ? "(ATM)" : ""}
-                                    </option>
-                                ))}
-                            </ThemeSelect>
-
-                            {/* CE / PE Side Toggle */}
-                            <div className="inline-flex rounded-lg bg-surface-muted p-0.5 border border-line" role="group" aria-label="Contract option type">
-                                {["CE", "PE"].map((right) => {
-                                    const isActive = (contract?.right || selectedRight) === right;
-                                    return (
-                                        <button
-                                            key={right}
-                                            type="button"
-                                            onClick={() => setSelectedRight(right)}
-                                            aria-pressed={isActive}
-                                            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                                                isActive
-                                                    ? right === "CE"
-                                                        ? "bg-up text-white"
-                                                        : "bg-down text-white"
-                                                    : "text-fg-muted hover:text-fg"
-                                            }`}
-                                        >
-                                            {right}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            {/* Horizon Selector */}
-                            <div className="inline-flex rounded-lg bg-surface-muted p-0.5 border border-line" role="group" aria-label="EPM scaling horizon">
-                                {HORIZON_OPTIONS.map((opt) => {
-                                    const active = horizon === opt.key;
-                                    return (
-                                        <button
-                                            key={opt.key}
-                                            type="button"
-                                            onClick={() => setHorizon(opt.key)}
-                                            aria-pressed={active}
-                                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                                                active ? "bg-surface text-fg shadow-sm border border-line" : "text-fg-muted hover:text-fg"
-                                            }`}
-                                        >
-                                            <span className="hidden sm:inline">{opt.label}</span>
-                                            <span className="sm:hidden">{opt.shortLabel}</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            {/* Historical Backtest Calibration Toggle */}
-                            <button
-                                type="button"
-                                onClick={() => setCalibrated((prev) => !prev)}
-                                aria-pressed={calibrated}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                                    calibrated
-                                        ? "bg-up/10 text-up border-up/30"
-                                        : "bg-surface-muted text-fg-muted border-line hover:text-fg"
-                                }`}
-                            >
-                                <FiSliders className="w-3.5 h-3.5" />
-                                <span>{calibrated ? "Hist. Calibrated" : "Raw Realized σ"}</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => loadEpm({ isRefresh: true })}
-                                disabled={refreshing}
-                                aria-label="Refresh EPM calculations"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-surface-muted hover:bg-surface-raised border border-line text-fg cursor-pointer disabled:opacity-50"
-                            >
-                                <FiRefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
-                                <span className="hidden sm:inline">Refresh</span>
-                            </button>
                         </div>
                     </div>
 
-                    {/* StockMojo-Style Stat Cards: Spot / ATM Strike / PCR / IV Rank / Max Pain / India VIX */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-2.5 border-t border-line">
+                    {/* StockMojo-Style Stat Cards: Spot / ATM Strike / PCR / Max Pain / India VIX */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-2.5 border-t border-line">
                         {[
                             { label: "Spot", value: spotPrice ? formatPrice(spotPrice) : "—" },
                             { label: "ATM Strike", value: atmStrike ?? "—" },
@@ -421,7 +328,6 @@ export default function ExpectedMove() {
                                 value: pcr != null ? Number(pcr).toFixed(2) : "—",
                                 tone: pcr != null ? (pcr >= 1 ? "text-up" : "text-down") : "",
                             },
-                            { label: "IV Rank", value: "—" }, // Not computed anywhere in this codebase yet — never fabricate, see CLAUDE.md Next Steps
                             { label: "Max Pain", value: maxPainStrike ?? "—" },
                             { label: "India VIX", value: vix != null ? Number(vix).toFixed(2) : "—" },
                         ].map((stat) => (
