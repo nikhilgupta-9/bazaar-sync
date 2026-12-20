@@ -103,7 +103,7 @@
 }
 
 :root {
-  --sans: "Poppins", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -180,18 +180,19 @@ body {
 }
 
 /* tabular figures for price/OI columns so digits align.
-   Poppins for the digits themselves too (requested 2026-12-20 — same font
-   for text and numbers) — tabular-nums already marks every numeric column
-   site-wide (price/OI/strike/Greeks/etc.), so this one rule covers all of
-   them without touching each call site. */
+   Inter for the digits themselves too (matches stockmojo.in's own font,
+   confirmed from its real built CSS, 2026-12-20 — same font for text and
+   numbers) — tabular-nums already marks every numeric column site-wide
+   (price/OI/strike/Greeks/etc.), so this one rule covers all of them
+   without touching each call site. */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-  font-family: "Poppins", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-/* Primary UI / TradingView header & popup font stack (Poppins site-wide) */
+/* Primary UI / TradingView header & popup font stack (Inter site-wide) */
 .font-tv {
-  font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Trebuchet MS", Ubuntu, sans-serif;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Trebuchet MS", Ubuntu, sans-serif;
   font-feature-settings: "tnum" on, "lnum" on;
 }
 

@@ -2,33 +2,87 @@ import React from "react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { subscribeLiveTicks } from "../services/liveSocket";
+import { fetchOptionChain } from "../services/optionChainApi";
 import { formatPrice, formatPercent } from "../utils/format";
 import { SymbolLogo } from "../utils/symbolIcons";
 
-const DEFAULT_INDICES = [
-    { symbol: "NIFTY", name: "NIFTY 50", price: 24850.50, change: 84.20, pChange: 0.34 },
-    { symbol: "BANKNIFTY", name: "BANK NIFTY", price: 52140.80, change: -120.40, pChange: -0.23 },
-    { symbol: "FINNIFTY", name: "FIN NIFTY", price: 23620.10, change: 45.60, pChange: 0.19 },
-    { symbol: "INDIAVIX", name: "INDIA VIX", price: 13.45, change: -0.35, pChange: -2.54 },
+// Null, never a fabricated/guessed price — a dash in the UI until the REST
+// seed load (real data, see below) or a live tick frame fills it in.
+const EMPTY_INDICES = [
+    { symbol: "NIFTY", name: "NIFTY 50", price: null, change: null, pChange: null },
+    { symbol: "BANKNIFTY", name: "BANK NIFTY", price: null, change: null, pChange: null },
+    { symbol: "FINNIFTY", name: "FIN NIFTY", price: null, change: null, pChange: null },
+    { symbol: "INDIAVIX", name: "INDIA VIX", price: null, change: null, pChange: null },
 ];
 
-export default function MarketTickerBar() {
-    const [indices, setIndices] = useState(DEFAULT_INDICES);
+const TICKER_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY"];
+const REST_REFRESH_MS = 30000;
 
+export default function MarketTickerBar() {
+    const [indices, setIndices] = useState(EMPTY_INDICES);
+
+    // REST is the source of truth here — it already computes real
+    // spotChange/spotChangePercent/vixChangePercent server-side from the
+    // actual previous close (optionChainController.js), unlike the old
+    // client-side "diff vs last render" math this bar used to do, which
+    // reset to a fake baseline on every page load. Polled every 30s as a
+    // fallback for when the live socket isn't streaming (market closed, no
+    // Angel One worker in this environment, etc.) — never shown as fake data.
     useEffect(() => {
-        const unsubs = ["NIFTY", "BANKNIFTY", "FINNIFTY"].map((sym) =>
+        let cancelled = false;
+
+        const loadReal = async () => {
+            const results = await Promise.all(
+                TICKER_SYMBOLS.map((sym) => fetchOptionChain(sym).catch(() => null))
+            );
+            if (cancelled) return;
+            setIndices((prev) =>
+                prev.map((item) => {
+                    if (item.symbol === "INDIAVIX") {
+                        const withVix = results.find((r) => r && r.vix != null);
+                        if (!withVix) return item;
+                        return {
+                            ...item,
+                            price: withVix.vix,
+                            change:
+                                withVix.vixPrevClose != null
+                                    ? Number((withVix.vix - withVix.vixPrevClose).toFixed(2))
+                                    : null,
+                            pChange: withVix.vixChangePercent ?? null,
+                        };
+                    }
+                    const idx = TICKER_SYMBOLS.indexOf(item.symbol);
+                    const r = results[idx];
+                    if (!r || r.spotPrice == null) return item;
+                    return {
+                        ...item,
+                        price: r.spotPrice,
+                        change: r.spotChange ?? null,
+                        pChange: r.spotChangePercent ?? null,
+                    };
+                })
+            );
+        };
+
+        loadReal();
+        const interval = setInterval(loadReal, REST_REFRESH_MS);
+
+        const unsubs = TICKER_SYMBOLS.map((sym) =>
             subscribeLiveTicks(sym, (frame) => {
                 if (!frame) return;
                 setIndices((prev) =>
                     prev.map((item) => {
                         if (item.symbol === sym && frame.spotPrice != null) {
-                            const prevPrice = item.price || frame.spotPrice;
-                            const diff = frame.spotPrice - prevPrice;
+                            const prevPrice = item.price;
+                            const diff = prevPrice != null ? frame.spotPrice - prevPrice : null;
                             return {
                                 ...item,
                                 price: frame.spotPrice,
-                                change: diff !== 0 ? diff : item.change,
-                                pChange: diff !== 0 && prevPrice > 0 ? (diff / prevPrice) * 100 : item.pChange,
+                                change: diff != null && diff !== 0 ? diff : item.change,
+                                pChange:
+                                    diff != null && diff !== 0 && prevPrice > 0
+                                        ? (diff / prevPrice) * 100
+                                        : item.pChange,
                             };
                         }
                         if (item.symbol === "INDIAVIX" && frame.vix != null) {
@@ -44,6 +98,8 @@ export default function MarketTickerBar() {
         );
 
         return () => {
+            cancelled = true;
+            clearInterval(interval);
             unsubs.forEach((unsub) => unsub && unsub());
         };
     }, []);
@@ -58,7 +114,8 @@ export default function MarketTickerBar() {
                     </span>
                     <div className="flex items-center gap-6">
                         {indices.map((idx) => {
-                            const isPositive = idx.change >= 0;
+                            const hasChange = idx.change != null;
+                            const isPositive = hasChange && idx.change >= 0;
                             const isVix = idx.symbol === "INDIAVIX";
                             return (
                                 <Link
@@ -71,10 +128,10 @@ export default function MarketTickerBar() {
                                     <span className="font-semibold tabular-nums text-white font-mono">{formatPrice(idx.price)}</span>
                                     <span
                                         className={`flex items-center text-[0.6875rem] tabular-nums font-medium font-mono ${
-                                            isPositive ? "text-emerald-400" : "text-rose-400"
+                                            !hasChange ? "text-gray-500" : isPositive ? "text-emerald-400" : "text-rose-400"
                                         }`}
                                     >
-                                        {isPositive ? "+" : ""}{idx.change != null ? idx.change.toFixed(2) : "0.00"} ({formatPercent(idx.pChange)})
+                                        {hasChange ? `${isPositive ? "+" : ""}${idx.change.toFixed(2)}` : "-"} ({formatPercent(idx.pChange)})
                                     </span>
                                 </Link>
                             );

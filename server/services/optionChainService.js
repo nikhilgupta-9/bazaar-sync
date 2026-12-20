@@ -276,28 +276,62 @@ class OptionChainService {
      * shown as if it were today's VIX.
      */
     async getLatestKnownValue(symbol) {
+        const pair = await this.getLatestAndPrevClose(symbol);
+        return pair.value;
+    }
+
+    /**
+     * Latest known value AND the trading day right before it, read off the
+     * SAME merged ohlcv_data/live_index_ticks timeline in one pass — not two
+     * separate lookups. Found 2026-12-20: getLatestKnownValue() picked "the
+     * single freshest row from either table" while optionChainController's
+     * vixPrevClose picked "the row strictly before today" via a DIFFERENT
+     * function (getPreviousDayClose). Whenever the latest available VIX row
+     * also happened to be the most recent one before today (worker not
+     * live, no row for "today" exists yet), both calls landed on the exact
+     * same date — vix === vixPrevClose, a fake flat 0.00% every time,
+     * regardless of whatever the real last two trading days' VIX actually
+     * did. Returning both values from one merged, deduped-by-date timeline
+     * guarantees "latest" and "previous" are always two distinct trading
+     * days (or null if there's only one on record), never silently equal.
+     */
+    async getLatestAndPrevClose(symbol) {
         try {
             const [histRows, tickRows] = await Promise.all([
                 db.query(
-                    `SELECT trade_date AS d, close FROM ohlcv_data WHERE symbol = ?
-                     ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
+                    `SELECT trade_date AS d, close AS v FROM ohlcv_data WHERE symbol = ?
+                     ORDER BY trade_date DESC, trade_time DESC LIMIT 5`,
                     [symbol]
                 ),
                 db.query(
-                    `SELECT tick_date AS d, ltp FROM live_index_ticks WHERE symbol = ?
-                     ORDER BY tick_date DESC, tick_time DESC LIMIT 1`,
+                    `SELECT tick_date AS d, ltp AS v FROM live_index_ticks WHERE symbol = ?
+                     ORDER BY tick_date DESC, tick_time DESC LIMIT 5`,
                     [symbol]
                 ).catch(() => []),
             ]);
-            const hist = histRows?.[0];
-            const tick = tickRows?.[0];
-            if (tick && (!hist || String(tick.d) >= String(hist.d))) {
-                return tick.ltp != null ? Number(tick.ltp) : null;
+            // Dedup by trading date — the tick row wins when both tables
+            // have one for the same date (fresher intraday ltp vs the
+            // nightly cron's EOD close), same preference getPreviousDayClose
+            // already uses elsewhere in this file.
+            const byDate = new Map();
+            for (const r of histRows || []) {
+                if (r.v != null) byDate.set(String(r.d), Number(r.v));
             }
-            return hist?.close != null ? Number(hist.close) : null;
+            for (const r of tickRows || []) {
+                if (r.v != null) byDate.set(String(r.d), Number(r.v));
+            }
+            const dates = [...byDate.keys()].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+            const latestDate = dates[0] ?? null;
+            const prevDate = dates[1] ?? null;
+            return {
+                value: latestDate != null ? byDate.get(latestDate) : null,
+                date: latestDate,
+                prevClose: prevDate != null ? byDate.get(prevDate) : null,
+                prevDate,
+            };
         } catch (err) {
-            console.error("[LatestKnownValue] Error:", err);
-            return null;
+            console.error("[LatestAndPrevClose] Error:", err);
+            return { value: null, date: null, prevClose: null, prevDate: null };
         }
     }
 

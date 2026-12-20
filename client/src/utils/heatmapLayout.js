@@ -1,6 +1,10 @@
 // utils/heatmapLayout.js — Shared StockMojo-style heatmap colors, tabs & squarified treemap math
 
+// Order matches stockmojo.in/future-heatmap's own tab row exactly
+// (Turnover first, then All, then the rest) — confirmed by fetching the
+// live reference page, 2026-12-20.
 export const HEATMAP_TABS = [
+    { id: "turnover", label: "Turnover" },
     { id: "all", label: "All" },
     { id: "top_gainers", label: "Top Gainers" },
     { id: "top_losers", label: "Top Losers" },
@@ -10,7 +14,6 @@ export const HEATMAP_TABS = [
     { id: "short_buildup", label: "Short Buildup" },
     { id: "short_covering", label: "Short Covering" },
     { id: "long_unwinding", label: "Long Unwinding" },
-    { id: "turnover", label: "Turnover" },
 ];
 
 export const BUILDUP_LABELS = {

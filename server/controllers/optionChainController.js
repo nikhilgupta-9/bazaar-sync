@@ -81,11 +81,18 @@ async function withMarketExtras(payload, displaySymbol) {
     // The old DB fallback read ohlcv_data alone, which can sit weeks stale
     // (nightly cron gap) while live_index_ticks is far fresher — found
     // 2026-12-20 showing a 2026-11-08 VIX value as if it were current.
+    // When the live cache is empty, `vixDbFallback` is fetched ONCE as a
+    // {value, prevClose} pair off the same merged ohlcv_data/live_index_ticks
+    // timeline (getLatestAndPrevClose) — see its header comment. Computing
+    // "current" and "previous close" from two independent lookups let them
+    // land on the exact same trading date (worker not live, no "today" row
+    // yet), which made vixChangePercent always show a fake flat 0.00%.
     let vix = vixEntry && vixEntry.ltp != null ? Number(vixEntry.ltp) : null;
+    let vixDbFallback = null;
     if (vix == null) {
         try {
-            const latest = await optionChainService.getLatestKnownValue("INDIAVIX");
-            if (latest != null) vix = Number(latest.toFixed(2));
+            vixDbFallback = await optionChainService.getLatestAndPrevClose("INDIAVIX");
+            if (vixDbFallback.value != null) vix = Number(vixDbFallback.value.toFixed(2));
         } catch (err) {
             console.error("[optionChain] VIX DB fallback failed:", err.message);
         }
@@ -118,7 +125,9 @@ async function withMarketExtras(payload, displaySymbol) {
     const vixPrevClose =
         vixEntry && vixEntry.close != null
             ? Number(vixEntry.close)
-            : await optionChainService.getPreviousDayClose("INDIAVIX", instrumentMaster.todayIst());
+            : vixDbFallback != null
+              ? vixDbFallback.prevClose
+              : null;
     const vixChangePercent = optionChainService.pctChange(vix, vixPrevClose);
 
     // Future price resolution: live worker cache -> DB (futures_history) -> Synthetic future
