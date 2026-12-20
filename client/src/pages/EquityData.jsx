@@ -19,6 +19,13 @@ export default function EquityData() {
         return <Navigate to="/equity-data/market-map" replace />;
     }
 
+    // Future Heatmap renders full-bleed (no padded container) so its
+    // treemap gets every pixel of the viewport's width to work with —
+    // every other equity tool keeps the padded container.
+    if (tool === "future-heatmap") {
+        return <FutureHeatmap />;
+    }
+
     return (
         <div className="mx-auto w-full px-3 py-4 sm:px-6 sm:py-6">
             {/* Tool switching lives in the top nav's "Equity Data" dropdown — no duplicate tab bar here */}
@@ -32,7 +39,6 @@ export default function EquityData() {
             {tool === "prev-day-high" && <PrevDayHighLow mode="high" />}
             {tool === "prev-day-low" && <PrevDayHighLow mode="low" />}
             {tool === "profit-hunter" && <ProfitHunter />}
-            {tool === "future-heatmap" && <FutureHeatmap />}
             {tool === "money-flow" && <MoneyFlow />}
             {!["market-map", "52-week-high-low", "industry-momentum", "most-active", "candlestick-scanner", "doji-scanner", "prev-day-high", "prev-day-low", "profit-hunter", "future-heatmap", "money-flow"].includes(tool) && (
                 <Navigate to="/equity-data/market-map" replace />

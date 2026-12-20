@@ -363,7 +363,7 @@ export default function FutureHeatmap() {
     const tabCounts = data?.tabCounts || {};
 
     return (
-        <div className="space-y-3 pb-8">
+        <div className="w-full space-y-3 px-2 py-3 sm:px-4 sm:py-4 pb-8">
             {/* Compact Futures Header */}
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -700,7 +700,7 @@ export default function FutureHeatmap() {
                             }}
                             onMouseLeave={() => setHoveredRow(null)}
                             className={`relative w-full select-none overflow-hidden bg-page p-1.5 ${
-                                isFullscreen ? "flex-1 min-h-[480px]" : "h-[600px] lg:h-[680px]"
+                                isFullscreen ? "flex-1 min-h-[480px]" : "h-[600px] lg:h-[70vh] xl:h-[75vh]"
                             }`}
                         >
                             {treemapLayout.length > 0 ? (
@@ -758,14 +758,14 @@ export default function FutureHeatmap() {
                                                         <div className="mb-1 shrink-0 shadow-2xs">
                                                             <SymbolLogo symbol={symbol} size="sm" />
                                                         </div>
-                                                        <span className="text-sm font-semibold leading-tight truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                        <span className="text-base font-medium leading-tight truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                             {symbol}
                                                         </span>
-                                                        <span className="text-xs font-mono tabular-nums font-semibold leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                        <span className="text-sm font-mono tabular-nums font-medium leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                             {priceChangePercent >= 0 ? "+" : ""}{priceChangePercent.toFixed(2)}%
                                                         </span>
                                                         {h >= 102 && (
-                                                            <span className="text-micro font-mono tabular-nums opacity-90 leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                            <span className="text-label font-mono tabular-nums opacity-90 leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                                 OI {oiChangePercent >= 0 ? "+" : ""}{oiChangePercent.toFixed(1)}%
                                                             </span>
                                                         )}
@@ -778,11 +778,11 @@ export default function FutureHeatmap() {
                                                             <SymbolLogo symbol={symbol} size="xs" />
                                                         </div>
                                                         {w >= 64 && h >= 60 && (
-                                                            <span className="text-label font-semibold leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                            <span className="text-xs font-medium leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                                 {symbol}
                                                             </span>
                                                         )}
-                                                        <span className="text-label font-mono tabular-nums font-semibold leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                        <span className="text-xs font-mono tabular-nums font-medium leading-tight drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                             {priceChangePercent >= 0 ? "+" : ""}{priceChangePercent.toFixed(2)}%
                                                         </span>
                                                     </>
@@ -791,7 +791,7 @@ export default function FutureHeatmap() {
                                                 {showLogoOnly && <SymbolLogo symbol={symbol} size="xs" />}
 
                                                 {showCompactText && (
-                                                    <span className="text-micro font-semibold leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
+                                                    <span className="text-label font-medium leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">
                                                         {symbol}
                                                     </span>
                                                 )}
