@@ -524,8 +524,10 @@ export default function BuyersSellers() {
                                                         {/* CE Buy Qty — only the single highest Buy Qty cell (CE or PE, any strike) gets the highlight */}
                                                         <td className="px-2 py-1.5 text-right">
                                                             <span
-                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-up ${
-                                                                    maxQty.buyStrike === row.strike && maxQty.buySide === "ce" ? "bg-up/25 ring-1 ring-up/50" : ""
+                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums ${
+                                                                    maxQty.buyStrike === row.strike && maxQty.buySide === "ce"
+                                                                        ? "bg-emerald-500/25 ring-1 ring-emerald-500/60 text-emerald-700 dark:text-emerald-300 font-bold"
+                                                                        : "text-up"
                                                                 }`}
                                                             >
                                                                 {fmtQty(row.ce?.buyQty)}
@@ -535,8 +537,10 @@ export default function BuyersSellers() {
                                                         {/* CE Sell Qty — only the single highest Sell Qty cell (CE or PE, any strike) gets the highlight */}
                                                         <td className="px-2 py-1.5 text-right">
                                                             <span
-                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-down ${
-                                                                    maxQty.sellStrike === row.strike && maxQty.sellSide === "ce" ? "bg-down/25 ring-1 ring-down/50" : ""
+                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums ${
+                                                                    maxQty.sellStrike === row.strike && maxQty.sellSide === "ce"
+                                                                        ? "bg-rose-500/25 ring-1 ring-rose-500/60 text-rose-700 dark:text-rose-300 font-bold"
+                                                                        : "text-down"
                                                                 }`}
                                                             >
                                                                 {fmtQty(row.ce?.sellQty)}
@@ -606,8 +610,10 @@ export default function BuyersSellers() {
                                                         {/* PE Buy Qty — only the single highest Buy Qty cell (CE or PE, any strike) gets the highlight */}
                                                         <td className="px-2 py-1.5 text-left">
                                                             <span
-                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-up ${
-                                                                    maxQty.buyStrike === row.strike && maxQty.buySide === "pe" ? "bg-up/25 ring-1 ring-up/50" : ""
+                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums ${
+                                                                    maxQty.buyStrike === row.strike && maxQty.buySide === "pe"
+                                                                        ? "bg-emerald-500/25 ring-1 ring-emerald-500/60 text-emerald-700 dark:text-emerald-300 font-bold"
+                                                                        : "text-up"
                                                                 }`}
                                                             >
                                                                 {fmtQty(row.pe?.buyQty)}
@@ -617,8 +623,10 @@ export default function BuyersSellers() {
                                                         {/* PE Sell Qty — only the single highest Sell Qty cell (CE or PE, any strike) gets the highlight */}
                                                         <td className="px-2 py-1.5 text-left">
                                                             <span
-                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums text-down ${
-                                                                    maxQty.sellStrike === row.strike && maxQty.sellSide === "pe" ? "bg-down/25 ring-1 ring-down/50" : ""
+                                                                className={`inline-block w-full rounded px-1.5 py-0.5 font-mono font-medium sm:font-semibold text-xs tabular-nums ${
+                                                                    maxQty.sellStrike === row.strike && maxQty.sellSide === "pe"
+                                                                        ? "bg-rose-500/25 ring-1 ring-rose-500/60 text-rose-700 dark:text-rose-300 font-bold"
+                                                                        : "text-down"
                                                                 }`}
                                                             >
                                                                 {fmtQty(row.pe?.sellQty)}
