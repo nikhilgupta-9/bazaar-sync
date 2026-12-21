@@ -1,9 +1,11 @@
-const { pool } = require("../config/db");
+const historyStore = require("./historyStore");
 const lotSizeHistoryService = require("./lotSizeHistoryService");
 const duckdbService = require("./duckdbService");
 
-// Reads ONLY from MySQL (option_chain_history + ohlcv_data) — never a live
-// broker API, per project hard rule. `option_chain_history.underlying_price`
+// Reads ONLY stored history (option_chain_history + ohlcv_data) — never a live
+// broker API, per project hard rule. The reads go through historyStore.js:
+// MySQL by default, ClickHouse when DATA_BACKEND=clickhouse (same SQL, same
+// rows, automatic MySQL fallback if ClickHouse errors). `option_chain_history.underlying_price`
 // isn't populated by cron.js's ingestion (see CLAUDE.md), so spot price at
 // any timestamp comes from a join with ohlcv_data instead.
 //
@@ -32,7 +34,7 @@ function yearMonthOf(dateStr) {
 }
 
 async function getTradingDays(symbol, startDate, endDate) {
-    const [rows] = await pool.query(
+    const [rows] = await historyStore.query(
                 `SELECT DISTINCT trade_date FROM ohlcv_data
                  WHERE symbol = ? AND trade_date BETWEEN ? AND ?
                      AND trade_time <> '15:30:00' ORDER BY trade_date`,
@@ -42,7 +44,7 @@ async function getTradingDays(symbol, startDate, endDate) {
 }
 
 async function getExpiries(symbol, fromDate) {
-    const [rows] = await pool.query(
+    const [rows] = await historyStore.query(
         `SELECT DISTINCT expiry FROM option_chain_history
          WHERE symbol = ? AND expiry >= ? AND trade_time <> '15:30:00'
          ORDER BY expiry`,
@@ -73,7 +75,7 @@ function pickExpiryForDay(day, expiries, expiryType, classify) {
 }
 
 async function getSpotAt(symbol, date, time) {
-    const [rows] = await pool.query(
+    const [rows] = await historyStore.query(
         `SELECT close FROM ohlcv_data WHERE symbol=? AND trade_date=? AND trade_time>=?
          ORDER BY trade_time ASC LIMIT 1`,
         [symbol, date, time]
@@ -82,7 +84,7 @@ async function getSpotAt(symbol, date, time) {
 }
 
 async function getStrikeGap(symbol, expiry) {
-    const [rows] = await pool.query(
+    const [rows] = await historyStore.query(
         `SELECT DISTINCT strike FROM option_chain_history
          WHERE symbol=? AND expiry=? AND trade_time <> '15:30:00' ORDER BY strike`,
         [symbol, expiry]
@@ -97,7 +99,7 @@ async function getStrikeGap(symbol, expiry) {
 }
 
 async function getEntryPrices(symbol, expiry, date, time, strikes) {
-    const [rows] = await pool.query(
+    const [rows] = await historyStore.query(
         `SELECT strike, ce_ltp, pe_ltp FROM option_chain_history
          WHERE symbol=? AND expiry=? AND trade_date=? AND trade_time>=?
          AND strike IN (?) ORDER BY trade_time ASC LIMIT ?`,
@@ -111,7 +113,7 @@ async function getEntryPrices(symbol, expiry, date, time, strikes) {
 }
 
 async function getForwardMinutes(symbol, expiry, date, fromTime, strikes) {
-    const [rows] = await pool.query(
+    const [rows] = await historyStore.query(
         `SELECT trade_time, strike, ce_ltp, pe_ltp FROM option_chain_history
          WHERE symbol=? AND expiry=? AND trade_date=? AND trade_time>=?
          AND strike IN (?) ORDER BY trade_time ASC`,

@@ -180,6 +180,7 @@ app.get("/health", async (req, res) => {
             database: "connected",
             marketWorker: workerManager.isRunning() ? "running" : "stopped",
             liveCache: marketCache.getStatus(),
+            historyStore: require("./services/historyStore").getStatus(),
             timestamp: new Date().toISOString(),
         });
     } catch (err) {

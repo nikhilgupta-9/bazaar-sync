@@ -18,6 +18,7 @@ Building "Bazaar Sync" — a StockMojo-style NSE Options Analytics & Backtesting
 - Frontend: React (Vite) + Tailwind CSS — `client/`
 - Backend: Express.js (Express 5, Node) — `server/`
 - Database: **MySQL/MariaDB only.** MongoDB and Redis were both dropped from the original plan — everything (option_chain_history, ohlcv_data, users, strategies, backtest_results, backtest_trades, plus the Phase 6 live-tier tables) lives in MySQL. The live-data cache layer is the in-memory `services/marketCache.js` Map in the Express process — no Redis.
+- History store (added 2026-12-21, branch `feature/clickhouse`): **ClickHouse** for the heavy market-history tables only (`option_chain_history`, `futures_history`, `ohlcv_data`, plus pre-built `candles`), self-hosted on the VPS's local disk so 3 years stay online with no download delay. MySQL remains the system of record for everything else and is still the default (`DATA_BACKEND=mysql`). Discussed and approved by the user on 2026-12-21. Details and rollout: `server/clickhouse/README.md`.
 - Real-time: **Socket.io (built, Phase 6)** — React connects only to our socket.io server; the backend broadcasts `latestTicks` frames every ~1s from the in-memory market cache.
 - Auth: JWT + bcrypt built and working (email/password). Google OAuth still planned — needs a Google Cloud project + OAuth client credentials from the user, not started.
 - Payments: Razorpay, Free vs Pro ₹499/mo (planned)
@@ -27,7 +28,7 @@ Building "Bazaar Sync" — a StockMojo-style NSE Options Analytics & Backtesting
 ## Hard Rules — always follow
 
 - Never change the tech stack without explicit discussion
-- Backtesting engine always reads from MySQL — never a live broker API
+- Backtesting engine always reads stored history (MySQL, or ClickHouse via `services/historyStore.js` when `DATA_BACKEND=clickhouse`) — never a live broker API
 - Broker (Angel One) credentials always loaded from `.env` — never hardcoded, never committed (check `.env.example` too — see Gotchas)
 - Frontend must NEVER hold broker credentials. Vite bundles every `VITE_`-prefixed env var into the public browser JS — a `VITE_BREEZE_API_KEY` briefly existed in `client/.env` once (Breeze era) and was removed; don't repeat that with `ANGEL_*`. The frontend only ever talks to our own backend (`VITE_API_URL`, REST + socket.io).
 - Nothing under `server/workers/` may require express or touch `req`/`res` — the market worker is a standalone process whose only outbound surfaces are MySQL and IPC (`process.send`)

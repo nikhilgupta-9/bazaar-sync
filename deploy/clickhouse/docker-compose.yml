@@ -1,0 +1,27 @@
+# Self-hosted ClickHouse for Bazaar Sync on the VPS.
+#   cd deploy/clickhouse && cp .env.example .env   # set CLICKHOUSE_PASSWORD
+#   docker compose up -d
+# Data lives on the VPS's own NVMe disk (/var/lib/clickhouse-bazaar), so
+# backtests read local disk — no download from Drive/object storage.
+# network_mode: host + listen_host 127.0.0.1 (config.d/bazaar.xml) means
+# ClickHouse is reachable only from this server, never from the internet.
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    container_name: bazaar-clickhouse
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      CLICKHOUSE_DB: bazaar_sync
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bazaar}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in deploy/clickhouse/.env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    volumes:
+      - /var/lib/clickhouse-bazaar:/var/lib/clickhouse
+      - /var/log/clickhouse-bazaar:/var/log/clickhouse-server
+      - ./config.d/bazaar.xml:/etc/clickhouse-server/config.d/bazaar.xml:ro
+      - ./users.d/bazaar-profile.xml:/etc/clickhouse-server/users.d/bazaar-profile.xml:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144

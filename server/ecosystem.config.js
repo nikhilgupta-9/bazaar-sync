@@ -48,5 +48,25 @@ module.exports = {
             merge_logs: true,
             time: true,
         },
+        {
+            // ClickHouse history sync (MySQL -> ClickHouse every 2 min, daily
+            // refresh 23:45 IST, candle rebuilds). Start it once ClickHouse is
+            // running and `npm run ch:migrate` has finished:
+            //   pm2 start ecosystem.config.js --only bazaar-sync-clickhouse-sync
+            // Never touches MySQL writes or the live tick path.
+            name: "bazaar-sync-clickhouse-sync",
+            script: "./scripts/clickhouse/syncFromMysql.js",
+            args: "--watch",
+            cwd: __dirname,
+            instances: 1,
+            exec_mode: "fork",
+            autorestart: true,
+            max_memory_restart: "512M",
+            env: { NODE_ENV: "production" },
+            out_file: "./logs/pm2-clickhouse-sync-out.log",
+            error_file: "./logs/pm2-clickhouse-sync-error.log",
+            merge_logs: true,
+            time: true,
+        },
     ],
 };
