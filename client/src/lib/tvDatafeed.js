@@ -339,39 +339,55 @@ export function createBazaarDatafeed(options = {}) {
             const strat = strategyOf(tickerName);
             const isCrypto = !!getCryptoPair(tickerName);
 
-            // Poll stored live ticks or Delta 24/7 endpoint for the latest bar
-            if (strat || isOptionTicker(tickerName) || isCrypto || INTRADAY_POLL_RESOLUTIONS.has(String(resolution))) {
-                const step = RESOLUTION_SECONDS[resolution] || 86400;
-                const pollInterval = isCrypto ? 2500 : OPTION_POLL_MS;
-                let lastTime = 0;
-                let reqSeq = 0;
-                const poll = () => {
-                    if (getReplayCutoff && getReplayCutoff() != null) return;
-                    const mySeq = ++reqSeq;
-                    const now = Math.floor(Date.now() / 1000);
-                    const from = now - Math.max(step * 3, isCrypto ? 86400 : 4 * 3600);
-                    const load = strat ? strategyBars(strat, resolution, from, now + 60) : fetchHistoryBars(tickerName, resolution, from, now + 60);
-                    load
-                        .then(({ bars }) => {
-                            // A slower, earlier-issued poll can resolve AFTER a later one
-                            // (normal network/server timing jitter) — without this guard its
-                            // stale bar would overwrite the newer bar the chart just rendered,
-                            // which looked like the live candle "freezing"/reverting mid-session.
-                            if (mySeq !== reqSeq) return;
-                            const bar = bars[bars.length - 1];
-                            if (!bar || bar.time < lastTime) return;
-                            lastTime = bar.time;
-                            onRealtimeCallback(bar);
-                        })
-                        .catch(() => {});
-                };
-                // Fire once immediately — without this, a freshly opened/switched chart
-                // sits on whatever getBars loaded until the first setInterval tick
-                // (up to 15s for indices/stocks, 2.5s for crypto), which reads as the
-                // live candle being frozen/stale right when the chart appears.
-                poll();
-                optionPollers.set(subscriberUID, setInterval(poll, pollInterval));
-            }
+            // Poll the latest bar across all timeframes (intraday, daily, weekly, monthly)
+            // so live market moves update candles in real time without a WebSocket per chart.
+            const resStr = String(resolution);
+            const isIntraday = INTRADAY_POLL_RESOLUTIONS.has(resStr);
+            const upperRes = resStr.toUpperCase();
+            const isWeekly = upperRes === "1W" || upperRes === "W";
+            const isMonthly = upperRes.endsWith("M") && !isIntraday;
+            const monthSpan = isMonthly ? Math.max(1, parseInt(upperRes, 10) || 1) : 1;
+            const step = isIntraday
+                ? RESOLUTION_SECONDS[resolution]
+                : isWeekly
+                  ? 7 * 86400
+                  : isMonthly
+                    ? monthSpan * 31 * 86400
+                    : 86400;
+            const pollInterval = isCrypto ? 2500 : isIntraday ? OPTION_POLL_MS : 20000;
+            const lookbackSec = isCrypto
+                ? Math.max(step * 3, 86400)
+                : isIntraday
+                  ? Math.max(step * 3, 4 * 3600)
+                  : Math.max(step * 2, 3 * 86400);
+            let lastTime = 0;
+            let reqSeq = 0;
+            const poll = () => {
+                if (getReplayCutoff && getReplayCutoff() != null) return;
+                const mySeq = ++reqSeq;
+                const now = Math.floor(Date.now() / 1000);
+                const from = now - lookbackSec;
+                const load = strat ? strategyBars(strat, resolution, from, now + 60) : fetchHistoryBars(tickerName, resolution, from, now + 60);
+                load
+                    .then(({ bars }) => {
+                        // A slower, earlier-issued poll can resolve AFTER a later one
+                        // (normal network/server timing jitter) — without this guard its
+                        // stale bar would overwrite the newer bar the chart just rendered,
+                        // which looked like the live candle "freezing"/reverting mid-session.
+                        if (mySeq !== reqSeq) return;
+                        const bar = bars[bars.length - 1];
+                        if (!bar || bar.time < lastTime) return;
+                        lastTime = bar.time;
+                        onRealtimeCallback(bar);
+                    })
+                    .catch(() => {});
+            };
+            // Fire once immediately — without this, a freshly opened/switched chart
+            // sits on whatever getBars loaded until the first setInterval tick
+            // (up to 15-20s for indices/stocks, 2.5s for crypto), which reads as the
+            // live candle being frozen/stale right when the chart appears.
+            poll();
+            optionPollers.set(subscriberUID, setInterval(poll, pollInterval));
         },
 
         unsubscribeBars(subscriberUID) {

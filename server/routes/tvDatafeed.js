@@ -931,17 +931,37 @@ router.get("/history", async (req, res) => {
             const isSectorSlug = Boolean(profitHunterService.resolveSectorMeta(symbol));
             const minuteBarsInRaw = raw.filter((r) => !r.isDailyMarker);
             const newestDay = raw.length ? raw[raw.length - 1].tday : 0;
-            const staleCutoff = Math.floor(Date.now() / 1000) - 6 * 86400;
+            const newestWall = minuteBarsInRaw.length ? minuteBarsInRaw[minuteBarsInRaw.length - 1].t : 0;
+            const nowIstWall = Math.floor(Date.now() / 1000) + IST_OFFSET_SEC;
+            const istNow = new Date(nowIstWall * 1000);
+            const todayIstDay = Math.floor(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) / 1000);
+            const isLiveLagging =
+                newestDay < todayIstDay ||
+                (intradayMin != null && (minuteBarsInRaw.length === 0 || nowIstWall - newestWall > 90));
             const needsUpstoxFallback =
                 isSectorSlug ||
                 raw.length === 0 ||
-                (intradayMin != null && (minuteBarsInRaw.length === 0 || newestDay < staleCutoff)) ||
+                isLiveLagging ||
                 (intradayMin == null && raw.length < 150);
 
             if (needsUpstoxFallback) {
                 const upstoxBars = await profitHunterService.getTvRawBars(symbol, intradayMin != null).catch(() => []);
                 if (upstoxBars.length > 0) {
-                    raw = upstoxBars;
+                    if (intradayMin != null) {
+                        if (minuteBarsInRaw.length > 0) {
+                            const upstoxDays = new Set(upstoxBars.map((b) => epochToDateStr(b.tday)));
+                            const olderDb = minuteBarsInRaw.filter((b) => !upstoxDays.has(epochToDateStr(b.tday)));
+                            raw = [...olderDb, ...upstoxBars].sort((a, b) => a.t - b.t);
+                        } else {
+                            raw = upstoxBars;
+                        }
+                    } else {
+                        // Daily/weekly/monthly: keep multi-year DB history, overwrite/append fresher Upstox days.
+                        const byDay = new Map();
+                        for (const b of raw) byDay.set(b.tday, b);
+                        for (const b of upstoxBars) byDay.set(b.tday, b);
+                        raw = [...byDay.values()].sort((a, b) => a.tday - b.tday);
+                    }
                 }
             }
         }

@@ -71,12 +71,14 @@ const SECTOR_STOCKS = {
 
 const DAILY_HISTORY_TTL_MS = 30 * 60 * 1000;
 const SECTOR_CHART_TTL_MS = 3 * 60 * 1000;
-const INTRADAY_1M_TTL_MS = 2 * 60 * 1000;
+const INTRADAY_HIST_TTL_MS = 15 * 60 * 1000;
+const TODAY_INTRADAY_TTL_MS = 10 * 1000;
 
 let dailyCache = { byId: new Map(), at: 0 };
 const stockDailyCache = new Map(); // symbol -> { candles, at }
-const intraday1mCache = new Map(); // instKey -> { candles, at }
-const longDailyCache = new Map(); // instKey -> { candles, at }
+const intradayHistCache = new Map(); // `${instKey}|${toDate}|${span}` -> { candles, at }
+const todayIntradayCache = new Map(); // instKey -> { candles, at, day }
+const longDailyCache = new Map(); // instKey -> { candles, at, day }
 let inflightDaily = null;
 const chartCache = new Map();
 
@@ -626,45 +628,96 @@ async function getSectorPerformanceSnapshot({ mode = "live", date = null } = {})
     };
 }
 
-async function getIntraday1mForInstrument(instKey, needMoreHistory = false) {
-    const cacheKey = `${instKey}|${needMoreHistory ? "56d" : "28d"}`;
-    const cached = intraday1mCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < INTRADAY_1M_TTL_MS) {
+async function fetchTodayIntraday1m(instKey) {
+    const today = todayIstStr();
+    const cached = todayIntradayCache.get(instKey);
+    if (cached && cached.day === today && Date.now() - cached.at < TODAY_INTRADAY_TTL_MS) {
         return cached.candles;
     }
-
-    const toDate = todayIstStr();
-    const from1 = shiftDaysStr(toDate, -28);
-    if (!needMoreHistory) {
+    try {
         const candles = await fetchDirectHistorical(
-            `/v3/historical-candle/${encodeURIComponent(instKey)}/minutes/1/${toDate}/${from1}`
+            `/v3/historical-candle/intraday/${encodeURIComponent(instKey)}/minutes/1`
         );
-        intraday1mCache.set(cacheKey, { candles, at: Date.now() });
+        todayIntradayCache.set(instKey, { candles, at: Date.now(), day: today });
+        if (todayIntradayCache.size > 300) {
+            todayIntradayCache.delete(todayIntradayCache.keys().next().value);
+        }
         return candles;
+    } catch {
+        // Fallback to v2 intraday endpoint if v3 fails transiently; keep last good cache if available
+        try {
+            const candles = await fetchDirectHistorical(
+                `/v2/historical-candle/intraday/${encodeURIComponent(instKey)}/1minute`
+            );
+            todayIntradayCache.set(instKey, { candles, at: Date.now(), day: today });
+            return candles;
+        } catch {
+            if (cached && cached.day === today) return cached.candles;
+            return [];
+        }
     }
+}
 
-    const prevTo = shiftDaysStr(from1, -1);
-    const from2 = shiftDaysStr(prevTo, -28);
-    const [older, newer] = await Promise.all([
-        fetchDirectHistorical(`/v3/historical-candle/${encodeURIComponent(instKey)}/minutes/1/${prevTo}/${from2}`).catch(() => []),
-        fetchDirectHistorical(`/v3/historical-candle/${encodeURIComponent(instKey)}/minutes/1/${toDate}/${from1}`),
+async function getIntraday1mForInstrument(instKey, needMoreHistory = false) {
+    const toDate = todayIstStr();
+    const cacheKey = `${instKey}|${toDate}|${needMoreHistory ? "56d" : "28d"}`;
+    const histPromise = (async () => {
+        const cached = intradayHistCache.get(cacheKey);
+        if (cached && Date.now() - cached.at < INTRADAY_HIST_TTL_MS) {
+            return cached.candles;
+        }
+        const from1 = shiftDaysStr(toDate, -28);
+        let candles;
+        if (!needMoreHistory) {
+            candles = await fetchDirectHistorical(
+                `/v3/historical-candle/${encodeURIComponent(instKey)}/minutes/1/${toDate}/${from1}`
+            );
+        } else {
+            const prevTo = shiftDaysStr(from1, -1);
+            const from2 = shiftDaysStr(prevTo, -28);
+            const [older, newer] = await Promise.all([
+                fetchDirectHistorical(`/v3/historical-candle/${encodeURIComponent(instKey)}/minutes/1/${prevTo}/${from2}`).catch(() => []),
+                fetchDirectHistorical(`/v3/historical-candle/${encodeURIComponent(instKey)}/minutes/1/${toDate}/${from1}`),
+            ]);
+            candles = [...older, ...newer];
+        }
+        if (candles.length > 0) {
+            intradayHistCache.set(cacheKey, { candles, at: Date.now() });
+            if (intradayHistCache.size > 200) {
+                intradayHistCache.delete(intradayHistCache.keys().next().value);
+            }
+        }
+        return candles;
+    })();
+
+    const [histCandles, liveCandles] = await Promise.all([
+        histPromise.catch(() => []),
+        fetchTodayIntraday1m(instKey),
     ]);
-    const candles = [...older, ...newer];
-    intraday1mCache.set(cacheKey, { candles, at: Date.now() });
-    return candles;
+    if (!liveCandles.length) return histCandles;
+    if (!histCandles.length) return liveCandles;
+
+    const merged = new Map();
+    for (const c of histCandles) merged.set(`${c.trade_date}|${c.trade_time}`, c);
+    for (const c of liveCandles) merged.set(`${c.trade_date}|${c.trade_time}`, c);
+    return [...merged.values()].sort((a, b) =>
+        `${a.trade_date}${a.trade_time}`.localeCompare(`${b.trade_date}${b.trade_time}`)
+    );
 }
 
 async function getLongDailyForInstrument(instKey) {
+    const toDate = todayIstStr();
     const cached = longDailyCache.get(instKey);
-    if (cached && Date.now() - cached.at < DAILY_HISTORY_TTL_MS) {
+    if (cached && cached.day === toDate && Date.now() - cached.at < DAILY_HISTORY_TTL_MS) {
         return cached.candles;
     }
-    const toDate = todayIstStr();
     const fromDate = shiftDaysStr(toDate, -3000); // ~8.2 years (within Upstox 10y daily limit)
     const candles = await fetchDirectHistorical(
         `/v2/historical-candle/${encodeURIComponent(instKey)}/day/${toDate}/${fromDate}`
     );
-    longDailyCache.set(instKey, { candles, at: Date.now() });
+    if (candles.length > 0) {
+        longDailyCache.set(instKey, { candles, at: Date.now(), day: toDate });
+    }
     return candles;
 }
 
@@ -781,9 +834,34 @@ async function getTvRawBars(symbolInput, isIntraday = false) {
     }
     if (!instKey) return [];
 
-    const rawCandles = isIntraday
-        ? await getIntraday1mForInstrument(instKey, true)
-        : await getLongDailyForInstrument(instKey);
+    let rawCandles;
+    if (isIntraday) {
+        rawCandles = await getIntraday1mForInstrument(instKey, true);
+    } else {
+        const [dailyCandles, liveCandles] = await Promise.all([
+            getLongDailyForInstrument(instKey).catch(() => []),
+            fetchTodayIntraday1m(instKey),
+        ]);
+        rawCandles = [...dailyCandles];
+        if (liveCandles.length > 0) {
+            const liveDay = liveCandles[0].trade_date;
+            let o = liveCandles[0].open;
+            let h = liveCandles[0].high;
+            let l = liveCandles[0].low;
+            let c = liveCandles[0].close;
+            let v = 0;
+            for (const b of liveCandles) {
+                h = Math.max(h, b.high);
+                l = Math.min(l, b.low);
+                c = b.close;
+                v += Number(b.volume) || 0;
+            }
+            const todayBar = { trade_date: liveDay, trade_time: "00:00:00", open: o, high: h, low: l, close: c, volume: v };
+            const idx = rawCandles.findIndex((r) => r.trade_date === liveDay);
+            if (idx >= 0) rawCandles[idx] = todayBar;
+            else rawCandles.push(todayBar);
+        }
+    }
 
     return rawCandles
         .map((c) => {
