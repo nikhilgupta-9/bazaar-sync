@@ -197,11 +197,13 @@ export default function SymbolSearchModal({ open, currentSymbol = "NIFTY", onClo
                                 type="button"
                                 onClick={() => setTab(t.id)}
                                 className={`rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                                    tab === t.id
-                                        ? "bg-[#2962ff] text-white"
-                                        : "tv-popup-item border"
+                                    tab === t.id ? "text-white" : "tv-popup-item border"
                                 }`}
-                                style={tab === t.id ? undefined : { borderColor: "var(--tv-tb-divider)" }}
+                                style={
+                                    tab === t.id
+                                        ? { backgroundColor: "var(--tv-accent-solid)" }
+                                        : { borderColor: "var(--tv-tb-divider)" }
+                                }
                             >
                                 {t.label}
                             </button>
@@ -345,7 +347,8 @@ export default function SymbolSearchModal({ open, currentSymbol = "NIFTY", onClo
                                         setQuery("");
                                         setTab("option");
                                     }}
-                                    className="font-medium text-[#2962ff] underline cursor-pointer"
+                                    className="font-medium underline cursor-pointer"
+                                    style={{ color: "var(--tv-tb-active-text)" }}
                                 >
                                     Option Chain tab
                                 </button>

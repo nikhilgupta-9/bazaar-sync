@@ -906,7 +906,7 @@ export default function SectorRotation() {
                                 <div className="flex items-center justify-between text-xs">
                                     <span className="font-semibold text-fg-muted">Tail Length</span>
                                     <div className="flex items-center gap-1">
-                                        {[4, 6, 10, 15].map((preset) => (
+                                        {[2, 4, 6, 10, 15].map((preset) => (
                                             <button
                                                 key={preset}
                                                 type="button"
@@ -1199,7 +1199,7 @@ export default function SectorRotation() {
                                     {realLoading ? (
                                         <>
                                             <FiRefreshCw size={22} className="animate-spin text-emerald-600" />
-                                            <p className="text-xs font-semibold text-fg">Loading real Upstox RRG trajectories…</p>
+                                            <p className="text-xs font-semibold text-fg">Loading RRG trajectories…</p>
                                         </>
                                     ) : (
                                         <>

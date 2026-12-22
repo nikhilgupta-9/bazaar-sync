@@ -318,7 +318,7 @@ export function createBazaarDatafeed(options = {}) {
                         volume: data.v ? data.v[i] : undefined,
                     }));
                     if (notifyBarsLoaded && allBars.length) {
-                        notifyBarsLoaded(allBars);
+                        notifyBarsLoaded(allBars, targetSymbol, resolution);
                     }
                     const cutoffSec = getReplayCutoff ? getReplayCutoff() : null;
                     const bars = cutoffSec != null ? allBars.filter((b) => b.time <= cutoffSec * 1000) : allBars;

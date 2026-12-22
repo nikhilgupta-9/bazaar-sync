@@ -74,6 +74,10 @@ export default function ExpectedMove() {
     const [sortState, setSortState] = useState({ key: "strike", dir: "asc" });
 
     useEffect(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }, []);
+
+    useEffect(() => {
         if (routeSymbol && routeSymbol.toUpperCase() !== symbol) {
             setSymbol(routeSymbol.toUpperCase());
             setExpiry(null);

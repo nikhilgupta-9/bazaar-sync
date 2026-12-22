@@ -305,7 +305,16 @@ function computeProfile(visibleBars, rows = 28) {
     };
 }
 
-function autoFitCountForWidth(w) {
+function autoFitCountForWidth(w, bigTradesOnly = false) {
+    if (bigTradesOnly) {
+        if (w < 480) return 22;
+        if (w < 720) return 34;
+        if (w < 1080) return 44;
+        if (w < 1440) return 56;
+        if (w < 1840) return 68;
+        if (w < 2300) return 78;
+        return 90;
+    }
     if (w < 480) return 4;
     if (w < 720) return 6;
     if (w < 1080) return 8;
@@ -334,7 +343,7 @@ export default function OrderFlowFootprintChart({
     layers = null,
     onClose,
 }) {
-    const { isDark } = useTheme();
+    const { theme, isDark } = useTheme();
     const canvasRef = useRef(null);
     const wrapRef = useRef(null);
     const autoFittedRef = useRef(false);
@@ -361,22 +370,6 @@ export default function OrderFlowFootprintChart({
     const wheelAccumXRef = useRef(0);
     const lastZoomAtRef = useRef(0);
 
-    // Auto-fit bar count on mount & viewport resize (mobile -> 32-inch 4K) until user manually zooms.
-    useEffect(() => {
-        const el = wrapRef.current;
-        if (!el) return;
-        const applyFit = () => {
-            if (manualZoomRef.current) return;
-            const w = el.getBoundingClientRect().width;
-            if (w > 0) setVisibleCount(autoFitCountForWidth(w));
-        };
-        applyFit();
-        autoFittedRef.current = true;
-        const ro = new ResizeObserver(applyFit);
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, []);
-
     const effective = useMemo(
         () => ({
             ...settings,
@@ -390,6 +383,25 @@ export default function OrderFlowFootprintChart({
         }),
         [settings, layers]
     );
+
+    const isBigTradesOnlyMode = effective.showBigTrades && !effective.showFootprint;
+
+    // Auto-fit bar count on mount, mode toggle (Big Trades vs Footprint), & viewport resize until user manually zooms.
+    useEffect(() => {
+        const el = wrapRef.current;
+        if (!el) return;
+        manualZoomRef.current = false;
+        const applyFit = () => {
+            if (manualZoomRef.current) return;
+            const w = el.getBoundingClientRect().width;
+            if (w > 0) setVisibleCount(autoFitCountForWidth(w, isBigTradesOnlyMode));
+        };
+        applyFit();
+        autoFittedRef.current = true;
+        const ro = new ResizeObserver(applyFit);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [isBigTradesOnlyMode]);
 
     const hoverIdx = hoverPos ? hoverPos.idx : null;
 
@@ -557,11 +569,13 @@ export default function OrderFlowFootprintChart({
             const is2K = width >= 2200;
             const isClean = effective.viewMode === "clean";
 
-            const bg = isDark ? (isClean ? "#080c14" : "#0b1420") : "#ffffff";
-            const gridCol = isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.065)";
-            const vGridCol = isDark ? "rgba(255,255,255,0.032)" : "rgba(15,23,42,0.035)";
-            const mutedCol = isDark ? "#8b94a5" : "#475569";
-            const sepCol = isDark ? "#1e293b" : "#dbe3ef";
+            const isOcean = theme === "ocean";
+            const bg = isOcean ? "#071f26" : isDark ? "#0b1420" : "#ffffff";
+            const gridCol = isOcean ? "rgba(94,234,212,0.07)" : isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.065)";
+            const vGridCol = isOcean ? "rgba(94,234,212,0.04)" : isDark ? "rgba(255,255,255,0.032)" : "rgba(15,23,42,0.035)";
+            const mutedCol = isOcean ? "#7dd3c7" : isDark ? "#9ca3af" : "#6b7280";
+            const sepCol = isOcean ? "#113640" : isDark ? "#18263a" : "#e5e7eb";
+            const accentCol = isOcean ? "#0d9488" : isDark ? "#07b36a" : "#07b36a";
             const fontStack = '"Inter", -apple-system, BlinkMacSystemFont, "Trebuchet MS", sans-serif';
 
             ctx.fillStyle = bg;
@@ -749,7 +763,7 @@ export default function OrderFlowFootprintChart({
                           ? 6
                           : 5
                     : isBigTradesOnly
-                      ? Math.max(10, Math.min(68, Math.round(slotW * 0.64)))
+                      ? Math.max(4, Math.min(20, Math.round(slotW * 0.56)))
                       : Math.max(5, Math.min(22, slotW * 0.52));
                 ctx.fillStyle = b.isBull ? bullCol : bearCol;
                 const bodyTop = Math.min(yOpen, yClose);
@@ -934,14 +948,14 @@ export default function OrderFlowFootprintChart({
                 // VolumeLens-style glowing CIRCULAR Big Trades bubbles with volume INSIDE
                 if (effective.showBigTrades && b.cells.length) {
                     const isBigTradesOnly = !effective.showFootprint;
-                    const clusterThresh = visAvgCellVol * Math.max(isBigTradesOnly ? 1.0 : 1.25, effective.bigTradeMult * (isBigTradesOnly ? 0.8 : 0.98));
-                    const isVisBig = b.isBig || (effAvgVol > 0 && b.vol >= effAvgVol * Math.max(1.12, effective.bigTradeMult * 0.88));
+                    const clusterThresh = visAvgCellVol * Math.max(isBigTradesOnly ? 1.45 : 1.25, effective.bigTradeMult * (isBigTradesOnly ? 1.15 : 0.98));
+                    const isVisBig = b.isBig || (effAvgVol > 0 && b.vol >= effAvgVol * Math.max(1.22, effective.bigTradeMult * 0.96));
                     let bubbles = [];
 
                     if (isBigTradesOnly) {
-                        // Exact VolumeLens screenshot style: multiple stacked glowing bubbles along each candle wick/body
-                        const maxBubbles = isMobile ? 2 : 4;
-                        const minSep = isMobile ? 20 : 22;
+                        // Exact VolumeLens screenshot style: selective glowing bubbles plotted at exact price clusters along candles
+                        const maxBubbles = isMobile ? 2 : 3;
+                        const minSep = isMobile ? 20 : 26;
                         const ranked = [...b.cells]
                             .filter((c) => c.total >= clusterThresh)
                             .sort((a, c2) => c2.total - a.total);
@@ -997,8 +1011,8 @@ export default function OrderFlowFootprintChart({
                     }
 
                     // Size proportionally; double concentric halo ring on mega spikes (matches VolumeLens screenshot!)
-                    const minR = isBigTradesOnly ? (isMobile ? 12 : isWide ? 15 : 13) : isMobile ? 10 : isWide ? 12 : 11;
-                    const maxR = isBigTradesOnly ? (isMobile ? 19 : is2K ? 28 : isWide ? 24 : 21) : isMobile ? 14 : is2K ? 20 : isWide ? 18 : 15;
+                    const minR = isBigTradesOnly ? (isMobile ? 10 : 11) : isMobile ? 10 : isWide ? 12 : 11;
+                    const maxR = isBigTradesOnly ? (isMobile ? 17 : is2K ? 26 : isWide ? 22 : 20) : isMobile ? 14 : is2K ? 20 : isWide ? 18 : 15;
                     for (const bub of bubbles) {
                         bub.r = Math.round(minR + bub.ratio * (maxR - minR));
                     }
@@ -1015,7 +1029,7 @@ export default function OrderFlowFootprintChart({
                                   Math.min(Math.min(candleBottom - r - 2, Math.max(yLow - r, yHigh + r)), bub.y)
                               );
                         const label = fmtVol(bub.vol);
-                        const fontPx = r >= 22 ? 11 : r >= 18 ? 10 : r >= 14 ? 9.5 : 8.5;
+                        const fontPx = r >= 20 ? 10 : r >= 16 ? 9 : r >= 13 ? 8 : 7.2;
 
                         // When Footprint numbers are visible, dock a sleek mini badge at the outer
                         // corner of the cell so Bid × Ask numbers stay 100% readable underneath!
@@ -1091,25 +1105,51 @@ export default function OrderFlowFootprintChart({
                     }
                 }
 
-                // Absorption / Exhaustion diamond marker cleanly below mini bar (never touches numbers)
-                const isVisAbsorb =
-                    b.isAbsorption ||
-                    (effAvgVol > 0 && b.vol >= effAvgVol * 1.1 && Math.abs(b.close - b.open) <= Math.max(0.01, b.high - b.low) * 0.45);
-                if (effective.showAbsorption && isVisAbsorb) {
-                    const baseAy = yLow + (effective.showFootprint && slotW >= 56 ? 34 : 14);
-                    const ay = Math.min(candleBottom - 3, baseAy);
-                    if (ay > yLow + 22 || !effective.showFootprint) {
-                        ctx.save();
-                        ctx.fillStyle = b.isBull ? effective.bigBuyColor : effective.bigSellColor;
-                        ctx.beginPath();
-                        ctx.moveTo(cx, ay - 4.5);
-                        ctx.lineTo(cx + 4.5, ay);
-                        ctx.lineTo(cx, ay + 4.5);
-                        ctx.lineTo(cx - 4.5, ay);
-                        ctx.closePath();
-                        ctx.fill();
-                        ctx.restore();
+                // Absorption / Exhaustion labeled pill marker (shows exactly what happened on the bar)
+                const barRange = Math.max(0.01, b.high - b.low);
+                const barBody = Math.abs(b.close - b.open);
+                const lowerWick = Math.min(b.open, b.close) - b.low;
+                const upperWick = b.high - Math.max(b.open, b.close);
+                const prevSlice = visibleBars.slice(Math.max(0, i - 10), i);
+                const prevHigh = prevSlice.length ? Math.max(...prevSlice.map((p) => p.high)) : b.high;
+                const prevLow = prevSlice.length ? Math.min(...prevSlice.map((p) => p.low)) : b.low;
+                const isHighVol = effAvgVol > 0 && b.vol >= effAvgVol * 1.1;
+                let aeTag = null;
+                if (effective.showAbsorption && (b.isAbsorption || isHighVol)) {
+                    if (isHighVol && b.high >= prevHigh && upperWick >= barRange * 0.45 && b.close <= b.low + barRange * 0.55) {
+                        aeTag = { text: "Buy Exh", bg: "#f59e0b", fg: "#111827", above: true };
+                    } else if (isHighVol && b.low <= prevLow && lowerWick >= barRange * 0.45 && b.close >= b.low + barRange * 0.45) {
+                        aeTag = { text: "Sell Exh", bg: "#38bdf8", fg: "#0f172a", above: false };
+                    } else if (b.isAbsorption || (isHighVol && barBody <= barRange * 0.45)) {
+                        aeTag =
+                            lowerWick >= upperWick
+                                ? { text: "Buy Abs", bg: effective.bigBuyColor, fg: "#ffffff", above: false }
+                                : { text: "Sell Abs", bg: effective.bigSellColor, fg: "#ffffff", above: true };
                     }
+                }
+                if (aeTag) {
+                    ctx.save();
+                    const pillFont = `700 ${slotW >= 48 ? 9.5 : 8}px ${fontStack}`;
+                    ctx.font = pillFont;
+                    const textW = ctx.measureText(aeTag.text).width;
+                    const pw = textW + 8;
+                    const ph = 14;
+                    const py = aeTag.above
+                        ? Math.max(mainTop + ph / 2 + 2, yHigh - (effective.showFootprint ? 14 : 11))
+                        : Math.min(candleBottom - ph / 2 - 2, yLow + (effective.showFootprint && slotW >= 56 ? 34 : 14));
+                    ctx.fillStyle = aeTag.bg;
+                    ctx.beginPath();
+                    if (typeof ctx.roundRect === "function") {
+                        ctx.roundRect(cx - pw / 2, py - ph / 2, pw, ph, 3);
+                    } else {
+                        ctx.rect(cx - pw / 2, py - ph / 2, pw, ph);
+                    }
+                    ctx.fill();
+                    ctx.fillStyle = aeTag.fg;
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText(aeTag.text, cx, py + 0.5);
+                    ctx.restore();
                 }
 
                 // Pixel-aware time axis ticks (NEVER overlap on mobile or wide screens)
@@ -1148,7 +1188,7 @@ export default function OrderFlowFootprintChart({
                 for (let i = 0; i < visibleBars.length; i++) {
                     const b = visibleBars[i];
                     const cx = plotLeft + (i + 0.5) * slotW;
-                    const barW = Math.max(6, Math.min(slotW * 0.84, 88));
+                    const barW = Math.max(3, Math.min(slotW * 0.78, 88));
                     const vh = Math.max(4, (b.vol / maxVol) * (volAreaH - 14));
                     const isPos = b.delta >= 0;
                     const baseCol = b.isBull ? effective.askColor : effective.bidColor;
@@ -1164,7 +1204,7 @@ export default function OrderFlowFootprintChart({
                     // Inner stronger Buy/Delta core bar (bottom-aligned)
                     const deltaFrac = Math.min(1, Math.max(0.18, Math.abs(b.delta) / Math.max(1, b.vol)));
                     const ih = Math.max(3, vh * deltaFrac);
-                    const iw = Math.max(4, barW * 0.62);
+                    const iw = Math.max(2, barW * 0.62);
                     ctx.globalAlpha = isDark ? 0.92 : 0.85;
                     ctx.fillStyle = innerCol;
                     drawRoundedRect(ctx, cx - iw / 2, volBaseY - ih, iw, ih, 1.5);
@@ -1215,7 +1255,7 @@ export default function OrderFlowFootprintChart({
                 ctx.stroke();
                 ctx.restore();
                 drawRoundedRect(ctx, width - rightAxisW + 2, hy - 9, rightAxisW - 5, 18, 3);
-                ctx.fillStyle = "#2962ff";
+                ctx.fillStyle = accentCol;
                 ctx.fill();
                 ctx.fillStyle = "#fff";
                 ctx.textAlign = "left";
@@ -1601,7 +1641,7 @@ export default function OrderFlowFootprintChart({
                                     step="0.05"
                                     value={settings.bgOpacity}
                                     onChange={(e) => setSettings((s) => ({ ...s, bgOpacity: Number(e.target.value) }))}
-                                    className="w-20 accent-[#2962ff]"
+                                    className="w-20 accent-[var(--tv-accent-solid)]"
                                 />
                                 <span className="w-7 text-right tabular-nums">{settings.bgOpacity.toFixed(2)}</span>
                             </span>
@@ -1616,7 +1656,7 @@ export default function OrderFlowFootprintChart({
                                     step="0.5"
                                     value={settings.imbalanceRatio}
                                     onChange={(e) => setSettings((s) => ({ ...s, imbalanceRatio: Number(e.target.value) }))}
-                                    className="w-20 accent-[#2962ff]"
+                                    className="w-20 accent-[var(--tv-accent-solid)]"
                                 />
                                 <span className="w-7 text-right tabular-nums">{settings.imbalanceRatio.toFixed(1)}</span>
                             </span>
@@ -1631,7 +1671,7 @@ export default function OrderFlowFootprintChart({
                                     step="0.1"
                                     value={settings.bigTradeMult}
                                     onChange={(e) => setSettings((s) => ({ ...s, bigTradeMult: Number(e.target.value) }))}
-                                    className="w-20 accent-[#2962ff]"
+                                    className="w-20 accent-[var(--tv-accent-solid)]"
                                 />
                                 <span className="w-7 text-right tabular-nums">{settings.bigTradeMult.toFixed(1)}</span>
                             </span>

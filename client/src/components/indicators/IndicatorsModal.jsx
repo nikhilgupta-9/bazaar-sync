@@ -1,13 +1,34 @@
 import { useMemo, useState } from "react";
-import { FiSearch, FiX, FiCheck, FiSliders, FiLayers } from "react-icons/fi";
+import { FiSearch, FiX, FiCheck, FiSliders, FiLayers, FiStar } from "react-icons/fi";
 import { useTheme } from "../../context/ThemeContext";
 import OrderFlowBadge from "../OrderFlowBadge";
 import { INDICATOR_CATEGORIES, INDICATORS, INDICATOR_TEMPLATES } from "./indicatorLibrary";
 
+const FAV_INDICATORS_KEY = "bs_tv_fav_indicators_v1";
+
+function readFavIndicators() {
+    try {
+        const raw = localStorage.getItem(FAV_INDICATORS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeFavIndicators(ids) {
+    try {
+        localStorage.setItem(FAV_INDICATORS_KEY, JSON.stringify(ids));
+    } catch {
+        /* ignore quota errors */
+    }
+}
+
 // TradingView + VolumeLens-styled Indicators dialog for TradingViewChart.jsx.
-// Supports Templates (1-click Order Flow Pro / SMC / Scalper bundles), grouped
-// category sections, inline Settings gear (opens native study properties dialog),
-// and Turn on / On toggles wired directly to chart.createStudy().
+// Supports Favorites (starred indicators persisted in localStorage), Templates
+// (1-click Order Flow Pro / SMC / Scalper bundles), grouped category sections,
+// inline Settings gear (opens native study properties dialog), and Turn on / On
+// toggles wired directly to chart.createStudy().
 export default function IndicatorsModal({
     open,
     onClose,
@@ -21,13 +42,24 @@ export default function IndicatorsModal({
     const { isDark } = useTheme();
     const [query, setQuery] = useState("");
     const [activeCategory, setActiveCategory] = useState("all");
+    const [favorites, setFavorites] = useState(readFavIndicators);
+
+    const toggleFavorite = (id) => {
+        setFavorites((prev) => {
+            const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+            writeFavIndicators(next);
+            return next;
+        });
+    };
 
     const visible = useMemo(() => {
         const q = query.trim().toLowerCase();
         return INDICATORS.filter((ind) => {
+            if (activeCategory === "favorites" && !favorites.includes(ind.id)) return false;
             if (activeCategory === "on_chart" && !activeIds.includes(ind.id)) return false;
             if (
                 activeCategory !== "all" &&
+                activeCategory !== "favorites" &&
                 activeCategory !== "on_chart" &&
                 activeCategory !== "templates" &&
                 ind.category !== activeCategory
@@ -41,7 +73,7 @@ export default function IndicatorsModal({
                 ind.category.toLowerCase().includes(q)
             );
         });
-    }, [query, activeCategory, activeIds]);
+    }, [query, activeCategory, activeIds, favorites]);
 
     const grouped = useMemo(() => {
         if (activeCategory !== "all") return [{ key: activeCategory, label: null, items: visible }];
@@ -58,6 +90,7 @@ export default function IndicatorsModal({
     if (!open) return null;
 
     const categoryTabs = [
+        { key: "favorites", label: "Favorites" },
         { key: "on_chart", label: "On this chart" },
         { key: "templates", label: "Templates" },
         { key: "all", label: "All indicators" },
@@ -117,13 +150,15 @@ export default function IndicatorsModal({
                     >
                         {categoryTabs.map((cat) => {
                             const count =
-                                cat.key === "on_chart"
-                                    ? activeIds.length
-                                    : cat.key === "templates"
-                                      ? INDICATOR_TEMPLATES.length
-                                      : cat.key === "all"
-                                        ? INDICATORS.length
-                                        : INDICATORS.filter((i) => i.category === cat.key).length;
+                                cat.key === "favorites"
+                                    ? favorites.length
+                                    : cat.key === "on_chart"
+                                      ? activeIds.length
+                                      : cat.key === "templates"
+                                        ? INDICATOR_TEMPLATES.length
+                                        : cat.key === "all"
+                                          ? INDICATORS.length
+                                          : INDICATORS.filter((i) => i.category === cat.key).length;
                             const active = activeCategory === cat.key;
                             return (
                                 <button
@@ -134,7 +169,15 @@ export default function IndicatorsModal({
                                         active ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
                                     }`}
                                 >
-                                    <span>{cat.label}</span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        {cat.key === "favorites" && (
+                                            <FiStar
+                                                size={13}
+                                                className={active ? "fill-amber-400 text-amber-400" : "text-amber-500"}
+                                            />
+                                        )}
+                                        {cat.label}
+                                    </span>
                                     {count > 0 && (
                                         <span
                                             className="tabular-nums text-xs font-normal"
@@ -167,7 +210,7 @@ export default function IndicatorsModal({
                                         >
                                             <div className="min-w-0">
                                                 <div className="flex items-center gap-2">
-                                                    <FiLayers size={14} className="shrink-0 text-[#2962ff]" />
+                                                    <FiLayers size={14} className="shrink-0" style={{ color: "var(--tv-tb-active-text)" }} />
                                                     <span className="text-sm font-medium">{tpl.name}</span>
                                                 </div>
                                                 <div className="mt-0.5 text-xs" style={{ color: "var(--tv-tb-text-muted)" }}>
@@ -177,12 +220,14 @@ export default function IndicatorsModal({
                                             <button
                                                 type="button"
                                                 onClick={() => onApplyTemplate?.(tpl)}
-                                                className={`min-h-7 shrink-0 rounded-[4px] px-3 py-1 text-xs font-medium cursor-pointer ${
-                                                    allOn
-                                                        ? "bg-[#2962ff] text-white"
-                                                        : "border hover:border-[#2962ff] hover:text-[#2962ff]"
+                                                className={`min-h-7 shrink-0 rounded-[4px] px-3 py-1 text-xs font-medium cursor-pointer transition-colors ${
+                                                    allOn ? "text-white" : "border hover:opacity-90"
                                                 }`}
-                                                style={allOn ? undefined : { borderColor: "var(--tv-tb-divider)" }}
+                                                style={
+                                                    allOn
+                                                        ? { backgroundColor: "var(--tv-accent-solid)" }
+                                                        : { borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-text)" }
+                                                }
                                             >
                                                 {allOn ? "Applied" : "Apply"}
                                             </button>
@@ -192,10 +237,17 @@ export default function IndicatorsModal({
                             </div>
                         ) : visible.length === 0 ? (
                             <div
-                                className="flex h-full items-center justify-center text-sm font-normal"
+                                className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-sm font-normal"
                                 style={{ color: "var(--tv-tb-text-muted)" }}
                             >
-                                No indicators match your criteria
+                                {activeCategory === "favorites" && !query.trim() ? (
+                                    <>
+                                        <FiStar size={22} className="text-amber-500 opacity-80" />
+                                        <span>No favorite indicators yet. Click the star icon on any indicator to save it here.</span>
+                                    </>
+                                ) : (
+                                    <span>No indicators match your criteria</span>
+                                )}
                             </div>
                         ) : (
                             grouped.map((group) => (
@@ -208,15 +260,36 @@ export default function IndicatorsModal({
                                     </div>
                                     {group.items.map((ind) => {
                                         const isOn = activeIds.includes(ind.id);
+                                        const isFav = favorites.includes(ind.id);
                                         return (
                                             <div
                                                 key={ind.id}
-                                                className={`flex min-h-10 items-center justify-between gap-3 rounded-[4px] px-3 py-2 cursor-pointer ${
+                                                className={`flex min-h-10 items-center justify-between gap-3 rounded-[4px] px-2.5 py-2 cursor-pointer ${
                                                     isOn ? "tv-popup-item-active" : "tv-popup-item"
                                                 }`}
                                                 onClick={() => (isOn ? onRemove(ind.id) : onAdd(ind))}
                                             >
-                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            toggleFavorite(ind.id);
+                                                        }}
+                                                        title={isFav ? `Remove ${ind.label} from favorites` : `Add ${ind.label} to favorites`}
+                                                        aria-label={isFav ? `Unfavorite ${ind.label}` : `Favorite ${ind.label}`}
+                                                        aria-pressed={isFav}
+                                                        className="tv-btn h-7 w-7 shrink-0 hover:text-amber-500"
+                                                    >
+                                                        <FiStar
+                                                            size={14}
+                                                            className={
+                                                                isFav
+                                                                    ? "fill-amber-400 text-amber-400"
+                                                                    : "opacity-55 hover:opacity-100"
+                                                            }
+                                                        />
+                                                    </button>
                                                     {ind.category === "order_flow" && (
                                                         <OrderFlowBadge id={ind.id} active={isOn} isDark={isDark} />
                                                     )}
@@ -268,7 +341,8 @@ export default function IndicatorsModal({
                                                                 e.stopPropagation();
                                                                 onRemove(ind.id);
                                                             }}
-                                                            className="flex min-h-7 shrink-0 items-center gap-1 rounded-[4px] bg-[#2962ff] px-2.5 py-1 text-xs font-medium leading-4 text-white hover:bg-[#1e53e5] cursor-pointer"
+                                                            className="flex min-h-7 shrink-0 items-center gap-1 rounded-[4px] px-2.5 py-1 text-xs font-medium leading-4 text-white hover:opacity-90 cursor-pointer"
+                                                            style={{ backgroundColor: "var(--tv-accent-solid)" }}
                                                         >
                                                             <FiCheck size={12} />
                                                             On
@@ -280,7 +354,7 @@ export default function IndicatorsModal({
                                                                 e.stopPropagation();
                                                                 onAdd(ind);
                                                             }}
-                                                            className="min-h-7 shrink-0 rounded-[4px] px-2.5 py-1 text-xs font-medium leading-4 border cursor-pointer hover:border-[#2962ff] hover:text-[#2962ff]"
+                                                            className="min-h-7 shrink-0 rounded-[4px] px-2.5 py-1 text-xs font-medium leading-4 border cursor-pointer hover:border-[var(--tv-tb-active-text)] hover:text-[var(--tv-tb-active-text)]"
                                                             style={{
                                                                 borderColor: "var(--tv-tb-divider)",
                                                                 color: "var(--tv-tb-text)",

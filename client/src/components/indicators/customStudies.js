@@ -170,7 +170,7 @@ function makeEpmBandStudy(PineJS) {
             id: "epmBand@bazaar-sync-1",
             scriptIdPart: "",
             name: title,
-            description: "AI Expected Premium Move Band (realized-vol projection)",
+            description: title,
             shortDescription: "AI EPM Band",
             is_price_study: true,
             is_hidden_study: false,
@@ -612,17 +612,12 @@ function makeBigTradesStudy(PineJS) {
             this.init = function () {
                 this._bars = [];
             };
-            this.main = function (context, inputCallback) {
-                this._context = context;
-                const mult = inputCallback(0) || 1.45;
-                const bar = readBar(context, PineJS);
-                upsertBar(this._bars, bar);
-                if (this._bars.length < 8) return [NaNValue, NaNValue];
-                const slice = this._bars.slice(-20);
-                const vol = effectiveVolume(bar);
-                const avg = slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length;
-                if (vol < avg * mult) return [NaNValue, NaNValue];
-                return bar.close >= bar.open ? [1, NaNValue] : [NaNValue, 1];
+            this.main = function () {
+                // Big Trades glowing proportional bubbles with volume labels are rendered
+                // directly over the native TradingView chart by BigTradesOverlay.jsx (so
+                // left drawing tools, trendlines, bottom bar, and exact bar data stay intact).
+                // Keep this study registered so legend/settings/toggle/remove work natively.
+                return [NaNValue, NaNValue];
             };
         },
     };
@@ -898,18 +893,24 @@ function makeAbsorptionStudy(PineJS) {
             plots: [
                 { id: "bullAbsorb", type: "shapes" },
                 { id: "bearAbsorb", type: "shapes" },
+                { id: "bullExhaust", type: "shapes" },
+                { id: "bearExhaust", type: "shapes" },
             ],
             defaults: {
                 styles: {
-                    bullAbsorb: { color: "#00e676", transparency: 0, visible: true, plottype: "shape_diamond", location: "BelowBar", size: "normal" },
-                    bearAbsorb: { color: "#ff1744", transparency: 0, visible: true, plottype: "shape_diamond", location: "AboveBar", size: "normal" },
+                    bullAbsorb: { color: "#00c853", textColor: "#ffffff", transparency: 0, visible: true, plottype: "shape_label_up", location: "BelowBar", size: "small" },
+                    bearAbsorb: { color: "#ff1744", textColor: "#ffffff", transparency: 0, visible: true, plottype: "shape_label_down", location: "AboveBar", size: "small" },
+                    bullExhaust: { color: "#f59e0b", textColor: "#111827", transparency: 0, visible: true, plottype: "shape_label_down", location: "AboveBar", size: "small" },
+                    bearExhaust: { color: "#38bdf8", textColor: "#0f172a", transparency: 0, visible: true, plottype: "shape_label_up", location: "BelowBar", size: "small" },
                 },
                 precision: 2,
                 inputs: { volMult: 1.25 },
             },
             styles: {
-                bullAbsorb: { title: "Bull Absorption" },
-                bearAbsorb: { title: "Bear Absorption" },
+                bullAbsorb: { title: "Bull Absorption", text: "Buy Abs" },
+                bearAbsorb: { title: "Bear Absorption", text: "Sell Abs" },
+                bullExhaust: { title: "Buyer Exhaustion", text: "Buy Exh" },
+                bearExhaust: { title: "Seller Exhaustion", text: "Sell Exh" },
             },
             inputs: [
                 { id: "volMult", name: "Volume Multiplier", type: "float", defval: 1.25, min: 1.05, max: 5 },
@@ -925,19 +926,40 @@ function makeAbsorptionStudy(PineJS) {
                 const volMult = inputCallback(0) || 1.25;
                 const bar = readBar(context, PineJS);
                 upsertBar(this._bars, bar);
-                if (this._bars.length < 8) return [NaNValue, NaNValue];
+                const empty = [NaNValue, NaNValue, NaNValue, NaNValue];
+                if (this._bars.length < 8) return empty;
+
                 const slice = this._bars.slice(-20);
                 const vol = effectiveVolume(bar);
                 const avgVol = slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length;
+                if (vol < avgVol * volMult) return empty;
+
                 const range = Math.max(0.0001, bar.high - bar.low);
                 const body = Math.abs(bar.close - bar.open);
-                const isNarrowBody = body <= range * 0.48;
-                if (vol < avgVol * volMult || !isNarrowBody) return [NaNValue, NaNValue];
                 const lowerWick = Math.min(bar.open, bar.close) - bar.low;
                 const upperWick = bar.high - Math.max(bar.open, bar.close);
-                if (lowerWick > upperWick) return [1, NaNValue];
-                if (upperWick > lowerWick) return [NaNValue, 1];
-                return bar.close >= bar.open ? [1, NaNValue] : [NaNValue, 1];
+
+                // Look back over prior 10 bars to detect exhaustion at swing highs/lows
+                const prev = this._bars.slice(-11, -1);
+                const recentHigh = prev.length ? Math.max(...prev.map((b) => b.high)) : bar.high;
+                const recentLow = prev.length ? Math.min(...prev.map((b) => b.low)) : bar.low;
+
+                if (bar.high >= recentHigh && upperWick >= range * 0.45 && bar.close <= bar.low + range * 0.55) {
+                    return [NaNValue, NaNValue, 1, NaNValue]; // Buyer Exhaustion (reversal risk down)
+                }
+                if (bar.low <= recentLow && lowerWick >= range * 0.45 && bar.close >= bar.low + range * 0.45) {
+                    return [NaNValue, NaNValue, NaNValue, 1]; // Seller Exhaustion (reversal risk up)
+                }
+
+                // Classic Absorption: high volume + narrow body
+                if (body <= range * 0.48) {
+                    if (lowerWick > upperWick) return [1, NaNValue, NaNValue, NaNValue]; // Bull Absorption
+                    if (upperWick > lowerWick) return [NaNValue, 1, NaNValue, NaNValue]; // Bear Absorption
+                    return bar.close >= bar.open
+                        ? [1, NaNValue, NaNValue, NaNValue]
+                        : [NaNValue, 1, NaNValue, NaNValue];
+                }
+                return empty;
             };
         },
     };

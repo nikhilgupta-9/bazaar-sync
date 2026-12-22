@@ -9,7 +9,7 @@ export const RRG_CONFIG = {
     BENCHMARK_LABEL: "Nifty 50",
     TAIL_MIN: 0,
     TAIL_MAX: 20,
-    DEFAULT_TAIL: 6,
+    DEFAULT_TAIL: 2,
     PLAY_FPS: 2.5,
     CENTER: 100,
     MIN_AXIS_HALF_SPAN: 1.5,

@@ -5,16 +5,14 @@ import { useEffect, useRef, useState, useCallback } from "react";
 // TradingView intervals dropdown, and full Order Flow Tools (Volume, Per-Candle Delta,
 // Big Trades, Footprint POC, Session Profile, MTF Analysis, Fixed Range VP, Hide Candles).
 import {
-    FiCalendar,
     FiChevronDown,
-    FiChevronLeft,
-    FiChevronRight,
     FiChevronUp,
     FiPlay,
     FiPause,
     FiSkipBack,
     FiSkipForward,
     FiSliders,
+    FiStar,
     FiX,
 } from "react-icons/fi";
 import {
@@ -38,6 +36,8 @@ import { createBazaarDatafeed, formatReadableContract } from "../lib/tvDatafeed"
 import IndicatorsModal from "./indicators/IndicatorsModal";
 import SymbolSearchModal from "./SymbolSearchModal";
 import OrderFlowFootprintChart from "./OrderFlowFootprintChart";
+import BigTradesOverlay from "./BigTradesOverlay";
+import MultiTimeframePanel from "./MultiTimeframePanel";
 import OrderFlowBadge from "./OrderFlowBadge";
 import OptionChainPopup from "./OptionChainPopup";
 import { ORDER_FLOW_VISUALS } from "./orderFlowConfig";
@@ -45,15 +45,84 @@ import { INDICATORS } from "./indicators/indicatorLibrary";
 import { buildCustomIndicators } from "./indicators/customStudies";
 
 const LOCAL_TV_SCRIPT = "/charting_library/charting_library.standalone.js";
-const FALLBACK_TV_SCRIPT = "https://s3.tradingview.com/tv.js";
 
-const PINNED_TV_INTERVALS = [
-    { tv: "1", label: "1m" },
-    { tv: "5", label: "5m" },
-    { tv: "15", label: "15m" },
-    { tv: "60", label: "1h" },
-    { tv: "1D", label: "1D" },
+const FAV_TIMEFRAMES_KEY = "bs_tv_fav_tfs_v1";
+const DEFAULT_FAV_TIMEFRAMES = ["1", "5", "15", "60", "1D"];
+
+const TV_INTERVAL_ORDER = [
+    "1", "2", "3", "4", "5", "10", "15", "20", "25", "30", "45", "75", "125",
+    "60", "120", "180", "240",
+    "1D", "1W", "1M", "3M", "6M", "12M",
 ];
+
+function readFavTimeframes() {
+    try {
+        const raw = localStorage.getItem(FAV_TIMEFRAMES_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed.filter((t) => TV_INTERVAL_ORDER.includes(t));
+        }
+    } catch {
+        /* ignore */
+    }
+    return DEFAULT_FAV_TIMEFRAMES;
+}
+
+function writeFavTimeframes(list) {
+    try {
+        localStorage.setItem(FAV_TIMEFRAMES_KEY, JSON.stringify(list));
+    } catch {
+        /* ignore */
+    }
+}
+
+function matchStudyIdFromName(rawName) {
+    const nm = String(rawName || "").trim();
+    if (!nm) return null;
+    const lower = nm.toLowerCase();
+
+    // Check specific/custom AI & Order Flow studies FIRST so names like
+    // "AI MTF EMA" or "Volume Profile Visible Range" never mis-match generic aliases.
+    if (lower.includes("per-candle delta")) return "of_delta";
+    if (lower.includes("cumulative volume delta") || lower.includes("(cvd)")) return "of_cvd";
+    if (lower.includes("big trades")) return "of_big_trades";
+    if (lower.includes("footprint")) return "of_footprint";
+    if (lower.includes("session volume profile") || lower.includes("session profile")) return "of_session_vp";
+    if (lower.includes("absorption")) return "of_absorption";
+    if (lower.includes("volume profile visible range") || lower.includes("vbpvisible") || lower === "vpvr") return "of_vr_vp";
+    if (lower.includes("epm band") || lower.includes("expected premium move band")) return "epm_band";
+    if (lower.includes("fair value gap") || lower === "ai fvg") return "fvg";
+    if (lower.includes("market structure") || lower.includes("bos/choch")) return "structure";
+    if (lower.includes("order blocks")) return "order_blocks";
+    if (lower.includes("auto fib")) return "auto_fib";
+    if (lower.includes("previous day high/low") || lower.includes("prev day high/low") || lower.includes("prev day h/l")) return "prev_day_hl";
+    if (lower.includes("mtf ema")) return "mtf_ema";
+    if (lower.includes("mtf sma")) return "mtf_sma";
+
+    if (lower === "volume") return "volume_bars";
+    if (lower === "vwap") return "vwap";
+    if (lower === "moving average exponential" || lower === "ema") return "ema";
+    if (lower === "moving average" || lower.includes("moving average simple") || lower === "sma") return "sma";
+    if (lower.includes("supertrend")) return "supertrend";
+    if (lower.includes("ichimoku")) return "ichimoku";
+    if (lower.includes("parabolic sar") || lower === "psar") return "psar";
+    if (lower.includes("pivot points")) return "pivots";
+    if (lower.includes("relative strength index") || lower === "rsi") return "rsi";
+    if (lower === "macd") return "macd";
+    if (lower === "stochastic") return "stochastic";
+    if (lower.includes("directional movement") || lower === "adx/dmi" || lower === "adx") return "adx";
+    if (lower.includes("commodity channel index") || lower === "cci") return "cci";
+    if (lower.includes("williams %r")) return "williams_r";
+    if (lower.includes("money flow index") || lower === "mfi") return "mfi";
+    if (lower.includes("bollinger")) return "bollinger";
+    if (lower.includes("average true range") || lower === "atr") return "atr";
+    if (lower.includes("on balance volume") || lower === "obv") return "obv";
+
+    const exactInd = INDICATORS.find((ind) => nm === ind.tvName || nm === ind.label || lower === ind.tvName.toLowerCase());
+    if (exactInd) return exactInd.id;
+    const exactOf = ORDER_FLOW_STUDIES.find((o) => nm === o.tvName || nm === o.label);
+    return exactOf ? exactOf.id : null;
+}
 
 const TV_INTERVAL_GROUPS = [
     {
@@ -190,20 +259,14 @@ function loadTvScript() {
             if (window.TradingView && window.TradingView.widget) {
                 settle(true, true);
             } else {
-                tryFallback();
+                console.error("[TradingViewChart] Local /charting_library/ loaded without window.TradingView.widget.");
+                settle(false, false);
             }
         };
-        localScript.onerror = () => tryFallback();
-
-        function tryFallback() {
-            console.warn("[TradingViewChart] Local library unavailable, falling back to CDN widget.");
-            const cdnScript = document.createElement("script");
-            cdnScript.src = FALLBACK_TV_SCRIPT;
-            cdnScript.async = true;
-            cdnScript.onload = () => settle(!!(window.TradingView && window.TradingView.widget), false);
-            cdnScript.onerror = () => settle(false, false);
-            document.head.appendChild(cdnScript);
-        }
+        localScript.onerror = () => {
+            console.error("[TradingViewChart] Failed to load local /charting_library/ script.");
+            settle(false, false);
+        };
 
         document.head.appendChild(localScript);
     });
@@ -230,6 +293,172 @@ function writePersistedTvState(storageKey, data) {
     }
 }
 
+function readSavedTvLayout(contextKey) {
+    try {
+        const raw = localStorage.getItem(`bazaar_tv_layout_${contextKey}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && Array.isArray(parsed.charts) && parsed.charts.length > 0) {
+            return parsed;
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+function stripAutoFootprintStudies(chart) {
+    if (!chart || typeof chart.getAllStudies !== "function" || typeof chart.removeEntity !== "function") {
+        return;
+    }
+    try {
+        for (const st of chart.getAllStudies() || []) {
+            const mid = matchStudyIdFromName(st?.name);
+            // Keep Footprint strictly manual on reload (per user request); all other
+            // tools (Big Trades, Absorption, drawings, indicators) persist until removed.
+            if (mid === "of_footprint" && st.id != null) {
+                chart.removeEntity(st.id);
+            }
+        }
+    } catch {
+        /* safe */
+    }
+}
+
+const CHART_THEME_PALETTES = {
+    light: {
+        bg: "#ffffff",
+        raised: "#f3f4f6",
+        hover: "#e5e7eb",
+        border: "#e5e7eb",
+        grid: "rgba(15, 23, 42, 0.05)",
+        text: "#111827",
+        muted: "#6b7280",
+        up: "#07b36a",
+        down: "#e11d48",
+        accent: "#07b36a",
+        accentBg: "rgba(7, 179, 106, 0.14)",
+        crosshair: "#6b7280",
+    },
+    dark: {
+        bg: "#0b1420",
+        raised: "#121c2b",
+        hover: "#18263a",
+        border: "rgba(255, 255, 255, 0.10)",
+        grid: "rgba(255, 255, 255, 0.05)",
+        text: "#f3f4f6",
+        muted: "#9ca3af",
+        up: "#2ee08e",
+        down: "#fb7185",
+        accent: "#2ee08e",
+        accentBg: "rgba(46, 224, 142, 0.16)",
+        crosshair: "#9ca3af",
+    },
+    ocean: {
+        bg: "#071f26",
+        raised: "#0d2a32",
+        hover: "#113640",
+        border: "rgba(94, 234, 212, 0.14)",
+        grid: "rgba(94, 234, 212, 0.06)",
+        text: "#e6fbfa",
+        muted: "#7dd3c7",
+        up: "#2dd4bf",
+        down: "#fb7185",
+        accent: "#2dd4bf",
+        accentBg: "rgba(45, 212, 191, 0.18)",
+        crosshair: "#7dd3c7",
+    },
+};
+
+function getChartPalette(theme) {
+    return CHART_THEME_PALETTES[theme] || CHART_THEME_PALETTES.light;
+}
+
+function buildPaneOverrides(theme) {
+    const p = getChartPalette(theme);
+    return {
+        "paneProperties.background": p.bg,
+        "paneProperties.backgroundType": "solid",
+        "paneProperties.vertGridProperties.color": p.grid,
+        "paneProperties.horzGridProperties.color": p.grid,
+        "paneProperties.crossHairProperties.color": p.crosshair,
+        "scalesProperties.backgroundColor": p.bg,
+        "scalesProperties.lineColor": p.border,
+        "scalesProperties.textColor": p.muted,
+        "mainSeriesProperties.candleStyle.upColor": p.up,
+        "mainSeriesProperties.candleStyle.downColor": p.down,
+        "mainSeriesProperties.candleStyle.borderUpColor": p.up,
+        "mainSeriesProperties.candleStyle.borderDownColor": p.down,
+        "mainSeriesProperties.candleStyle.wickUpColor": p.up,
+        "mainSeriesProperties.candleStyle.wickDownColor": p.down,
+        "mainSeriesProperties.hollowCandleStyle.upColor": p.up,
+        "mainSeriesProperties.hollowCandleStyle.downColor": p.down,
+        "mainSeriesProperties.hollowCandleStyle.borderUpColor": p.up,
+        "mainSeriesProperties.hollowCandleStyle.borderDownColor": p.down,
+        "mainSeriesProperties.haStyle.upColor": p.up,
+        "mainSeriesProperties.haStyle.downColor": p.down,
+        "mainSeriesProperties.haStyle.borderUpColor": p.up,
+        "mainSeriesProperties.haStyle.borderDownColor": p.down,
+        "mainSeriesProperties.haStyle.wickUpColor": p.up,
+        "mainSeriesProperties.haStyle.wickDownColor": p.down,
+        "mainSeriesProperties.barStyle.upColor": p.up,
+        "mainSeriesProperties.barStyle.downColor": p.down,
+    };
+}
+
+function applyIframeThemeCss(containerEl, theme) {
+    try {
+        const iframe = containerEl?.querySelector("iframe");
+        const doc = iframe?.contentDocument;
+        if (!doc?.head) return;
+        const p = getChartPalette(theme);
+        let styleEl = doc.getElementById("bs-tv-iframe-theme");
+        if (!styleEl) {
+            styleEl = doc.createElement("style");
+            styleEl.id = "bs-tv-iframe-theme";
+            doc.head.appendChild(styleEl);
+        }
+        styleEl.textContent = `
+            html, body, .layout__area--center, .chart-container, .chart-widget, .chart-controls-bar,
+            .layout__area--left, .drawingToolbar-BfVZxb4b, [class*="drawingToolbar-"],
+            [class*="inner-"], [class*="fill-"], [class*="separator-"] {
+                --tv-color-platform-background: ${p.bg};
+                --tv-color-pane-background: ${p.bg};
+                --tv-color-toolbar-button-background-hover: ${p.hover};
+                --tv-color-toolbar-button-background-active: ${p.accentBg};
+                --tv-color-toolbar-button-text: ${p.text};
+                --tv-color-toolbar-button-text-hover: ${p.text};
+                --tv-color-toolbar-button-text-active: ${p.accent};
+                --tv-color-toolbar-divider-background: ${p.border};
+                --tv-color-popup-background: ${p.raised};
+                --tv-color-popup-element-text: ${p.text};
+                --tv-color-popup-element-text-hover: ${p.text};
+                --tv-color-popup-element-background-hover: ${p.hover};
+                --tv-color-popup-element-divider-background: ${p.border};
+                --tv-color-item-active-text: ${p.accent};
+            }
+            html, body, .chart-page, .layout__area--left, .layout__area--bottom,
+            .chart-controls-bar, [class*="drawingToolbar-"], [class*="chart-toolbar-"] {
+                background-color: ${p.bg} !important;
+                border-color: ${p.border} !important;
+                color: ${p.text} !important;
+            }
+            .layout__area--left [class*="button-"]:hover,
+            .chart-controls-bar [class*="button-"]:hover {
+                background-color: ${p.hover} !important;
+            }
+            [class*="isActive-"], [aria-pressed="true"] {
+                color: ${p.accent} !important;
+            }
+            .chart-controls-bar, [class*="resizer-"] {
+                border-color: ${p.border} !important;
+            }
+        `;
+    } catch {
+        /* ignore cross-origin or unmounted iframe */
+    }
+}
+
 export default function TradingViewChart({
     symbol = "NIFTY",
     interval = "D",
@@ -240,13 +469,20 @@ export default function TradingViewChart({
     compareSymbol = null,
     contextKey = "default",
     onSymbolChange = null,
+    layout = null,
+    onLayoutChange = null,
+    showLayoutSelector = undefined,
+    restoreSavedLayout = false,
+    compactToolbar = false,
+    onFullscreenChange = null,
 }) {
-    const { isDark } = useTheme();
+    const { theme, isDark } = useTheme();
     const storageKey = `bs_tv_persist_v1_${contextKey}`;
     const [persisted] = useState(() => readPersistedTvState(storageKey));
     const persistedRef = useRef(persisted);
 
     const wrapperRef = useRef(null);
+    const chartHostRef = useRef(null);
     const containerRef = useRef(null);
     const widgetRef = useRef(null);
     const chartReadyRef = useRef(false);
@@ -268,23 +504,62 @@ export default function TradingViewChart({
     const [tfOpen, setTfOpen] = useState(false);
     const [styleOpen, setStyleOpen] = useState(false);
     const [layoutOpen, setLayoutOpen] = useState(false);
-    const [activeLayout, setActiveLayout] = useState("s");
+    const [internalLayout, setInternalLayout] = useState("s");
+    const activeLayout = layout || internalLayout;
+    const canShowLayoutSelector = showLayoutSelector ?? typeof onLayoutChange === "function";
+    const [isCssFullscreen, setIsCssFullscreen] = useState(false);
     const [openTfGroups, setOpenTfGroups] = useState({ MINUTES: true, HOURS: true, DAYS: true });
     const [candlesHidden, setCandlesHidden] = useState(() => !!persisted?.candlesHidden);
-    const [footprintViewOpen, setFootprintViewOpen] = useState(() => !!persisted?.footprintViewOpen);
+    const [footprintViewOpen, setFootprintViewOpen] = useState(false);
+    const [mtfPanelOpen, setMtfPanelOpen] = useState(() => !!persisted?.mtfPanelOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
-    const [selectedDate, setSelectedDate] = useState("");
     const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
     const [activeStudies, setActiveStudies] = useState({});
     const [saveToast, setSaveToast] = useState("");
+    const [favTimeframes, setFavTimeframes] = useState(readFavTimeframes);
     const activeStudiesRef = useRef(activeStudies);
+    const pendingAddsRef = useRef(new Set());
+    const pendingRemovesRef = useRef(new Set());
+    const lastAppliedSymbolRef = useRef(null);
+    const lastAppliedResRef = useRef(null);
+    const lastAppliedStyleRef = useRef(null);
+    const autoSaveTimerRef = useRef(null);
+    const onSymbolChangeRef = useRef(onSymbolChange);
     const orderFlowRef = useRef(null);
     const tfMenuRef = useRef(null);
     const styleMenuRef = useRef(null);
     const layoutMenuRef = useRef(null);
 
-    // Bar Replay state
+    useEffect(() => {
+        onSymbolChangeRef.current = onSymbolChange;
+    }, [onSymbolChange]);
+
+    useEffect(() => {
+        if (typeof onFullscreenChange === "function") {
+            onFullscreenChange(isCssFullscreen);
+        }
+    }, [isCssFullscreen, onFullscreenChange]);
+
+    useEffect(() => {
+        return () => {
+            if (typeof onFullscreenChange === "function") {
+                onFullscreenChange(false);
+            }
+        };
+    }, [onFullscreenChange]);
+
+    useEffect(() => {
+        if (!isCssFullscreen) return;
+        const onKey = (e) => {
+            if (e.key === "Escape") setIsCssFullscreen(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [isCssFullscreen]);
+
+    // Bar Replay & Big Trades exact-bar cache (strictly scoped to active symbol + resolution)
     const loadedBarsRef = useRef([]);
+    const loadedBarsKeyRef = useRef("");
     const replayCutoffSecRef = useRef(null);
     const [replayActive, setReplayActive] = useState(false);
     const [replayPlaying, setReplayPlaying] = useState(false);
@@ -296,14 +571,58 @@ export default function TradingViewChart({
         if (!studiesRestoredRef.current) return;
         writePersistedTvState(storageKey, {
             hasSaved: true,
-            indicatorIds: Object.keys(activeStudies),
+            indicatorIds: Object.keys(activeStudies).filter((id) => id !== "of_footprint"),
             ofUserVolume,
-            footprintViewOpen,
+            footprintViewOpen: false,
+            mtfPanelOpen,
             resolution: activeRes,
             chartStyle: activeChartStyle,
             candlesHidden,
         });
-    }, [storageKey, activeStudies, ofUserVolume, footprintViewOpen, activeRes, activeChartStyle, candlesHidden]);
+    }, [storageKey, activeStudies, ofUserVolume, footprintViewOpen, mtfPanelOpen, activeRes, activeChartStyle, candlesHidden]);
+
+    const autoSaveLayoutNow = useCallback(() => {
+        if (!restoreSavedLayout) return;
+        if (!widgetRef.current || !chartReadyRef.current || !studiesRestoredRef.current) return;
+        if (typeof widgetRef.current.save !== "function") return;
+        try {
+            widgetRef.current.save((state) => {
+                try {
+                    if (state && typeof state === "object") {
+                        localStorage.setItem(`bazaar_tv_layout_${contextKey}`, JSON.stringify(state));
+                    }
+                } catch {
+                    /* ignore storage quota errors */
+                }
+            });
+        } catch {
+            /* safe */
+        }
+    }, [contextKey, restoreSavedLayout]);
+
+    const scheduleAutoSave = useCallback(() => {
+        if (!restoreSavedLayout) return;
+        if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = setTimeout(() => {
+            autoSaveTimerRef.current = null;
+            autoSaveLayoutNow();
+        }, 250);
+    }, [autoSaveLayoutNow, restoreSavedLayout]);
+
+    useEffect(() => {
+        if (!restoreSavedLayout) return;
+        const onUnload = () => autoSaveLayoutNow();
+        window.addEventListener("pagehide", onUnload);
+        window.addEventListener("beforeunload", onUnload);
+        return () => {
+            window.removeEventListener("pagehide", onUnload);
+            window.removeEventListener("beforeunload", onUnload);
+            if (autoSaveTimerRef.current) {
+                clearTimeout(autoSaveTimerRef.current);
+                autoSaveTimerRef.current = null;
+            }
+        };
+    }, [autoSaveLayoutNow, restoreSavedLayout]);
 
     const prevIntervalPropRef = useRef(interval);
     const prevChartStylePropRef = useRef(chartStyle);
@@ -367,44 +686,18 @@ export default function TradingViewChart({
     }, []);
 
     const syncStudiesFromChart = useCallback((chart) => {
-        if (!chart || typeof chart.getAllStudies !== "function") return;
+        if (!chart || typeof chart.getAllStudies !== "function") return {};
         try {
             const list = chart.getAllStudies() || [];
             const mapped = {};
             for (const st of list) {
-                const nm = String(st.name || "");
-                const lower = nm.toLowerCase();
-                const hitOrderFlow = ORDER_FLOW_STUDIES.find(
-                    (o) =>
-                        nm === o.label ||
-                        nm === o.tvName ||
-                        (o.id === "volume_bars" && lower === "volume") ||
-                        (o.id === "of_delta" && lower.includes("per-candle delta")) ||
-                        (o.id === "of_cvd" && (lower.includes("cumulative volume delta") || lower.includes("cvd"))) ||
-                        (o.id === "of_big_trades" && lower.includes("big trades")) ||
-                        (o.id === "of_footprint" && lower.includes("footprint")) ||
-                        (o.id === "of_session_vp" && lower.includes("session volume profile")) ||
-                        (o.id === "of_absorption" && lower.includes("absorption")) ||
-                        (o.id === "prev_day_hl" && (lower.includes("prev day") || lower.includes("previous day")))
-                );
-                if (hitOrderFlow) {
-                    mapped[hitOrderFlow.id] = st.id;
-                    continue;
+                const matchedId = matchStudyIdFromName(st?.name);
+                if (matchedId && mapped[matchedId] == null) {
+                    mapped[matchedId] = st.id;
                 }
-                const hitInd = INDICATORS.find(
-                    (ind) =>
-                        nm === ind.tvName ||
-                        nm === ind.label ||
-                        lower === ind.tvName.toLowerCase() ||
-                        (ind.id === "vwap" && lower === "vwap") ||
-                        (ind.id === "sma" && (lower === "moving average" || lower.includes("moving average simple"))) ||
-                        (ind.id === "ema" && lower.includes("moving average exponential")) ||
-                        (ind.id === "rsi" && lower.includes("relative strength index")) ||
-                        (ind.id === "adx" && (lower === "directional movement" || lower.includes("directional movement")))
-                );
-                if (hitInd) mapped[hitInd.id] = st.id;
             }
-            setActiveStudies((prev) => ({ ...prev, ...mapped }));
+            activeStudiesRef.current = mapped;
+            setActiveStudies(mapped);
             return mapped;
         } catch {
             /* older builds may omit getAllStudies */
@@ -412,27 +705,63 @@ export default function TradingViewChart({
         }
     }, []);
 
+    useEffect(() => {
+        if (!indicatorsOpen) return;
+        const chart = getActiveChart();
+        if (chart) syncStudiesFromChart(chart);
+    }, [indicatorsOpen, getActiveChart, syncStudiesFromChart]);
+
     const handleAddIndicator = useCallback(
         (indicator) => {
-            if (indicator?.id === "of_footprint" || indicator?.id === "of_big_trades") {
-                setFootprintViewOpen(true);
-            }
-            if (indicator?.id === "volume_bars") {
-                setOfUserVolume(true);
+            if (!indicator?.id) return;
+            pendingRemovesRef.current.delete(indicator.id);
+            if (activeStudiesRef.current[indicator.id] != null || pendingAddsRef.current.has(indicator.id)) {
+                return;
             }
             const chart = getActiveChart();
             if (!chart || typeof chart.createStudy !== "function") return;
+
+            pendingAddsRef.current.add(indicator.id);
+            const commitStudy = (createdId) => {
+                pendingAddsRef.current.delete(indicator.id);
+                if (pendingRemovesRef.current.has(indicator.id)) {
+                    pendingRemovesRef.current.delete(indicator.id);
+                    if (createdId != null && typeof chart.removeEntity === "function") {
+                        try {
+                            chart.removeEntity(createdId);
+                        } catch {
+                            /* safe */
+                        }
+                    }
+                    return;
+                }
+                if (createdId == null) return;
+                // Only Footprint (Bid x Ask matrix) needs the separate canvas takeover;
+                // Big Trades renders directly over the real TradingView chart via BigTradesOverlay.
+                if (indicator.id === "of_footprint") {
+                    setFootprintViewOpen(true);
+                }
+                if (indicator.id === "volume_bars") {
+                    setOfUserVolume(true);
+                }
+                const next = { ...activeStudiesRef.current, [indicator.id]: createdId };
+                activeStudiesRef.current = next;
+                setActiveStudies(next);
+            };
+            const handleFail = (err) => {
+                pendingAddsRef.current.delete(indicator.id);
+                console.warn(`[TradingViewChart] createStudy(${indicator.tvName}) failed:`, err);
+            };
+
             try {
                 const result = chart.createStudy(indicator.tvName, !!indicator.forceOverlay, false, {});
                 if (result && typeof result.then === "function") {
-                    result
-                        .then((id) => setActiveStudies((prev) => ({ ...prev, [indicator.id]: id })))
-                        .catch((e) => console.warn(`[TradingViewChart] createStudy(${indicator.tvName}) failed:`, e));
-                } else if (result != null) {
-                    setActiveStudies((prev) => ({ ...prev, [indicator.id]: result }));
+                    result.then(commitStudy).catch(handleFail);
+                } else {
+                    commitStudy(result);
                 }
             } catch (e) {
-                console.warn(`[TradingViewChart] createStudy(${indicator.tvName}) failed:`, e);
+                handleFail(e);
             }
         },
         [getActiveChart]
@@ -440,29 +769,46 @@ export default function TradingViewChart({
 
     const handleRemoveIndicator = useCallback(
         (id) => {
-            if (id === "of_footprint" || id === "of_big_trades") {
-                const otherKey = id === "of_footprint" ? "of_big_trades" : "of_footprint";
-                if (activeStudiesRef.current[otherKey] == null) {
-                    setFootprintViewOpen(false);
+            if (!id) return;
+            pendingRemovesRef.current.add(id);
+            pendingAddsRef.current.delete(id);
+
+            const chart = getActiveChart();
+            if (chart && typeof chart.removeEntity === "function") {
+                const idsToRemove = new Set();
+                const trackedId = activeStudiesRef.current[id];
+                if (trackedId != null) idsToRemove.add(trackedId);
+                if (typeof chart.getAllStudies === "function") {
+                    try {
+                        for (const st of chart.getAllStudies() || []) {
+                            if (matchStudyIdFromName(st?.name) === id && st.id != null) {
+                                idsToRemove.add(st.id);
+                            }
+                        }
+                    } catch {
+                        /* safe */
+                    }
                 }
+                for (const eid of idsToRemove) {
+                    try {
+                        chart.removeEntity(eid);
+                    } catch (e) {
+                        console.warn("[TradingViewChart] removeEntity failed:", e);
+                    }
+                }
+            }
+
+            const next = { ...activeStudiesRef.current };
+            delete next[id];
+            activeStudiesRef.current = next;
+            setActiveStudies(next);
+
+            if (id === "of_footprint") {
+                setFootprintViewOpen(false);
             }
             if (id === "volume_bars") {
                 setOfUserVolume(false);
             }
-            const entityId = activeStudiesRef.current[id];
-            const chart = getActiveChart();
-            if (chart && entityId != null && typeof chart.removeEntity === "function") {
-                try {
-                    chart.removeEntity(entityId);
-                } catch (e) {
-                    console.warn("[TradingViewChart] removeEntity failed:", e);
-                }
-            }
-            setActiveStudies((prev) => {
-                const next = { ...prev };
-                delete next[id];
-                return next;
-            });
         },
         [getActiveChart]
     );
@@ -543,7 +889,6 @@ export default function TradingViewChart({
             tvName: "Volume Profile Visible Range",
             forceOverlay: true,
         });
-        setOrderFlowOpen(false);
     }, [toggleOrderFlowTool]);
 
     const toggleHideCandles = useCallback(() => {
@@ -588,6 +933,11 @@ export default function TradingViewChart({
                 toggleHideCandles();
                 return;
             }
+            if (k === "M") {
+                e.preventDefault();
+                setMtfPanelOpen((v) => !v);
+                return;
+            }
             const hit = ORDER_FLOW_STUDIES.find((o) => o.shortcut === k);
             if (hit) {
                 e.preventDefault();
@@ -598,9 +948,22 @@ export default function TradingViewChart({
         return () => window.removeEventListener("keydown", onOrderFlowShortcut);
     }, [activateFixedRangeVp, toggleHideCandles, toggleOrderFlowTool, indicatorsOpen, symbolSearchOpen, footprintViewOpen]);
 
+    const toggleFavoriteTimeframe = useCallback((tv) => {
+        setFavTimeframes((prev) => {
+            const exists = prev.includes(tv);
+            const next = exists ? prev.filter((t) => t !== tv) : [...prev, tv];
+            next.sort((a, b) => TV_INTERVAL_ORDER.indexOf(a) - TV_INTERVAL_ORDER.indexOf(b));
+            writeFavTimeframes(next);
+            return next;
+        });
+    }, []);
+
+    const pinnedIntervals = favTimeframes.map((tv) => ({ tv, label: formatTvResLabel(tv) }));
+
     const applyResolution = useCallback(
         (res) => {
             const normalized = normalizeToTvResolution(res);
+            lastAppliedResRef.current = normalized;
             setActiveRes(normalized);
             setTfOpen(false);
             const chart = getActiveChart();
@@ -645,12 +1008,14 @@ export default function TradingViewChart({
 
     const applyChartStyle = useCallback(
         (styleId) => {
-            setActiveChartStyle(String(styleId));
+            const nextStyle = String(styleId);
+            lastAppliedStyleRef.current = nextStyle;
+            setActiveChartStyle(nextStyle);
             setStyleOpen(false);
             const chart = getActiveChart();
             if (chart && typeof chart.setChartType === "function") {
                 try {
-                    chart.setChartType(Number(styleId));
+                    chart.setChartType(Number(nextStyle));
                 } catch {
                     /* safe */
                 }
@@ -659,24 +1024,25 @@ export default function TradingViewChart({
         [getActiveChart]
     );
 
-    const applyLayout = useCallback((layoutId) => {
-        setActiveLayout(layoutId);
-        setLayoutOpen(false);
-        // Must gate on chartReadyRef, not just widgetRef — widgetRef.current is
-        // set synchronously right after `new TradingView.widget(...)` returns,
-        // well before its iframe has actually finished loading. Calling
-        // setLayout() before then throws inside the widget's _innerAPI(), which
-        // the catch below swallowed silently — this was why the Select Layout
-        // button looked like it did nothing.
-        if (!widgetRef.current || !chartReadyRef.current) return;
-        try {
-            if (typeof widgetRef.current.setLayout === "function") {
-                widgetRef.current.setLayout(layoutId);
+    const applyLayout = useCallback(
+        (layoutId) => {
+            setInternalLayout(layoutId);
+            setLayoutOpen(false);
+            if (typeof onLayoutChange === "function") {
+                onLayoutChange(layoutId);
+                return;
             }
-        } catch (e) {
-            console.warn("[TradingViewChart] setLayout error:", e);
-        }
-    }, []);
+            if (!widgetRef.current || !chartReadyRef.current) return;
+            try {
+                if (typeof widgetRef.current.setLayout === "function") {
+                    widgetRef.current.setLayout(layoutId);
+                }
+            } catch (e) {
+                console.warn("[TradingViewChart] setLayout error:", e);
+            }
+        },
+        [onLayoutChange]
+    );
 
     const handleUndo = useCallback(() => {
         try {
@@ -703,20 +1069,22 @@ export default function TradingViewChart({
     }, [getActiveChart]);
 
     const handleSaveChart = useCallback(() => {
+        if (!widgetRef.current || !chartReadyRef.current || typeof widgetRef.current.save !== "function") {
+            return;
+        }
         try {
-            if (widgetRef.current && typeof widgetRef.current.save === "function") {
-                widgetRef.current.save((state) => {
-                    try {
-                        localStorage.setItem(`bazaar_tv_layout_${contextKey}`, JSON.stringify(state));
-                    } catch {
-                        /* safe */
-                    }
-                });
-            }
-            setSaveToast("Saved");
-            setTimeout(() => setSaveToast(""), 1800);
+            widgetRef.current.save((state) => {
+                try {
+                    localStorage.setItem(`bazaar_tv_layout_${contextKey}`, JSON.stringify(state));
+                    setSaveToast("Saved");
+                } catch {
+                    setSaveToast("Failed");
+                }
+                setTimeout(() => setSaveToast(""), 1800);
+            });
         } catch {
-            /* safe */
+            setSaveToast("Failed");
+            setTimeout(() => setSaveToast(""), 1800);
         }
     }, [contextKey]);
 
@@ -738,13 +1106,16 @@ export default function TradingViewChart({
     }, [cleanSymbol, normalizedInterval]);
 
     const handleFullscreen = useCallback(() => {
-        const el = wrapperRef.current;
-        if (!el) return;
         if (document.fullscreenElement) {
             document.exitFullscreen().catch(() => {});
-        } else if (el.requestFullscreen) {
-            el.requestFullscreen().catch(() => {});
+            setIsCssFullscreen(false);
+            return;
         }
+        setIsCssFullscreen((prev) => {
+            const next = !prev;
+            setTimeout(() => window.dispatchEvent(new Event("resize")), 60);
+            return next;
+        });
     }, []);
 
     // Bar Replay controls
@@ -813,11 +1184,19 @@ export default function TradingViewChart({
         pendingSymbolRef.current = cleanSymbol;
         pendingIntervalRef.current = normalizedInterval;
         compareSymbolRef.current = compareSymbol;
+        const barKey = `${cleanSymbol}|${normalizedInterval}`;
+        if (loadedBarsKeyRef.current !== barKey) {
+            loadedBarsKeyRef.current = barKey;
+            loadedBarsRef.current = [];
+        }
     }, [chartStyle, cleanSymbol, normalizedInterval, compareSymbol]);
 
     // 1. IN-PLACE CHART STYLE SWITCHER
     useEffect(() => {
         if (!widgetRef.current || !chartReadyRef.current) return;
+        const nextStyle = String(chartStyle || 1);
+        if (lastAppliedStyleRef.current === nextStyle) return;
+        lastAppliedStyleRef.current = nextStyle;
         try {
             const chart =
                 typeof widgetRef.current.activeChart === "function"
@@ -826,19 +1205,22 @@ export default function TradingViewChart({
                       ? widgetRef.current.chart()
                       : null;
             if (chart && typeof chart.setChartType === "function") {
-                chart.setChartType(Number(chartStyle || 1));
+                chart.setChartType(Number(nextStyle));
             }
         } catch (e) {
             console.warn("[TradingViewChart] setChartType error:", e);
         }
     }, [chartStyle]);
 
-    // 2. IN-PLACE SYMBOL SWITCHER
+    // 2. IN-PLACE SYMBOL SWITCHER (only fires when symbol itself actually changed)
     useEffect(() => {
         if (!widgetRef.current || !chartReadyRef.current) return;
+        if (lastAppliedSymbolRef.current === cleanSymbol) return;
+        lastAppliedSymbolRef.current = cleanSymbol;
+        const targetRes = lastAppliedResRef.current || normalizedInterval;
         try {
             if (typeof widgetRef.current.setSymbol === "function") {
-                widgetRef.current.setSymbol(cleanSymbol, normalizedInterval);
+                widgetRef.current.setSymbol(cleanSymbol, targetRes);
             } else {
                 const chart = typeof widgetRef.current.activeChart === "function" ? widgetRef.current.activeChart() : null;
                 if (chart && typeof chart.setSymbol === "function") {
@@ -848,11 +1230,13 @@ export default function TradingViewChart({
         } catch (e) {
             console.warn("[TradingViewChart] setSymbol error:", e);
         }
-    }, [cleanSymbol, normalizedInterval]);
+    }, [cleanSymbol]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // 3. IN-PLACE RESOLUTION SWITCHER WHEN PARENT PROP CHANGES
+    // 3. IN-PLACE RESOLUTION SWITCHER (only fires when resolution wasn't already applied)
     useEffect(() => {
         if (!widgetRef.current || !chartReadyRef.current) return;
+        if (lastAppliedResRef.current === normalizedInterval) return;
+        lastAppliedResRef.current = normalizedInterval;
         try {
             const chart =
                 typeof widgetRef.current.activeChart === "function"
@@ -868,7 +1252,7 @@ export default function TradingViewChart({
         }
     }, [normalizedInterval]);
 
-    // 4. IN-PLACE THEME SWITCHER
+    // 4. IN-PLACE THEME SWITCHER (Light / Dark / Ocean)
     useEffect(() => {
         if (!widgetRef.current || !chartReadyRef.current) return;
         try {
@@ -877,17 +1261,17 @@ export default function TradingViewChart({
                     const chart = typeof widgetRef.current.activeChart === "function" ? widgetRef.current.activeChart() : null;
                     if (chart && typeof chart.applyOverrides === "function") {
                         chart.applyOverrides({
-                            "paneProperties.background": isDark ? "#0b1420" : "#ffffff",
-                            "paneProperties.backgroundType": "solid",
-                            "paneProperties.vertGridProperties.color": isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.04)",
-                            "paneProperties.horzGridProperties.color": isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.04)",
+                            ...buildPaneOverrides(theme),
+                            "scalesProperties.fontSize": window.innerWidth >= 2200 ? 13 : window.innerWidth >= 1600 ? 12 : 11,
                         });
                     }
+                    applyIframeThemeCss(containerRef.current, theme);
                 } catch (e) {
                     console.warn("[TradingViewChart] applyOverrides error:", e);
                 }
             };
 
+            applyIframeThemeCss(containerRef.current, theme);
             if (typeof widgetRef.current.changeTheme === "function") {
                 const result = widgetRef.current.changeTheme(isDark ? "dark" : "light");
                 if (result && typeof result.then === "function") {
@@ -901,7 +1285,7 @@ export default function TradingViewChart({
         } catch (e) {
             console.warn("[TradingViewChart] changeTheme error:", e);
         }
-    }, [isDark]);
+    }, [theme, isDark]);
 
     // 5. MOUNT TRADINGVIEW WIDGET ONCE
     useEffect(() => {
@@ -918,18 +1302,33 @@ export default function TradingViewChart({
 
         try {
             let widget;
+            // Guard: remember that library is loaded strictly from local /charting_library/
             if (isLocal) {
                 const datafeed = createBazaarDatafeed({
                     getReplayCutoff: () => replayCutoffSecRef.current,
-                    onBarsLoaded: (bars) => {
-                        if (replayCutoffSecRef.current == null && Array.isArray(bars) && bars.length) {
-                            const merged = new Map(loadedBarsRef.current.map((b) => [b.time, b]));
-                            bars.forEach((b) => merged.set(b.time, b));
-                            loadedBarsRef.current = [...merged.values()].sort((a, b) => a.time - b.time);
-                            setReplayTotal(loadedBarsRef.current.length);
+                    onBarsLoaded: (bars, sym, res) => {
+                        if (replayCutoffSecRef.current != null || !Array.isArray(bars) || !bars.length) return;
+                        const activeKey = `${pendingSymbolRef.current}|${pendingIntervalRef.current}`;
+                        const incomingKey =
+                            sym && res
+                                ? `${String(sym).trim().toUpperCase()}|${normalizeToTvResolution(res)}`
+                                : activeKey;
+                        if (incomingKey !== activeKey) return;
+                        if (loadedBarsKeyRef.current !== activeKey) {
+                            loadedBarsKeyRef.current = activeKey;
+                            loadedBarsRef.current = [];
                         }
+                        const merged = new Map(loadedBarsRef.current.map((b) => [b.time, b]));
+                        bars.forEach((b) => merged.set(b.time, b));
+                        loadedBarsRef.current = [...merged.values()].sort((a, b) => a.time - b.time);
+                        setReplayTotal(loadedBarsRef.current.length);
                     },
                 });
+
+                const savedLayout = restoreSavedLayout ? readSavedTvLayout(contextKey) : null;
+                lastAppliedSymbolRef.current = cleanSymbol;
+                lastAppliedResRef.current = normalizedInterval;
+                lastAppliedStyleRef.current = String(pendingChartStyleRef.current || "1");
 
                 widget = new window.TradingView.widget({
                     autosize: true,
@@ -942,7 +1341,8 @@ export default function TradingViewChart({
                     timezone: "Asia/Kolkata",
                     theme: isDark ? "dark" : "light",
                     fullscreen: false,
-                    studies: persistedRef.current?.hasSaved ? [] : studies,
+                    ...(savedLayout ? { saved_data: savedLayout } : {}),
+                    studies: savedLayout || persistedRef.current?.hasSaved ? [] : studies,
                     custom_indicators_getter: (PineJS) => Promise.resolve(buildCustomIndicators(PineJS)),
                     client_id: "bazaar_sync",
                     user_id: `public_trader_${contextKey}`,
@@ -964,29 +1364,8 @@ export default function TradingViewChart({
                         "side_toolbar_in_fullscreen_mode",
                     ],
                     overrides: {
-                        "paneProperties.background": isDark ? "#080c14" : "#ffffff",
-                        "paneProperties.backgroundType": "solid",
-                        "paneProperties.vertGridProperties.color": isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)",
-                        "paneProperties.horzGridProperties.color": isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)",
+                        ...buildPaneOverrides(theme),
                         "scalesProperties.fontSize": window.innerWidth >= 2200 ? 13 : window.innerWidth >= 1600 ? 12 : 11,
-                        "mainSeriesProperties.candleStyle.upColor": "#00c853",
-                        "mainSeriesProperties.candleStyle.downColor": "#ff1744",
-                        "mainSeriesProperties.candleStyle.borderUpColor": "#00c853",
-                        "mainSeriesProperties.candleStyle.borderDownColor": "#ff1744",
-                        "mainSeriesProperties.candleStyle.wickUpColor": "#00c853",
-                        "mainSeriesProperties.candleStyle.wickDownColor": "#ff1744",
-                        "mainSeriesProperties.hollowCandleStyle.upColor": "#00c853",
-                        "mainSeriesProperties.hollowCandleStyle.downColor": "#ff1744",
-                        "mainSeriesProperties.hollowCandleStyle.borderUpColor": "#00c853",
-                        "mainSeriesProperties.hollowCandleStyle.borderDownColor": "#ff1744",
-                        "mainSeriesProperties.haStyle.upColor": "#00c853",
-                        "mainSeriesProperties.haStyle.downColor": "#ff1744",
-                        "mainSeriesProperties.haStyle.borderUpColor": "#00c853",
-                        "mainSeriesProperties.haStyle.borderDownColor": "#ff1744",
-                        "mainSeriesProperties.haStyle.wickUpColor": "#00c853",
-                        "mainSeriesProperties.haStyle.wickDownColor": "#ff1744",
-                        "mainSeriesProperties.barStyle.upColor": "#00c853",
-                        "mainSeriesProperties.barStyle.downColor": "#ff1744",
                     },
                     studies_overrides: {
                         "volume.volume.color.0": "#ff1744",
@@ -1004,15 +1383,78 @@ export default function TradingViewChart({
                     chartReadyRef.current = true;
                     try {
                         const chart = widget.activeChart();
+                        stripAutoFootprintStudies(chart);
+                        setFootprintViewOpen(false);
+                        if (savedLayout && chart) {
+                            try {
+                                const restoredSym = typeof chart.symbol === "function" ? String(chart.symbol() || "").trim().toUpperCase() : "";
+                                if (restoredSym) {
+                                    lastAppliedSymbolRef.current = restoredSym;
+                                    setLocalSymbol(restoredSym);
+                                    if (typeof onSymbolChangeRef.current === "function") {
+                                        onSymbolChangeRef.current(restoredSym);
+                                    }
+                                }
+                                const restoredRes = typeof chart.resolution === "function" ? normalizeToTvResolution(chart.resolution()) : "";
+                                if (restoredRes) {
+                                    lastAppliedResRef.current = restoredRes;
+                                    setActiveRes(restoredRes);
+                                }
+                            } catch {
+                                /* safe */
+                            }
+                        }
+                        try {
+                            if (typeof widget.subscribe === "function") {
+                                widget.subscribe("onAutoSaveNeeded", () => {
+                                    scheduleAutoSave();
+                                });
+                                widget.subscribe("study_event", (_entityId, eventType) => {
+                                    if (eventType === "create" || eventType === "remove") {
+                                        setTimeout(() => {
+                                            if (studiesRestoredRef.current) {
+                                                syncStudiesFromChart(chart);
+                                                scheduleAutoSave();
+                                            }
+                                        }, 40);
+                                    }
+                                });
+                            }
+                            if (chart && typeof chart.onIntervalChanged === "function") {
+                                chart.onIntervalChanged().subscribe(null, (nextInterval) => {
+                                    const norm = normalizeToTvResolution(nextInterval);
+                                    if (norm && norm !== lastAppliedResRef.current) {
+                                        lastAppliedResRef.current = norm;
+                                        setActiveRes(norm);
+                                    }
+                                });
+                            }
+                            if (chart && typeof chart.onSymbolChanged === "function") {
+                                chart.onSymbolChanged().subscribe(null, () => {
+                                    try {
+                                        const nextSym = String(chart.symbol?.() || "").trim().toUpperCase();
+                                        if (nextSym && nextSym !== lastAppliedSymbolRef.current) {
+                                            lastAppliedSymbolRef.current = nextSym;
+                                            setLocalSymbol(nextSym);
+                                            if (typeof onSymbolChangeRef.current === "function") {
+                                                onSymbolChangeRef.current(nextSym);
+                                            }
+                                        }
+                                    } catch {
+                                        /* safe */
+                                    }
+                                });
+                            }
+                        } catch {
+                            /* safe */
+                        }
                         if (chart && typeof chart.applyOverrides === "function") {
                             chart.applyOverrides({
-                                "paneProperties.background": isDark ? "#080c14" : "#ffffff",
-                                "paneProperties.backgroundType": "solid",
-                                "paneProperties.vertGridProperties.color": isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)",
-                                "paneProperties.horzGridProperties.color": isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)",
+                                ...buildPaneOverrides(theme),
                                 "scalesProperties.fontSize": window.innerWidth >= 2200 ? 13 : window.innerWidth >= 1600 ? 12 : 11,
                             });
                         }
+                        applyIframeThemeCss(containerRef.current, theme);
                         try {
                             const priceScale = chart?.getPanes?.()[0]?.getMainSourcePriceScale?.();
                             if (priceScale && typeof priceScale.setMode === "function") {
@@ -1021,10 +1463,12 @@ export default function TradingViewChart({
                         } catch {
                             /* safe */
                         }
-                        if (chart && pendingChartStyleRef.current) {
+                        if (chart && pendingChartStyleRef.current && !savedLayout) {
+                            lastAppliedStyleRef.current = String(pendingChartStyleRef.current);
                             chart.setChartType(Number(pendingChartStyleRef.current));
                         }
-                        if (pendingSymbolRef.current && pendingSymbolRef.current !== cleanSymbol) {
+                        if (pendingSymbolRef.current && pendingSymbolRef.current !== lastAppliedSymbolRef.current && !savedLayout) {
+                            lastAppliedSymbolRef.current = pendingSymbolRef.current;
                             if (typeof widget.setSymbol === "function") {
                                 widget.setSymbol(pendingSymbolRef.current, pendingIntervalRef.current);
                             }
@@ -1042,7 +1486,13 @@ export default function TradingViewChart({
                             }
                         }
                         setTimeout(() => {
+                            stripAutoFootprintStudies(chart);
+                            setFootprintViewOpen(false);
                             const existing = syncStudiesFromChart(chart) || {};
+                            if (savedLayout) {
+                                studiesRestoredRef.current = true;
+                                return;
+                            }
                             const savedIds = persistedRef.current?.hasSaved && Array.isArray(persistedRef.current.indicatorIds)
                                 ? persistedRef.current.indicatorIds
                                 : null;
@@ -1050,7 +1500,9 @@ export default function TradingViewChart({
                                 studiesRestoredRef.current = true;
                                 return;
                             }
-                            const pending = savedIds.filter((id) => existing[id] == null);
+                            const pending = savedIds.filter(
+                                (id) => existing[id] == null && id !== "of_footprint"
+                            );
                             if (!pending.length) {
                                 studiesRestoredRef.current = true;
                                 return;
@@ -1136,65 +1588,17 @@ export default function TradingViewChart({
             widgetRef.current = null;
             chartReadyRef.current = false;
             studiesRestoredRef.current = false;
+            lastAppliedSymbolRef.current = null;
+            lastAppliedResRef.current = null;
+            lastAppliedStyleRef.current = null;
             setActiveStudies({});
         };
     }, [libStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const jumpToDate = useCallback(
-        (dateStr) => {
-            setSelectedDate(dateStr);
-            const chart = getActiveChart();
-            if (!chart || typeof chart.setVisibleRange !== "function") return;
-            if (!dateStr) {
-                if (typeof chart.resetData === "function") {
-                    try {
-                        chart.executeActionById?.("chartReset");
-                    } catch {
-                        /* safe */
-                    }
-                }
-                return;
-            }
-            const [yy, mm, dd] = dateStr.split("-").map(Number);
-            if (!yy || !mm || !dd) return;
-            const isDaily = /^(1D|1W|1M|3M|6M|12M)$/i.test(normalizedInterval);
-            let from;
-            let to;
-            if (isDaily) {
-                const endUtc = Math.floor(Date.UTC(yy, mm - 1, dd, 23, 59, 59) / 1000);
-                from = endUtc - 60 * 86400;
-                to = endUtc + 2 * 86400;
-            } else {
-                // Full IST trading session for chosen date (padded ±15m)
-                const istOffset = 19800;
-                from = Math.floor(Date.UTC(yy, mm - 1, dd, 9, 0, 0) / 1000) - istOffset;
-                to = Math.floor(Date.UTC(yy, mm - 1, dd, 15, 45, 0) / 1000) - istOffset;
-            }
-            try {
-                Promise.resolve(chart.setVisibleRange({ from, to })).catch(() => {});
-            } catch {
-                /* safe */
-            }
-        },
-        [getActiveChart, normalizedInterval]
-    );
-
-    const shiftSelectedDate = useCallback(
-        (deltaDays) => {
-            const base = selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
-                ? new Date(`${selectedDate}T00:00:00Z`)
-                : new Date();
-            base.setUTCDate(base.getUTCDate() + deltaDays);
-            const next = base.toISOString().slice(0, 10);
-            const todayIso = new Date(Date.now() + 19800 * 1000).toISOString().slice(0, 10);
-            jumpToDate(next > todayIso ? todayIso : next);
-        },
-        [selectedDate, jumpToDate]
-    );
-
-    const [todayIstIso] = useState(() => new Date(Date.now() + 19800 * 1000).toISOString().slice(0, 10));
-
-    const activeOrderFlowCount = ORDER_FLOW_STUDIES.filter((o) => activeStudies[o.id] != null).length + (activeStudies.of_vr_vp != null ? 1 : 0);
+    const activeOrderFlowCount =
+        ORDER_FLOW_STUDIES.slice(0, 7).filter((o) => activeStudies[o.id] != null).length +
+        (activeStudies.of_vr_vp != null ? 1 : 0) +
+        (mtfPanelOpen ? 1 : 0);
     const enableAllOrderFlow = () => {
         for (const tool of ORDER_FLOW_STUDIES) {
             if (tool.id !== "prev_day_hl" && activeStudiesRef.current[tool.id] == null) {
@@ -1203,7 +1607,6 @@ export default function TradingViewChart({
         }
         setOfUserVolume(true);
         setFootprintViewOpen(true);
-        setOrderFlowOpen(false);
     };
 
     if (libStatus && !libStatus.ok) {
@@ -1227,8 +1630,13 @@ export default function TradingViewChart({
     return (
         <div
             ref={wrapperRef}
-            className={`relative flex flex-col flex-1 w-full h-full bg-surface ${className}`}
-            style={{ height: height || "100%", width: "100%" }}
+            className={`flex flex-col flex-1 w-full bg-surface ${
+                isCssFullscreen ? "fixed inset-0 z-[9999] !h-dvh !w-screen" : `relative h-full ${className}`
+            }`}
+            style={{
+                height: isCssFullscreen ? "100dvh" : height || "100%",
+                width: isCssFullscreen ? "100vw" : "100%",
+            }}
         >
             <style>{`
                 .tradingview-widget-copyright { display: none !important; }
@@ -1254,7 +1662,9 @@ export default function TradingViewChart({
             {/* Native TradingView Header Toolbar */}
             {libStatus.isLocal && (
                 <div
-                    className="font-tv relative flex items-center justify-between gap-1 px-1.5 sm:px-2 py-1 min-h-[38px] border-b shrink-0 z-50 overflow-x-auto no-scrollbar sm:overflow-visible"
+                    className={`font-tv relative flex items-center justify-between gap-1 px-1.5 sm:px-2 py-1 min-h-[38px] border-b shrink-0 z-50 overflow-x-auto no-scrollbar sm:overflow-visible ${
+                        compactToolbar ? "tv-tb-compact !px-1 !gap-0.5" : ""
+                    }`}
                     style={{
                         backgroundColor: "var(--tv-tb-bg)",
                         borderColor: "var(--tv-tb-divider)",
@@ -1269,10 +1679,16 @@ export default function TradingViewChart({
                             onClick={() => setSymbolSearchOpen(true)}
                             data-testid="tv-symbol-change-pill"
                             title="Symbol Search"
-                            className="tv-btn gap-1 sm:gap-1.5 px-1.5 sm:px-2 max-w-[125px] sm:max-w-[200px]"
+                            className={`tv-btn gap-1 sm:gap-1.5 px-1.5 sm:px-2 ${
+                                compactToolbar ? "max-w-[96px]" : "max-w-[125px] sm:max-w-[200px]"
+                            }`}
                         >
-                            <TvSearchIcon size={15} className="shrink-0 opacity-85" />
-                            <span className="truncate text-xs sm:text-sm font-semibold leading-none tracking-tight">
+                            <TvSearchIcon size={compactToolbar ? 13 : 15} className="shrink-0 opacity-85" />
+                            <span
+                                className={`truncate font-semibold leading-none tracking-tight ${
+                                    compactToolbar ? "text-xs" : "text-xs sm:text-sm"
+                                }`}
+                            >
                                 {formatReadableContract(cleanSymbol)}
                             </span>
                         </button>
@@ -1281,23 +1697,25 @@ export default function TradingViewChart({
 
                         {/* Quick Timeframes + Dropdown */}
                         <div ref={tfMenuRef} className="relative flex items-center">
-                            <div className="hidden xl:inline-flex items-center">
-                                {PINNED_TV_INTERVALS.map((it) => {
-                                    const isActive = normalizedInterval === it.tv;
-                                    return (
-                                        <button
-                                            key={it.tv}
-                                            type="button"
-                                            onClick={() => applyResolution(it.tv)}
-                                            className={`tv-btn px-2 text-sm leading-none tabular-nums ${
-                                                isActive ? "tv-btn-active font-medium" : "font-normal"
-                                            }`}
-                                        >
-                                            {it.label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                            {!compactToolbar && (
+                                <div className="hidden xl:inline-flex items-center">
+                                    {pinnedIntervals.map((it) => {
+                                        const isActive = normalizedInterval === it.tv;
+                                        return (
+                                            <button
+                                                key={it.tv}
+                                                type="button"
+                                                onClick={() => applyResolution(it.tv)}
+                                                className={`tv-btn px-2 text-sm leading-none tabular-nums ${
+                                                    isActive ? "tv-btn-active font-medium" : "font-normal"
+                                                }`}
+                                            >
+                                                {it.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
 
                             <button
                                 type="button"
@@ -1313,7 +1731,15 @@ export default function TradingViewChart({
                                     tfOpen ? "tv-btn-active" : ""
                                 }`}
                             >
-                                <span className="xl:hidden">{formatTvResLabel(normalizedInterval)}</span>
+                                <span
+                                    className={
+                                        compactToolbar || !pinnedIntervals.some((it) => it.tv === normalizedInterval)
+                                            ? "inline"
+                                            : "xl:hidden"
+                                    }
+                                >
+                                    {formatTvResLabel(normalizedInterval)}
+                                </span>
                                 <TvChevronDownIcon size={14} className="opacity-75" />
                             </button>
 
@@ -1335,23 +1761,44 @@ export default function TradingViewChart({
                                                 {isOpen &&
                                                     grp.items.map((item) => {
                                                         const active = normalizedInterval === item.tv;
+                                                        const isFav = favTimeframes.includes(item.tv);
                                                         return (
-                                                            <button
+                                                            <div
                                                                 key={item.tv}
-                                                                type="button"
-                                                                onClick={() => applyResolution(item.tv)}
-                                                                className={`flex w-full items-center justify-between px-3 py-1.5 text-sm leading-5 cursor-pointer ${
+                                                                className={`flex w-full items-center justify-between px-2 py-1 text-sm leading-5 ${
                                                                     active ? "tv-popup-item-active font-medium" : "tv-popup-item font-normal"
                                                                 }`}
                                                             >
-                                                                <span>{item.label}</span>
-                                                                <span
-                                                                    className="tabular-nums text-xs"
-                                                                    style={{ color: active ? "currentColor" : "var(--tv-tb-text-muted)" }}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => applyResolution(item.tv)}
+                                                                    className="flex flex-1 items-center justify-between gap-2 px-1 py-0.5 text-left cursor-pointer"
                                                                 >
-                                                                    {item.short}
-                                                                </span>
-                                                            </button>
+                                                                    <span>{item.label}</span>
+                                                                    <span
+                                                                        className="tabular-nums text-xs"
+                                                                        style={{ color: active ? "currentColor" : "var(--tv-tb-text-muted)" }}
+                                                                    >
+                                                                        {item.short}
+                                                                    </span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        toggleFavoriteTimeframe(item.tv);
+                                                                    }}
+                                                                    title={isFav ? `Remove ${item.short} from favorites` : `Favorite ${item.short}`}
+                                                                    aria-label={isFav ? `Unfavorite ${item.label}` : `Favorite ${item.label}`}
+                                                                    aria-pressed={isFav}
+                                                                    className="tv-btn ml-1 h-6 w-6 shrink-0 hover:text-amber-500"
+                                                                >
+                                                                    <FiStar
+                                                                        size={12}
+                                                                        className={isFav ? "fill-amber-400 text-amber-400" : "opacity-50 hover:opacity-100"}
+                                                                    />
+                                                                </button>
+                                                            </div>
                                                         );
                                                     })}
                                             </div>
@@ -1413,7 +1860,7 @@ export default function TradingViewChart({
                             className={`tv-btn gap-1 px-1.5 sm:px-2 text-xs sm:text-sm font-normal leading-none ${indicatorsOpen ? "tv-btn-active" : ""}`}
                         >
                             <TvIndicatorsIcon size={20} className="shrink-0" />
-                            <span className="hidden sm:inline">Indicators</span>
+                            {!compactToolbar && <span className="hidden sm:inline">Indicators</span>}
                             {Object.keys(activeStudies).length > 0 && (
                                 <span
                                     className="ml-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-micro font-medium leading-4 tabular-nums"
@@ -1448,19 +1895,19 @@ export default function TradingViewChart({
                                 <span
                                     className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px]"
                                     style={{
-                                        background: "linear-gradient(135deg, rgba(0,200,83,0.22), rgba(41,121,255,0.25), rgba(255,179,0,0.24))",
-                                        border: "1px solid rgba(41,121,255,0.4)",
-                                        color: isDark ? "#60a5fa" : "#2563eb",
+                                        background: "var(--tv-tb-active-bg)",
+                                        border: "1px solid var(--tv-tb-active-text)",
+                                        color: "var(--tv-tb-active-text)",
                                     }}
                                 >
                                     <TvLayersIcon size={13} className="shrink-0" />
                                 </span>
-                                <span>Order flow</span>
+                                {!compactToolbar && <span>Order flow</span>}
                                 {activeOrderFlowCount > 0 && (
                                     <span
                                         className="inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-micro font-bold leading-4 tabular-nums text-white"
                                         style={{
-                                            background: "linear-gradient(135deg, #2979ff, #00c853)",
+                                            backgroundColor: "var(--tv-accent-solid)",
                                         }}
                                     >
                                         {activeOrderFlowCount}
@@ -1557,12 +2004,12 @@ export default function TradingViewChart({
                                     <div className="pt-1 space-y-0.5">
                                         {(() => {
                                             const mtfTool = ORDER_FLOW_STUDIES[7];
-                                            const isOn = activeStudies[mtfTool.id] != null;
+                                            const isOn = mtfPanelOpen;
                                             const vis = ORDER_FLOW_VISUALS[mtfTool.id];
                                             return (
                                                 <button
                                                     type="button"
-                                                    onClick={() => toggleOrderFlowTool(mtfTool)}
+                                                    onClick={() => setMtfPanelOpen((v) => !v)}
                                                     className={`flex w-full items-center justify-between px-2.5 py-1.5 text-sm leading-5 cursor-pointer ${
                                                         isOn ? "font-semibold" : "tv-popup-item font-normal"
                                                     }`}
@@ -1670,13 +2117,15 @@ export default function TradingViewChart({
                             className={`tv-btn gap-1 px-2 text-sm font-normal leading-none ${replayActive ? "tv-btn-active font-medium" : ""}`}
                         >
                             <TvReplayIcon size={22} className="shrink-0" />
-                            <span className="hidden sm:inline">Replay</span>
+                            {!compactToolbar && <span className="hidden sm:inline">Replay</span>}
                         </button>
                     </div>
 
                     {/* Right Group: Layout | Undo/Redo | Save | Settings / Fullscreen / Camera */}
                     <div className="flex items-center gap-0.5 ml-auto shrink-0">
-                        {/* Layout Selector */}
+                        {/* Layout Selector — shown only when host supports multi-chart grid (local CL v27.004 is single-chart only) */}
+                        {canShowLayoutSelector && (
+                        <>
                         <div ref={layoutMenuRef} className="relative">
                             <button
                                 type="button"
@@ -1746,6 +2195,8 @@ export default function TradingViewChart({
                         </div>
 
                         <span className="tv-sep" aria-hidden="true" />
+                        </>
+                        )}
 
                         {/* Undo / Redo */}
                         <button
@@ -1753,18 +2204,18 @@ export default function TradingViewChart({
                             onClick={handleUndo}
                             title="Undo"
                             aria-label="Undo"
-                            className="tv-btn w-[30px]"
+                            className={`tv-btn ${compactToolbar ? "w-[26px]" : "w-[30px]"}`}
                         >
-                            <TvUndoIcon size={22} />
+                            <TvUndoIcon size={compactToolbar ? 19 : 22} />
                         </button>
                         <button
                             type="button"
                             onClick={handleRedo}
                             title="Redo"
                             aria-label="Redo"
-                            className="tv-btn w-[30px]"
+                            className={`tv-btn ${compactToolbar ? "w-[26px]" : "w-[30px]"}`}
                         >
-                            <TvRedoIcon size={22} />
+                            <TvRedoIcon size={compactToolbar ? 19 : 22} />
                         </button>
 
                         <span className="tv-sep" aria-hidden="true" />
@@ -1777,7 +2228,7 @@ export default function TradingViewChart({
                             className="tv-btn gap-1 px-2 text-sm font-normal leading-none"
                         >
                             <TvCloudSaveIcon size={22} className="shrink-0" />
-                            <span className="hidden md:inline">{saveToast || "Save"}</span>
+                            {(!compactToolbar || saveToast) && <span className="hidden md:inline">{saveToast || "Save"}</span>}
                         </button>
 
                         <span className="tv-sep" aria-hidden="true" />
@@ -1788,27 +2239,27 @@ export default function TradingViewChart({
                             onClick={handleSettings}
                             title="Chart Settings"
                             aria-label="Chart Settings"
-                            className="tv-btn w-[30px]"
+                            className={`tv-btn ${compactToolbar ? "w-[26px]" : "w-[30px]"}`}
                         >
-                            <TvSettingsIcon size={22} />
+                            <TvSettingsIcon size={compactToolbar ? 19 : 22} />
                         </button>
                         <button
                             type="button"
                             onClick={handleFullscreen}
-                            title="Fullscreen Mode"
-                            aria-label="Fullscreen"
-                            className="tv-btn w-[30px]"
+                            title={isCssFullscreen ? "Exit Fullscreen" : "Fullscreen Mode"}
+                            aria-label={isCssFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+                            className={`tv-btn ${compactToolbar ? "w-[26px]" : "w-[30px]"} ${isCssFullscreen ? "tv-btn-active" : ""}`}
                         >
-                            <TvFullscreenIcon size={22} />
+                            <TvFullscreenIcon size={compactToolbar ? 19 : 22} />
                         </button>
                         <button
                             type="button"
                             onClick={handleScreenshot}
                             title="Take a Snapshot"
                             aria-label="Download Chart Snapshot"
-                            className="tv-btn w-[30px]"
+                            className={`tv-btn ${compactToolbar ? "w-[26px]" : "w-[30px]"}`}
                         >
-                            <TvCameraIcon size={22} />
+                            <TvCameraIcon size={compactToolbar ? 19 : 22} />
                         </button>
                     </div>
                 </div>
@@ -1842,7 +2293,8 @@ export default function TradingViewChart({
                         <button
                             type="button"
                             onClick={() => setReplayPlaying((v) => !v)}
-                            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] bg-[#2962ff] px-3 text-xs font-medium text-white hover:bg-[#1e53e5] cursor-pointer"
+                            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium text-white hover:opacity-90 cursor-pointer"
+                            style={{ backgroundColor: "var(--tv-accent-solid)" }}
                         >
                             {replayPlaying ? <FiPause size={12} /> : <FiPlay size={12} />}
                             <span>{replayPlaying ? "Pause" : "Play"}</span>
@@ -1863,7 +2315,7 @@ export default function TradingViewChart({
                             max={Math.max(6, replayTotal - 1)}
                             value={Math.min(Math.max(5, replayIdx), Math.max(6, replayTotal - 1))}
                             onChange={(e) => applyReplayIndex(Number(e.target.value))}
-                            className="w-28 sm:w-44 accent-[#2962ff] cursor-pointer"
+                            className="w-28 sm:w-44 accent-[var(--tv-accent-solid)] cursor-pointer"
                         />
                         <span>
                             {replayIdx + 1}/{Math.max(1, replayTotal)}
@@ -1880,8 +2332,19 @@ export default function TradingViewChart({
                 </div>
             )}
 
-            <div className="relative flex-1 flex flex-col min-h-0 w-full overflow-hidden">
+            <div ref={chartHostRef} className="relative flex-1 flex flex-col min-h-0 w-full overflow-hidden">
                 <div id={containerId} ref={containerRef} style={{ height: "100%", width: "100%" }} className="flex-1 h-full w-full" />
+                <BigTradesOverlay
+                    open={activeStudies.of_big_trades != null && !footprintViewOpen}
+                    hostRef={chartHostRef}
+                    containerRef={containerRef}
+                    getActiveChart={getActiveChart}
+                    getLoadedBars={() => loadedBarsRef.current}
+                    symbol={cleanSymbol}
+                    resolution={normalizedInterval}
+                    isDark={isDark}
+                    theme={theme}
+                />
                 {footprintViewOpen && (
                     /* Full takeover — the native TradingView chart (candles, its own
                        left drawing toolbar, bottom range bar) must not show through
@@ -1890,7 +2353,6 @@ export default function TradingViewChart({
                         <OrderFlowFootprintChart
                             symbol={cleanSymbol}
                             resolution={normalizedInterval}
-                            selectedDate={selectedDate}
                             layers={{
                                 showVolume:
                                     (ofUserVolume || (activeStudies.of_big_trades != null && activeStudies.of_footprint == null)) &&
@@ -1906,93 +2368,13 @@ export default function TradingViewChart({
                         />
                     </div>
                 )}
-            </div>
-
-            {/* Bottom Date / Calendar Selector Bar — visible on BOTH TradingView & Order Flow / Footprint */}
-            <div
-                className="font-tv flex flex-wrap items-center justify-between gap-2 border-t px-2.5 sm:px-3 py-1.5 text-xs shrink-0 z-20"
-                style={{
-                    backgroundColor: "var(--tv-tb-popup-bg)",
-                    borderColor: "var(--tv-tb-divider)",
-                    color: "var(--tv-tb-text)",
-                }}
-            >
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide shrink-0" style={{ color: "var(--tv-tb-text-muted)" }}>
-                        <FiCalendar size={12} className="text-emerald-500" />
-                        <span className="hidden sm:inline">Go to date</span>
-                    </span>
-                    <button
-                        type="button"
-                        onClick={() => shiftSelectedDate(-1)}
-                        title="Previous day"
-                        aria-label="Previous day"
-                        className="tv-btn h-6 w-6 shrink-0"
-                    >
-                        <FiChevronLeft size={14} />
-                    </button>
-                    <input
-                        type="date"
-                        value={selectedDate}
-                        max={todayIstIso}
-                        onChange={(e) => jumpToDate(e.target.value)}
-                        aria-label="Select chart date"
-                        className="h-6 rounded-[4px] border px-2 text-xs font-medium tabular-nums cursor-pointer focus:outline-none focus:border-emerald-500"
-                        style={{
-                            backgroundColor: "var(--tv-tb-bg)",
-                            borderColor: "var(--tv-tb-divider)",
-                            color: "var(--tv-tb-text)",
-                            colorScheme: isDark ? "dark" : "light",
-                        }}
-                    />
-                    <button
-                        type="button"
-                        onClick={() => shiftSelectedDate(1)}
-                        title="Next day"
-                        aria-label="Next day"
-                        className="tv-btn h-6 w-6 shrink-0"
-                    >
-                        <FiChevronRight size={14} />
-                    </button>
-                    {[
-                        { label: "1D", days: 0 },
-                        { label: "1W", days: -7 },
-                        { label: "1M", days: -30 },
-                    ].map((preset) => (
-                        <button
-                            key={preset.label}
-                            type="button"
-                            onClick={() => {
-                                const d = new Date(Date.now() + 19800 * 1000);
-                                d.setUTCDate(d.getUTCDate() + preset.days);
-                                jumpToDate(d.toISOString().slice(0, 10));
-                            }}
-                            className="tv-btn h-6 px-2 text-[11px] font-medium shrink-0"
-                        >
-                            {preset.label}
-                        </button>
-                    ))}
-                    {selectedDate && (
-                        <button
-                            type="button"
-                            onClick={() => jumpToDate("")}
-                            className="inline-flex h-6 items-center gap-1 rounded-[4px] border px-2 text-[11px] font-semibold shrink-0 cursor-pointer"
-                            style={{
-                                borderColor: "rgba(0, 200, 83, 0.45)",
-                                backgroundColor: "rgba(0, 200, 83, 0.14)",
-                                color: isDark ? "#69f0ae" : "#00702e",
-                            }}
-                        >
-                            <FiX size={11} />
-                            Latest
-                        </button>
-                    )}
-                </div>
-                <div className="hidden md:flex items-center gap-2 text-[11px] tabular-nums" style={{ color: "var(--tv-tb-text-muted)" }}>
-                    <span>{footprintViewOpen ? "Order Flow Mode" : "Candlestick Mode"}</span>
-                    <span>•</span>
-                    <span>{selectedDate ? `Showing up to ${selectedDate}` : "Live / Latest bars"}</span>
-                </div>
+                <MultiTimeframePanel
+                    open={mtfPanelOpen}
+                    symbol={cleanSymbol}
+                    activeResolution={normalizedInterval}
+                    onSelectResolution={applyResolution}
+                    onClose={() => setMtfPanelOpen(false)}
+                />
             </div>
 
             <IndicatorsModal
