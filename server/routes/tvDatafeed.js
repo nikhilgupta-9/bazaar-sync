@@ -29,6 +29,7 @@ const db = require("../config/db");
 const optionChainService = require("../services/optionChainService");
 const profitHunterService = require("../services/profitHunterService");
 const mcxOptionChainService = require("../services/mcxOptionChainService");
+const upstoxOptionChainService = require("../services/upstoxOptionChainService");
 
 const INTRADAY_MIN = {
     1: 1,
@@ -589,7 +590,7 @@ router.get("/symbols", async (req, res) => {
                 exchange: optEx,
                 listed_exchange: optEx,
                 type: "option",
-                session: optEx === "MCX" ? "0900-2355" : "0915-1530",
+                session: optEx === "MCX" ? "0900-2355" : opt.right !== "FUT" ? "0915-1545" : "0915-1530",
                 timezone: "Asia/Kolkata",
                 minmov: 5,
                 pricescale: 100,
@@ -893,13 +894,38 @@ router.get("/history", async (req, res) => {
         // window edge still have their full source days.
         const fromDate = epochToDateStr(Math.max(0, from - 45 * 86400));
         const toDate = epochToDateStr(to + 2 * 86400);
-        let raw = isMcx
-            ? (opt
+        let raw;
+        if (isMcx) {
+            raw = opt
                 ? await mcxOptionChainService.getMcxContractBars(opt, intradayMin != null)
-                : await mcxOptionChainService.getMcxUnderlyingBars(symbol, intradayMin != null))
-            : opt
-              ? (opt.right === "FUT" ? await futureMinuteRows(opt, fromDate, toDate) : await optionMinuteRows(opt, fromDate, toDate))
-              : await ohlcvRows(symbol, fromDate, toDate, intradayMin != null);
+                : await mcxOptionChainService.getMcxUnderlyingBars(symbol, intradayMin != null);
+        } else if (opt) {
+            if (opt.right === "FUT") {
+                raw = await futureMinuteRows(opt, fromDate, toDate);
+            } else {
+                const [upstoxBars, dbBars] = await Promise.all([
+                    upstoxOptionChainService.getUpstoxOptionContractBars(opt, intradayMin != null).catch(() => []),
+                    optionMinuteRows(opt, fromDate, toDate).catch(() => []),
+                ]);
+                if (upstoxBars.length > 0) {
+                    if (dbBars.length > 0 && intradayMin != null) {
+                        // Prefer Upstox's full-session 1-minute candles & exact volume; fill any older dates from DB.
+                        const upstoxDays = new Set(upstoxBars.map((b) => b.day));
+                        const olderDb = dbBars.filter((b) => {
+                            const dKey = epochToDateStr(b.tday);
+                            return !upstoxDays.has(dKey);
+                        });
+                        raw = [...olderDb, ...upstoxBars].sort((a, b) => a.t - b.t);
+                    } else {
+                        raw = upstoxBars;
+                    }
+                } else {
+                    raw = dbBars;
+                }
+            }
+        } else {
+            raw = await ohlcvRows(symbol, fromDate, toDate, intradayMin != null);
+        }
 
         if (!opt && !isMcx) {
             const isSectorSlug = Boolean(profitHunterService.resolveSectorMeta(symbol));
@@ -924,13 +950,15 @@ router.get("/history", async (req, res) => {
         if (intradayMin != null) {
             const step = intradayMin * 60;
             const anchorSec = isMcx ? 9 * 3600 : 9 * 3600 + 15 * 60; // 09:00 MCX / 09:15 NSE IST anchor
+            const closeSec = opt && opt.right !== "FUT" ? 15 * 3600 + 45 * 60 : 15 * 3600 + 30 * 60;
             const minuteRows = raw.filter((r) => {
                 if (r.isDailyMarker) return false;
                 if (isMcx) return true;
-                // Continuous NSE trading ends at 15:29 IST; drop Upstox post-close
-                // flat duplicate bars (15:30–15:38) and 15:39 auction-adjustment prints.
+                // Continuous NSE equity/spot trading ends at 15:29 IST (drop Upstox
+                // post-close flat duplicate bars 15:30–15:38 and 15:39 auction print).
+                // NSE/BSE options trade real closing-session candles through 15:44 IST.
                 const secOfDay = ((r.t % 86400) + 86400) % 86400;
-                return secOfDay >= anchorSec && secOfDay < 15 * 3600 + 30 * 60;
+                return secOfDay >= anchorSec && secOfDay < closeSec;
             });
             bars = bucketize(minuteRows, (t) => {
                 const dayBase = Math.floor(t / 86400) * 86400;

@@ -411,6 +411,163 @@ async function getUpstoxOptionChain(symbol, requestedExpiry = null) {
     }
 }
 
+const optionKeyMapCache = new Map(); // `${underlying}|${expiry}` -> { at, map: Map }
+const optionCandleCache = new Map(); // `${instrumentKey}|${mode}` -> { at, bars }
+const OPTION_KEY_TTL_MS = 15 * 60 * 1000;
+const OPTION_CANDLE_TTL_MS = 15 * 1000;
+
+function parseUpstoxOptionCandles(rawCandles, isDaily = false) {
+    if (!Array.isArray(rawCandles) || !rawCandles.length) return [];
+    const out = [];
+    for (const row of rawCandles) {
+        if (!Array.isArray(row) || row.length < 5) continue;
+        const ts = String(row[0] || "");
+        const day = ts.slice(0, 10);
+        const timeStr = ts.slice(11, 19) || "00:00:00";
+        const [y, m, d] = day.split("-").map(Number);
+        if (!y || !m || !d) continue;
+        const [hh, mm, ss] = timeStr.split(":").map(Number);
+        const o = Number(row[1]);
+        const h = Number(row[2]);
+        const l = Number(row[3]);
+        const c = Number(row[4]);
+        const v = Number(row[5]) || 0;
+        if (!(c > 0)) continue;
+        const tday = Math.floor(Date.UTC(y, m - 1, d) / 1000);
+        const t = isDaily ? tday : Math.floor(Date.UTC(y, m - 1, d, hh || 0, mm || 0, ss || 0) / 1000);
+        out.push({ t, tday, day, o, h, l, c, v, isDailyMarker: isDaily });
+    }
+    return out.sort((a, b) => a.t - b.t);
+}
+
+async function resolveOptionInstrumentKey(underlying, expiry, strike, right) {
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token) return null;
+    const sym = String(underlying || "").trim().toUpperCase();
+    const exp = String(expiry || "").slice(0, 10);
+    const rt = String(right || "").trim().toUpperCase();
+    const strk = Number(strike);
+    if (!sym || !exp || !Number.isFinite(strk) || (rt !== "CE" && rt !== "PE")) return null;
+
+    const mapKey = `${sym}|${exp}`;
+    let cached = optionKeyMapCache.get(mapKey);
+    if (!cached || Date.now() - cached.at >= OPTION_KEY_TTL_MS) {
+        const indexMeta = INDEX_KEYS[sym] || null;
+        let underlyingKey = indexMeta?.key || null;
+        if (!underlyingKey) {
+            const eqMap = await getEquityKeyMap();
+            underlyingKey = eqMap.get(sym)?.instrumentKey || null;
+        }
+        if (!underlyingKey) return null;
+
+        const res = await fetch(
+            `https://api.upstox.com/v2/option/contract?instrument_key=${encodeURIComponent(underlyingKey)}&expiry_date=${encodeURIComponent(exp)}`,
+            {
+                headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(8000),
+            }
+        ).catch(() => null);
+        if (!res || !res.ok) return null;
+        const json = await res.json().catch(() => null);
+        const list = Array.isArray(json?.data) ? json.data : [];
+        if (!list.length) return null;
+        const map = new Map();
+        for (const item of list) {
+            const k = `${Number(item.strike_price)}|${String(item.instrument_type || "").toUpperCase()}`;
+            if (item.instrument_key) map.set(k, item.instrument_key);
+        }
+        cached = { at: Date.now(), map };
+        optionKeyMapCache.set(mapKey, cached);
+    }
+
+    return cached.map.get(`${strk}|${rt}`) || null;
+}
+
+/**
+ * Fetches full-session real OHLCV candles (09:15–15:30 IST + exact volume) for an
+ * active NSE/BSE option contract directly from Upstox historical-candle + intraday APIs.
+ */
+async function getUpstoxOptionContractBars(opt, isIntraday) {
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token || !opt || (opt.right !== "CE" && opt.right !== "PE")) return [];
+
+    const instrumentKey = await resolveOptionInstrumentKey(opt.underlying, opt.expiry, opt.strike, opt.right);
+    if (!instrumentKey) return [];
+
+    const cacheKey = `${instrumentKey}|${isIntraday ? "1m" : "1d"}`;
+    const cached = optionCandleCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < OPTION_CANDLE_TTL_MS) {
+        return cached.bars;
+    }
+
+    const encodedKey = encodeURIComponent(instrumentKey);
+    const today = todayIstStr();
+    const daysBack = isIntraday ? 14 : 365;
+    const fromDt = new Date(Date.now() - daysBack * 86400000).toISOString().slice(0, 10);
+
+    const urls = isIntraday
+        ? [
+              `https://api.upstox.com/v2/historical-candle/${encodedKey}/1minute/${today}/${fromDt}`,
+              `https://api.upstox.com/v2/historical-candle/intraday/${encodedKey}/1minute`,
+          ]
+        : [`https://api.upstox.com/v2/historical-candle/${encodedKey}/day/${today}/${fromDt}`];
+
+    const results = await Promise.all(
+        urls.map((u) =>
+            fetch(u, {
+                headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(10000),
+            })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+        )
+    );
+
+    const byTime = new Map();
+    for (const json of results) {
+        for (const bar of parseUpstoxOptionCandles(json?.data?.candles, !isIntraday)) {
+            byTime.set(bar.t, bar);
+        }
+    }
+
+    // For daily bars, also fold today's live intraday session into today's daily candle.
+    if (!isIntraday) {
+        const intraJson = await fetch(`https://api.upstox.com/v2/historical-candle/intraday/${encodedKey}/1minute`, {
+            headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(8000),
+        })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+        const intraBars = parseUpstoxOptionCandles(intraJson?.data?.candles, false);
+        if (intraBars.length) {
+            const first = intraBars[0];
+            let o = first.o,
+                h = first.h,
+                l = first.l,
+                c = first.c,
+                v = 0;
+            for (const b of intraBars) {
+                h = Math.max(h, b.h);
+                l = Math.min(l, b.l);
+                c = b.c;
+                v += b.v || 0;
+            }
+            byTime.set(first.tday, { t: first.tday, tday: first.tday, day: first.day, o, h, l, c, v, isDailyMarker: true });
+        }
+    }
+
+    const bars = [...byTime.values()].sort((a, b) => a.t - b.t);
+    if (bars.length > 0) {
+        optionCandleCache.set(cacheKey, { at: Date.now(), bars });
+        if (optionCandleCache.size > 300) {
+            optionCandleCache.delete(optionCandleCache.keys().next().value);
+        }
+    }
+    return bars;
+}
+
 module.exports = {
     getUpstoxOptionChain,
+    resolveOptionInstrumentKey,
+    getUpstoxOptionContractBars,
 };
