@@ -49,7 +49,7 @@ import {
     TbTrendingUp,
     TbTrendingDown,
 } from "react-icons/tb";
-import { FiMaximize2, FiTrash2, FiExternalLink, FiX, FiZap, FiBarChart2, FiStar, FiTrendingUp, FiDroplet, FiBriefcase, FiDownload, FiChevronDown } from "react-icons/fi";
+import { FiMaximize2, FiTrash2, FiExternalLink, FiX, FiZap, FiBarChart2, FiStar, FiTrendingUp, FiDroplet, FiBriefcase, FiDownload, FiChevronDown, FiAlertTriangle } from "react-icons/fi";
 import { SymbolLogo, getSymbolMeta, MCX_SYMBOLS } from "../utils/symbolIcons";
 import ThemeSelect from "../components/ThemeSelect";
 
@@ -152,6 +152,36 @@ function SymbolCategoryGroup({ icon: Icon, label, children }) {
             <div className="pb-1">{children}</div>
         </div>
     );
+}
+
+// Shared IV matching StockMojo: OTM side (less noisy than deep ITM), averaged at ATM.
+function getSharedIv(row, atmStrike) {
+    const ceIv = row?.ce?.iv != null && Number(row.ce.iv) > 0 ? Number(row.ce.iv) : null;
+    const peIv = row?.pe?.iv != null && Number(row.pe.iv) > 0 ? Number(row.pe.iv) : null;
+    if (ceIv == null && peIv == null) return null;
+    if (atmStrike != null) {
+        if (row.strike < atmStrike) return peIv ?? ceIv;
+        if (row.strike > atmStrike) return ceIv ?? peIv;
+    }
+    if (ceIv != null && peIv != null) return (ceIv + peIv) / 2;
+    return ceIv ?? peIv;
+}
+
+// Detect deep ITM / illiquid options with stale LTP (0 volume, below intrinsic, or flat tiny vol).
+function getStaleLtpReason(side, strike, right, spot) {
+    if (!side || side.ltp == null || !(Number(side.ltp) > 0)) return null;
+    const ltp = Number(side.ltp);
+    const vol = side.volume != null ? Number(side.volume) : null;
+    const chgPct = side.changePercent != null ? Number(side.changePercent) : null;
+    const intrinsic = spot > 0 ? Math.max(0, right === "CE" ? spot - Number(strike) : Number(strike) - spot) : 0;
+    if (vol === 0) return "Stale / illiquid LTP — no trades today (Vol: 0)";
+    if (intrinsic > 0 && ltp < intrinsic * 0.985) {
+        return `Stale LTP — trading below intrinsic value (~${intrinsic.toFixed(2)})`;
+    }
+    if (vol != null && vol < 200 && chgPct === 0) {
+        return "Illiquid strike — very low volume with unchanged LTP";
+    }
+    return null;
 }
 
 // Small visible #1/#2/#3 rank badge (StockMojo-style) shown next to the
@@ -517,7 +547,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             oiChange: 62,
             volume: 66,
             buyersSellers: 102,
-            iv: 42,
             theta: 46,
             vega: 46,
             gamma: 46,
@@ -530,6 +559,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             if (showCe) w += PX[key];
             if (showPe) w += PX[key];
         }
+        if (columns.iv) w += 48; // single shared IV column next to Strike
         if (columns.callDelta && showCe) w += 58;
         if (columns.putDelta && showPe) w += 58;
         return Math.max(420, w);
@@ -680,7 +710,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     // Compute max OI, and top-3 ranks (StockMojo-style) for both Volume and
     // OI Change% — same ranking treatment on both: #1/#2/#3 badges, purely
     // by value (volume) / percent (OI change), no liquidity filter.
-    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, ceOiChgRankMap, peOiChgRankMap, filteredRows, totals } = useMemo(() => {
+    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, ceOiChgRankMap, peOiChgRankMap, filteredRows, totals, summaryRows, pcrChangePercent } = useMemo(() => {
         if (!rawRows.length) {
             return {
                 maxCeOi: 1,
@@ -691,8 +721,34 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                 peOiChgRankMap: new Map(),
                 filteredRows: [],
                 totals: null,
+                summaryRows: [],
+                pcrChangePercent: null,
             };
         }
+
+        // Compute true PCR day change % across the full chain so it aligns with data.pcr.
+        let fullCeOiForPrev = 0;
+        let fullPeOiForPrev = 0;
+        let fullCeOiChgForPrev = 0;
+        let fullPeOiChgForPrev = 0;
+        for (const r of rawRows) {
+            if (r.ce?.oiChange != null && r.ce?.oi != null) {
+                fullCeOiForPrev += Number(r.ce.oi) || 0;
+                fullCeOiChgForPrev += Number(r.ce.oiChange) || 0;
+            }
+            if (r.pe?.oiChange != null && r.pe?.oi != null) {
+                fullPeOiForPrev += Number(r.pe.oi) || 0;
+                fullPeOiChgForPrev += Number(r.pe.oiChange) || 0;
+            }
+        }
+        const prevFullCeOi = fullCeOiForPrev - fullCeOiChgForPrev;
+        const prevFullPeOi = fullPeOiForPrev - fullPeOiChgForPrev;
+        const curFullPcr = fullCeOiForPrev > 0 ? fullPeOiForPrev / fullCeOiForPrev : null;
+        const prevFullPcr = prevFullCeOi > 0 ? prevFullPeOi / prevFullCeOi : null;
+        const computedPcrChangePct =
+            curFullPcr != null && prevFullPcr != null && prevFullPcr > 0
+                ? ((curFullPcr - prevFullPcr) / prevFullPcr) * 100
+                : null;
 
         let rows = [...rawRows];
 
@@ -722,6 +778,41 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
         const ceVols = [];
         const peVols = [];
 
+        const makeBucket = (key, label) => ({
+            key,
+            label,
+            ceOi: 0,
+            peOi: 0,
+            ceOiChg: 0,
+            peOiChg: 0,
+            ceOiForPct: 0,
+            peOiForPct: 0,
+            ceVol: 0,
+            peVol: 0,
+            sharedIv: null,
+        });
+        const itmBucket = makeBucket("itm", "ITM Total");
+        const atmBucket = makeBucket("atm", "ATM");
+        const otmBucket = makeBucket("otm", "OTM Total");
+        const totBucket = makeBucket("total", "Total");
+        const addSide = (bucket, side, oi, oiChg, vol) => {
+            if (side === "ce") {
+                bucket.ceOi += oi;
+                bucket.ceVol += vol;
+                if (oiChg != null) {
+                    bucket.ceOiChg += oiChg;
+                    bucket.ceOiForPct += oi;
+                }
+            } else {
+                bucket.peOi += oi;
+                bucket.peVol += vol;
+                if (oiChg != null) {
+                    bucket.peOiChg += oiChg;
+                    bucket.peOiForPct += oi;
+                }
+            }
+        };
+
         for (const r of rows) {
             const ceOi = Number(r.ce?.oi) || 0;
             const peOi = Number(r.pe?.oi) || 0;
@@ -741,7 +832,36 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             totPeOiChg += peOiChg || 0;
             totCeVol += ceVol;
             totPeVol += peVol;
+
+            addSide(totBucket, "ce", ceOi, ceOiChg, ceVol);
+            addSide(totBucket, "pe", peOi, peOiChg, peVol);
+            if (effectiveAtmStrike != null) {
+                if (r.strike === effectiveAtmStrike) {
+                    addSide(atmBucket, "ce", ceOi, ceOiChg, ceVol);
+                    addSide(atmBucket, "pe", peOi, peOiChg, peVol);
+                    atmBucket.sharedIv = getSharedIv(r, effectiveAtmStrike);
+                } else if (r.strike < effectiveAtmStrike) {
+                    addSide(itmBucket, "ce", ceOi, ceOiChg, ceVol);
+                    addSide(otmBucket, "pe", peOi, peOiChg, peVol);
+                } else {
+                    addSide(otmBucket, "ce", ceOi, ceOiChg, ceVol);
+                    addSide(itmBucket, "pe", peOi, peOiChg, peVol);
+                }
+            }
         }
+
+        const finalizeBucket = (b) => {
+            const cePrev = b.ceOiForPct - b.ceOiChg;
+            const pePrev = b.peOiForPct - b.peOiChg;
+            return {
+                ...b,
+                ceOiChgPct: cePrev > 0 ? (b.ceOiChg / cePrev) * 100 : null,
+                peOiChgPct: pePrev > 0 ? (b.peOiChg / pePrev) * 100 : null,
+            };
+        };
+        const computedSummaryRows = (
+            effectiveAtmStrike != null ? [itmBucket, atmBucket, otmBucket, totBucket] : [totBucket]
+        ).map(finalizeBucket);
 
         // Percent-only: the SINGLE strike with the highest positive OI Chg%
         // on each side — no liquidity/absolute-ΔOI filter, purely by percent.
@@ -792,6 +912,8 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                 peVol: totPeVol,
                 pcr: calculatedPcr,
             },
+            summaryRows: computedSummaryRows,
+            pcrChangePercent: computedPcrChangePct,
         };
     }, [rawRows, strikesAroundAtm, effectiveAtmStrike, strikeSort]);
 
@@ -1033,20 +1155,20 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
 
                             {/* Symbol Selector with ‹ › Fast Cycle */}
                             {isCrypto ? (
-                                <div className="inline-flex h-8 items-center rounded-[5px] border border-line bg-surface-raised shadow-2xs shrink-0">
+                                <div className="inline-flex h-8 items-center rounded-[5px] border border-line bg-surface-raised shadow-2xs shrink-0 px-1">
                                     <button
                                         type="button"
                                         onClick={() => handleCycleSymbol("prev")}
-                                        className="flex h-full items-center px-2 text-fg-muted hover:text-fg hover:bg-surface-hover rounded-l-[5px] transition-colors cursor-pointer"
+                                        className="flex h-full items-center px-1 text-fg-subtle hover:text-fg transition-colors cursor-pointer"
                                         title="Previous favorite symbol"
                                         aria-label="Previous symbol"
                                     >
-                                        <TbChevronLeft size={15} />
+                                        <TbChevronLeft size={14} strokeWidth={1.5} />
                                     </button>
                                     <ThemeSelect
                                         value={symbol.toUpperCase()}
                                         onChange={(e) => setSymbol(e.target.value)}
-                                        className="h-full bg-transparent px-2 text-xs font-bold text-fg border-none"
+                                        className="h-full bg-transparent px-1.5 text-xs font-bold text-fg border-none"
                                         aria-label="Select symbol"
                                     >
                                         {CRYPTO_COINS.map((c) => (
@@ -1058,23 +1180,17 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     <button
                                         type="button"
                                         onClick={() => handleCycleSymbol("next")}
-                                        className="flex h-full items-center px-2 text-fg-muted hover:text-fg hover:bg-surface-hover rounded-r-[5px] transition-colors cursor-pointer"
+                                        className="flex h-full items-center px-1 text-fg-subtle hover:text-fg transition-colors cursor-pointer"
                                         title="Next favorite symbol"
                                         aria-label="Next symbol"
                                     >
-                                        <TbChevronRight size={15} />
+                                        <TbChevronRight size={14} strokeWidth={1.5} />
                                     </button>
                                 </div>
                             ) : (
                                 <div className="relative">
-                                    {/* Unified Symbol Pill — same layout as Simulator.jsx/StrategyBuilder.jsx's
-                                        symbol switcher (lot badge + name + grouped chevrons), 2026-12-13 request. */}
-                                    <div className="flex items-center h-8 rounded-[5px] border border-line bg-surface-raised px-1.5 shadow-2xs">
-                                        {data?.lotSize > 0 && (
-                                            <span className="w-5 h-5 rounded-full bg-fg text-page flex items-center justify-center text-micro font-bold mr-1.5 shadow-xs shrink-0">
-                                                {data.lotSize}
-                                            </span>
-                                        )}
+                                    {/* Unified Symbol Pill — StockMojo style (single blue index badge + name + thin borderless chevrons). */}
+                                    <div className="flex items-center h-8 rounded-[5px] border border-line bg-surface-raised px-2 shadow-2xs gap-1">
                                         <button
                                             type="button"
                                             onClick={() => {
@@ -1091,30 +1207,29 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     return opening;
                                                 });
                                             }}
-                                            className="font-bold text-xs text-fg flex items-center gap-1.5 cursor-pointer pr-1 transition hover:text-emerald-600 dark:hover:text-emerald-400"
+                                            className="font-bold text-xs text-fg flex items-center gap-1.5 cursor-pointer pr-0.5 transition hover:text-emerald-600 dark:hover:text-emerald-400"
                                         >
                                             <SymbolLogo symbol={symbol} size="xs" />
                                             <span>{symbol}</span>
-                                            <FiChevronDown size={11} className="text-fg-subtle" />
                                         </button>
-                                        <div className="flex items-center border-l border-line ml-0.5 pl-0.5">
+                                        <div className="flex items-center gap-0.5 pl-1">
                                             <button
                                                 type="button"
                                                 onClick={() => handleCycleSymbol("prev")}
-                                                className="h-6 w-4 flex items-center justify-center rounded-[5px] text-fg-subtle hover:text-fg transition cursor-pointer"
+                                                className="flex items-center justify-center p-0.5 text-fg-subtle hover:text-fg transition-colors cursor-pointer"
                                                 title="Previous favorite symbol"
                                                 aria-label="Previous symbol"
                                             >
-                                                <TbChevronLeft size={13} />
+                                                <TbChevronLeft size={14} strokeWidth={1.5} />
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => handleCycleSymbol("next")}
-                                                className="h-6 w-4 flex items-center justify-center rounded-[5px] text-fg-subtle hover:text-fg transition cursor-pointer"
+                                                className="flex items-center justify-center p-0.5 text-fg-subtle hover:text-fg transition-colors cursor-pointer"
                                                 title="Next favorite symbol"
                                                 aria-label="Next symbol"
                                             >
-                                                <TbChevronRight size={13} />
+                                                <TbChevronRight size={14} strokeWidth={1.5} />
                                             </button>
                                         </div>
                                     </div>
@@ -1455,6 +1570,20 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                             >
                                 {displayPcr}
                             </span>
+                            {pcrChangePercent != null && Number.isFinite(pcrChangePercent) && (
+                                <span
+                                    className={`font-bold ${
+                                        pcrChangePercent > 0
+                                            ? "text-up"
+                                            : pcrChangePercent < 0
+                                            ? "text-down"
+                                            : "text-fg-muted"
+                                    }`}
+                                    title="PCR day change vs previous day OI ratio"
+                                >
+                                    {formatPercent(pcrChangePercent)}
+                                </span>
+                            )}
                         </div>
 
                         {/* India VIX */}
@@ -1623,9 +1752,9 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                         }
                     `}</style>
                     <div className="overflow-auto flex-1 select-text scroll-smooth" ref={tableContainerRef}>
-                        <table className="w-full border-collapse text-xs" style={{ minWidth: `${tableMinWidth}px` }}>
+                        <table className="w-full border-separate border-spacing-0 text-xs" style={{ minWidth: `${tableMinWidth}px` }}>
                             {/* Super Header & Column Headers */}
-                            <thead className="sticky top-0 z-20 bg-surface shadow-xs text-xs">
+                            <thead className="sticky top-0 z-30 bg-surface shadow-xs text-xs">
                                 {/* Super Header Row: EPM | CALLS (CE) | STRIKE | PUTS (PE) | EPM */}
                                 <tr className="border-b border-line font-bold">
                                     {/* EPM (Expected Premium Move) — its own column outside the
@@ -1644,7 +1773,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                 (columns.theta ? 1 : 0) +
                                                 (columns.vega ? 1 : 0) +
                                                 (columns.gamma ? 1 : 0) +
-                                                (columns.iv ? 1 : 0) +
                                                 (columns.callDelta ? 1 : 0) +
                                                 (columns.volume ? 1 : 0) +
                                                 (columns.buyersSellers ? 1 : 0) +
@@ -1671,6 +1799,16 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                         </div>
                                     </th>
 
+                                    {columns.iv && (
+                                        <th
+                                            rowSpan={2}
+                                            className="px-1.5 py-2 text-center bg-surface-raised border-r border-line w-12 text-label font-extrabold text-fg-muted uppercase tracking-wider"
+                                            title="Shared implied volatility (OTM side; averaged at ATM). Hover a cell for CE & PE IV."
+                                        >
+                                            IV
+                                        </th>
+                                    )}
+
                                     {(mobileView === "all" || mobileView === "pe") && (
                                         <th
                                             colSpan={
@@ -1680,7 +1818,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                 (columns.volume ? 1 : 0) +
                                                 (columns.buyersSellers ? 1 : 0) +
                                                 (columns.putDelta ? 1 : 0) +
-                                                (columns.iv ? 1 : 0) +
                                                 (columns.gamma ? 1 : 0) +
                                                 (columns.vega ? 1 : 0) +
                                                 (columns.theta ? 1 : 0) +
@@ -1707,7 +1844,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             {columns.theta && <th className="px-1.5 py-1.5 text-center w-12">Theta</th>}
                                             {columns.vega && <th className="px-1.5 py-1.5 text-center w-12">Vega</th>}
                                             {columns.gamma && <th className="px-1.5 py-1.5 text-center w-12">Gamma</th>}
-                                            {columns.iv && <th className="px-1.5 py-1.5 text-center w-11">IV</th>}
                                             {columns.callDelta && <th className="px-1.5 py-1.5 text-center w-12">CallΔ</th>}
                                             {columns.volume && <th className="px-1.5 py-1.5 text-right w-16">Vol</th>}
                                             {columns.buyersSellers && <th className="px-1.5 py-1.5 text-right min-w-[96px]">Buy / Sell Qty</th>}
@@ -1739,7 +1875,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             {columns.buyersSellers && <th className="px-1.5 py-1.5 text-left min-w-[96px]">Buy / Sell Qty</th>}
                                             {columns.volume && <th className="px-1.5 py-1.5 text-left w-16">Vol</th>}
                                             {columns.putDelta && <th className="px-1.5 py-1.5 text-center w-12">PutΔ</th>}
-                                            {columns.iv && <th className="px-1.5 py-1.5 text-center w-11">IV</th>}
                                             {columns.gamma && <th className="px-1.5 py-1.5 text-center w-12">Gamma</th>}
                                             {columns.vega && <th className="px-1.5 py-1.5 text-center w-12">Vega</th>}
                                             {columns.theta && <th className="px-1.5 py-1.5 text-center w-12">Theta</th>}
@@ -1747,10 +1882,123 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                         </>
                                     )}
                                 </tr>
+
+                                {/* Sticky top summary rows (StockMojo parity): ITM Total, ATM, OTM Total, Total */}
+                                {summaryRows.map((s) => {
+                                    const isTotalRow = s.key === "total";
+                                    const isAtmSummary = s.key === "atm";
+                                    const fmtChgPct = (pct) => {
+                                        if (pct == null || !Number.isFinite(pct)) return "-";
+                                        const sign = pct > 0 ? "+" : "";
+                                        const abs = Math.abs(pct);
+                                        if (abs > 0 && abs < 1) return `${sign}${pct.toFixed(2)}%`;
+                                        if (abs >= 1 && abs < 10) return `${sign}${pct.toFixed(1)}%`;
+                                        return `${sign}${Math.round(pct)}%`;
+                                    };
+                                    const pctClass = (pct) =>
+                                        pct > 0 ? "text-up" : pct < 0 ? "text-down" : "text-fg-muted";
+                                    const cellBg = isTotalRow
+                                        ? "bg-surface-muted border-b-2 border-line"
+                                        : "bg-surface-raised border-b border-line";
+                                    return (
+                                        <tr
+                                            key={s.key}
+                                            className={`font-mono tabular-nums text-[0.6875rem] ${
+                                                isTotalRow ? "font-bold" : "font-semibold"
+                                            }`}
+                                        >
+                                            {columns.epm && (mobileView === "all" || mobileView === "ce") && (
+                                                <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>
+                                            )}
+                                            {(mobileView === "all" || mobileView === "ce") && (
+                                                <>
+                                                    {columns.buildup && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.theta && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.vega && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.gamma && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.callDelta && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.volume && (
+                                                        <td className={`px-1.5 py-1 text-right text-fg whitespace-nowrap ${cellBg}`}>{fmtQty(s.ceVol)}</td>
+                                                    )}
+                                                    {columns.buyersSellers && <td className={`px-1.5 py-1 text-right text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.oiChange && (
+                                                        <td
+                                                            className={`px-1.5 py-1 text-right whitespace-nowrap ${pctClass(s.ceOiChgPct)} ${cellBg}`}
+                                                            title={`Call OI Chg: ${s.ceOiChg > 0 ? "+" : ""}${fmtQty(s.ceOiChg)}`}
+                                                        >
+                                                            {fmtChgPct(s.ceOiChgPct)}
+                                                        </td>
+                                                    )}
+                                                    {columns.oi && (
+                                                        <td className={`px-1.5 py-1 text-right text-emerald-600 dark:text-emerald-400 whitespace-nowrap ${cellBg}`}>
+                                                            {fmtQty(s.ceOi)}
+                                                        </td>
+                                                    )}
+                                                    <td className={`px-1.5 py-1 text-right border-r border-line text-fg-subtle font-normal ${cellBg}`}>-</td>
+                                                </>
+                                            )}
+
+                                            <td
+                                                className={`px-1.5 py-1 text-center border-r border-line whitespace-nowrap ${cellBg} ${
+                                                    mobileView === "ce" ? "sticky right-0 z-20" : mobileView === "pe" ? "sticky left-0 z-20" : ""
+                                                }`}
+                                            >
+                                                <span
+                                                    className={`inline-block rounded-[4px] border border-line px-1.5 py-0.5 text-[0.625rem] font-sans leading-none ${
+                                                        isTotalRow
+                                                            ? "bg-surface font-extrabold text-fg"
+                                                            : isAtmSummary
+                                                            ? "bg-gray-500/20 font-bold text-fg"
+                                                            : "bg-surface font-semibold text-fg-muted"
+                                                    }`}
+                                                >
+                                                    {s.label}
+                                                </span>
+                                            </td>
+
+                                            {columns.iv && (
+                                                <td className={`px-1.5 py-1 text-center border-r border-line text-fg-muted whitespace-nowrap ${cellBg}`}>
+                                                    {isAtmSummary && s.sharedIv != null ? s.sharedIv.toFixed(1) : "-"}
+                                                </td>
+                                            )}
+
+                                            {(mobileView === "all" || mobileView === "pe") && (
+                                                <>
+                                                    <td className={`px-1.5 py-1 text-left border-r border-line text-fg-subtle font-normal ${cellBg}`}>-</td>
+                                                    {columns.oi && (
+                                                        <td className={`px-1.5 py-1 text-left text-rose-600 dark:text-rose-400 whitespace-nowrap ${cellBg}`}>
+                                                            {fmtQty(s.peOi)}
+                                                        </td>
+                                                    )}
+                                                    {columns.oiChange && (
+                                                        <td
+                                                            className={`px-1.5 py-1 text-left whitespace-nowrap ${pctClass(s.peOiChgPct)} ${cellBg}`}
+                                                            title={`Put OI Chg: ${s.peOiChg > 0 ? "+" : ""}${fmtQty(s.peOiChg)}`}
+                                                        >
+                                                            {fmtChgPct(s.peOiChgPct)}
+                                                        </td>
+                                                    )}
+                                                    {columns.buyersSellers && <td className={`px-1.5 py-1 text-left text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.volume && (
+                                                        <td className={`px-1.5 py-1 text-left text-fg whitespace-nowrap ${cellBg}`}>{fmtQty(s.peVol)}</td>
+                                                    )}
+                                                    {columns.putDelta && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.gamma && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.vega && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.theta && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                    {columns.buildup && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
+                                                </>
+                                            )}
+                                            {columns.epm && (mobileView === "all" || mobileView === "pe") && (
+                                                <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>
+                                            )}
+                                        </tr>
+                                    );
+                                })}
                             </thead>
 
                             {/* Table Body */}
-                            <tbody className="divide-y divide-line text-xs font-mono tabular-nums">
+                            <tbody className="text-xs font-mono tabular-nums [&_td]:border-b [&_td]:border-line">
                                 {tableLoading && !data && (
                                     <tr>
                                         <td colSpan={25} className="py-20 text-center text-fg-subtle font-semibold font-sans">
@@ -1816,6 +2064,9 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                     const peVolShade = redRankClass(peVolRank, peItm);
                                     const isTopCeOiChg = ceOiChgRank === 1;
                                     const isTopPeOiChg = peOiChgRank === 1;
+                                    const sharedIv = getSharedIv(row, effectiveAtmStrike);
+                                    const ceStaleReason = !isCrypto ? getStaleLtpReason(row.ce, strike, "CE", spot) : null;
+                                    const peStaleReason = !isCrypto ? getStaleLtpReason(row.pe, strike, "PE", spot) : null;
 
                                     return (
                                         <tr
@@ -1868,15 +2119,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             }`}
                                                         >
                                                             {row.ce?.gamma != null ? Number(row.ce.gamma).toFixed(3) : "-"}
-                                                        </td>
-                                                    )}
-                                                    {columns.iv && (
-                                                        <td
-                                                            className={`px-2.5 py-2 text-center font-bold whitespace-nowrap ${
-                                                                ceItm ? "bg-amber-500/[0.045] dark:bg-amber-400/[0.06]" : ""
-                                                            }`}
-                                                        >
-                                                            {row.ce?.iv != null ? Number(row.ce.iv).toFixed(1) : "-"}
                                                         </td>
                                                     )}
                                                     {columns.callDelta && (
@@ -1992,7 +2234,16 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             >
                                                                 <FiBarChart2 size={11} strokeWidth={2.5} />
                                                             </button>
-                                                            <span className="inline-flex items-baseline gap-1 tabular-nums">
+                                                            <span className="inline-flex items-center gap-1 tabular-nums">
+                                                                {ceStaleReason && (
+                                                                    <span
+                                                                        className="inline-flex items-center text-amber-500 dark:text-amber-400 shrink-0 cursor-help"
+                                                                        title={ceStaleReason}
+                                                                        aria-label={ceStaleReason}
+                                                                    >
+                                                                        <FiAlertTriangle size={12} />
+                                                                    </span>
+                                                                )}
                                                                 <span className="text-fg font-bold">{fmtPrice(row.ce?.ltp)}</span>
                                                                 {row.ce?.changePercent != null && (
                                                                     <span
@@ -2048,6 +2299,20 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                 </div>
                                             </td>
 
+                                            {/* SHARED IV COLUMN (StockMojo parity — single column next to Strike) */}
+                                            {columns.iv && (
+                                                <td
+                                                    className={`px-1.5 py-2 text-center font-bold border-r border-line whitespace-nowrap ${
+                                                        isAtm
+                                                            ? "bg-gray-400/20 dark:bg-gray-400/15 text-fg"
+                                                            : "bg-surface text-fg-muted"
+                                                    }`}
+                                                    title={`CE IV: ${row.ce?.iv != null ? Number(row.ce.iv).toFixed(1) : "-"} · PE IV: ${row.pe?.iv != null ? Number(row.pe.iv).toFixed(1) : "-"}`}
+                                                >
+                                                    {sharedIv != null ? sharedIv.toFixed(1) : "-"}
+                                                </td>
+                                            )}
+
                                             {/* PUTS (PE) SIDE */}
                                             {(mobileView === "all" || mobileView === "pe") && (
                                                 <>
@@ -2058,7 +2323,16 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                         }`}
                                                     >
                                                         <div className="flex items-center justify-between gap-1.5">
-                                                            <span className="inline-flex items-baseline gap-1 tabular-nums">
+                                                            <span className="inline-flex items-center gap-1 tabular-nums">
+                                                                {peStaleReason && (
+                                                                    <span
+                                                                        className="inline-flex items-center text-amber-500 dark:text-amber-400 shrink-0 cursor-help"
+                                                                        title={peStaleReason}
+                                                                        aria-label={peStaleReason}
+                                                                    >
+                                                                        <FiAlertTriangle size={12} />
+                                                                    </span>
+                                                                )}
                                                                 <span className="text-fg font-bold">{fmtPrice(row.pe?.ltp)}</span>
                                                                 {row.pe?.changePercent != null && (
                                                                     <span
@@ -2183,15 +2457,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             {row.pe?.delta != null ? Number(row.pe.delta).toFixed(2) : "-"}
                                                         </td>
                                                     )}
-                                                    {columns.iv && (
-                                                        <td
-                                                            className={`px-2.5 py-2 text-center font-bold whitespace-nowrap ${
-                                                                peItm ? "bg-amber-500/[0.045] dark:bg-amber-400/[0.06]" : ""
-                                                            }`}
-                                                        >
-                                                            {row.pe?.iv != null ? Number(row.pe.iv).toFixed(1) : "-"}
-                                                        </td>
-                                                    )}
                                                     {columns.gamma && (
                                                         <td
                                                             className={`px-2.5 py-2 text-center font-bold text-fg-muted whitespace-nowrap ${
@@ -2249,15 +2514,14 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                 {columns.theta && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
                                                 {columns.vega && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
                                                 {columns.gamma && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
-                                                {columns.iv && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
                                                 {columns.callDelta && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
                                                 {columns.volume && (
-                                                    <td className="px-2 py-2 text-right text-fg-muted">{fmtQty(totals.ceVol)}</td>
+                                                    <td className="px-2 py-2 text-right text-fg-muted whitespace-nowrap">{fmtQty(totals.ceVol)}</td>
                                                 )}
                                                 {columns.buyersSellers && <td className="px-2 py-2 text-right text-fg-subtle">-</td>}
                                                 {columns.oiChange && (
                                                     <td
-                                                        className={`px-2 py-2 text-right ${
+                                                        className={`px-2 py-2 text-right whitespace-nowrap ${
                                                             totals.ceOiChg > 0
                                                                 ? "text-up"
                                                                 : totals.ceOiChg < 0
@@ -2270,7 +2534,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                     </td>
                                                 )}
                                                 {columns.oi && (
-                                                    <td className="px-2 py-2 text-right text-emerald-600 dark:text-emerald-400">
+                                                    <td className="px-2 py-2 text-right text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                                                         {fmtQty(totals.ceOi)}
                                                     </td>
                                                 )}
@@ -2286,17 +2550,19 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                             Total
                                         </td>
 
+                                        {columns.iv && <td className="px-1.5 py-2 text-center border-r border-line text-fg-subtle">-</td>}
+
                                         {(mobileView === "all" || mobileView === "pe") && (
                                             <>
                                                 <td className="px-2.5 py-2 text-left border-r border-line text-fg-subtle">-</td>
                                                 {columns.oi && (
-                                                    <td className="px-2 py-2 text-left text-rose-600 dark:text-rose-400">
+                                                    <td className="px-2 py-2 text-left text-rose-600 dark:text-rose-400 whitespace-nowrap">
                                                         {fmtQty(totals.peOi)}
                                                     </td>
                                                 )}
                                                 {columns.oiChange && (
                                                     <td
-                                                        className={`px-2 py-2 text-left ${
+                                                        className={`px-2 py-2 text-left whitespace-nowrap ${
                                                             totals.peOiChg > 0
                                                                 ? "text-up"
                                                                 : totals.peOiChg < 0
@@ -2310,10 +2576,9 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                 )}
                                                 {columns.buyersSellers && <td className="px-2 py-2 text-left text-fg-subtle">-</td>}
                                                 {columns.volume && (
-                                                    <td className="px-2 py-2 text-left text-fg-muted">{fmtQty(totals.peVol)}</td>
+                                                    <td className="px-2 py-2 text-left text-fg-muted whitespace-nowrap">{fmtQty(totals.peVol)}</td>
                                                 )}
                                                 {columns.putDelta && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
-                                                {columns.iv && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
                                                 {columns.gamma && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
                                                 {columns.vega && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
                                                 {columns.theta && <td className="px-2 py-2 text-center text-fg-subtle">-</td>}
