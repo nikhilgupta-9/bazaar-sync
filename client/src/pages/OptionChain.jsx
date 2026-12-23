@@ -710,7 +710,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     // Compute max OI, and top-3 ranks (StockMojo-style) for both Volume and
     // OI Change% — same ranking treatment on both: #1/#2/#3 badges, purely
     // by value (volume) / percent (OI change), no liquidity filter.
-    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, ceOiChgRankMap, peOiChgRankMap, filteredRows, totals, summaryRows, pcrChangePercent } = useMemo(() => {
+    const { maxCeOi, maxPeOi, ceVolRankMap, peVolRankMap, ceOiChgRankMap, peOiChgRankMap, filteredRows, totals, pcrChangePercent } = useMemo(() => {
         if (!rawRows.length) {
             return {
                 maxCeOi: 1,
@@ -721,7 +721,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                 peOiChgRankMap: new Map(),
                 filteredRows: [],
                 totals: null,
-                summaryRows: [],
                 pcrChangePercent: null,
             };
         }
@@ -778,41 +777,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
         const ceVols = [];
         const peVols = [];
 
-        const makeBucket = (key, label) => ({
-            key,
-            label,
-            ceOi: 0,
-            peOi: 0,
-            ceOiChg: 0,
-            peOiChg: 0,
-            ceOiForPct: 0,
-            peOiForPct: 0,
-            ceVol: 0,
-            peVol: 0,
-            sharedIv: null,
-        });
-        const itmBucket = makeBucket("itm", "ITM Total");
-        const atmBucket = makeBucket("atm", "ATM");
-        const otmBucket = makeBucket("otm", "OTM Total");
-        const totBucket = makeBucket("total", "Total");
-        const addSide = (bucket, side, oi, oiChg, vol) => {
-            if (side === "ce") {
-                bucket.ceOi += oi;
-                bucket.ceVol += vol;
-                if (oiChg != null) {
-                    bucket.ceOiChg += oiChg;
-                    bucket.ceOiForPct += oi;
-                }
-            } else {
-                bucket.peOi += oi;
-                bucket.peVol += vol;
-                if (oiChg != null) {
-                    bucket.peOiChg += oiChg;
-                    bucket.peOiForPct += oi;
-                }
-            }
-        };
-
         for (const r of rows) {
             const ceOi = Number(r.ce?.oi) || 0;
             const peOi = Number(r.pe?.oi) || 0;
@@ -832,36 +796,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
             totPeOiChg += peOiChg || 0;
             totCeVol += ceVol;
             totPeVol += peVol;
-
-            addSide(totBucket, "ce", ceOi, ceOiChg, ceVol);
-            addSide(totBucket, "pe", peOi, peOiChg, peVol);
-            if (effectiveAtmStrike != null) {
-                if (r.strike === effectiveAtmStrike) {
-                    addSide(atmBucket, "ce", ceOi, ceOiChg, ceVol);
-                    addSide(atmBucket, "pe", peOi, peOiChg, peVol);
-                    atmBucket.sharedIv = getSharedIv(r, effectiveAtmStrike);
-                } else if (r.strike < effectiveAtmStrike) {
-                    addSide(itmBucket, "ce", ceOi, ceOiChg, ceVol);
-                    addSide(otmBucket, "pe", peOi, peOiChg, peVol);
-                } else {
-                    addSide(otmBucket, "ce", ceOi, ceOiChg, ceVol);
-                    addSide(itmBucket, "pe", peOi, peOiChg, peVol);
-                }
-            }
         }
-
-        const finalizeBucket = (b) => {
-            const cePrev = b.ceOiForPct - b.ceOiChg;
-            const pePrev = b.peOiForPct - b.peOiChg;
-            return {
-                ...b,
-                ceOiChgPct: cePrev > 0 ? (b.ceOiChg / cePrev) * 100 : null,
-                peOiChgPct: pePrev > 0 ? (b.peOiChg / pePrev) * 100 : null,
-            };
-        };
-        const computedSummaryRows = (
-            effectiveAtmStrike != null ? [itmBucket, atmBucket, otmBucket, totBucket] : [totBucket]
-        ).map(finalizeBucket);
 
         // Percent-only: the SINGLE strike with the highest positive OI Chg%
         // on each side — no liquidity/absolute-ΔOI filter, purely by percent.
@@ -912,7 +847,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                 peVol: totPeVol,
                 pcr: calculatedPcr,
             },
-            summaryRows: computedSummaryRows,
             pcrChangePercent: computedPcrChangePct,
         };
     }, [rawRows, strikesAroundAtm, effectiveAtmStrike, strikeSort]);
@@ -1882,119 +1816,6 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                         </>
                                     )}
                                 </tr>
-
-                                {/* Sticky top summary rows (StockMojo parity): ITM Total, ATM, OTM Total, Total */}
-                                {summaryRows.map((s) => {
-                                    const isTotalRow = s.key === "total";
-                                    const isAtmSummary = s.key === "atm";
-                                    const fmtChgPct = (pct) => {
-                                        if (pct == null || !Number.isFinite(pct)) return "-";
-                                        const sign = pct > 0 ? "+" : "";
-                                        const abs = Math.abs(pct);
-                                        if (abs > 0 && abs < 1) return `${sign}${pct.toFixed(2)}%`;
-                                        if (abs >= 1 && abs < 10) return `${sign}${pct.toFixed(1)}%`;
-                                        return `${sign}${Math.round(pct)}%`;
-                                    };
-                                    const pctClass = (pct) =>
-                                        pct > 0 ? "text-up" : pct < 0 ? "text-down" : "text-fg-muted";
-                                    const cellBg = isTotalRow
-                                        ? "bg-surface-muted border-b-2 border-line"
-                                        : "bg-surface-raised border-b border-line";
-                                    return (
-                                        <tr
-                                            key={s.key}
-                                            className={`font-mono tabular-nums text-[0.6875rem] ${
-                                                isTotalRow ? "font-bold" : "font-semibold"
-                                            }`}
-                                        >
-                                            {columns.epm && (mobileView === "all" || mobileView === "ce") && (
-                                                <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>
-                                            )}
-                                            {(mobileView === "all" || mobileView === "ce") && (
-                                                <>
-                                                    {columns.buildup && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.theta && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.vega && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.gamma && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.callDelta && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.volume && (
-                                                        <td className={`px-1.5 py-1 text-right text-fg whitespace-nowrap ${cellBg}`}>{fmtQty(s.ceVol)}</td>
-                                                    )}
-                                                    {columns.buyersSellers && <td className={`px-1.5 py-1 text-right text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.oiChange && (
-                                                        <td
-                                                            className={`px-1.5 py-1 text-right whitespace-nowrap ${pctClass(s.ceOiChgPct)} ${cellBg}`}
-                                                            title={`Call OI Chg: ${s.ceOiChg > 0 ? "+" : ""}${fmtQty(s.ceOiChg)}`}
-                                                        >
-                                                            {fmtChgPct(s.ceOiChgPct)}
-                                                        </td>
-                                                    )}
-                                                    {columns.oi && (
-                                                        <td className={`px-1.5 py-1 text-right text-emerald-600 dark:text-emerald-400 whitespace-nowrap ${cellBg}`}>
-                                                            {fmtQty(s.ceOi)}
-                                                        </td>
-                                                    )}
-                                                    <td className={`px-1.5 py-1 text-right border-r border-line text-fg-subtle font-normal ${cellBg}`}>-</td>
-                                                </>
-                                            )}
-
-                                            <td
-                                                className={`px-1.5 py-1 text-center border-r border-line whitespace-nowrap ${cellBg} ${
-                                                    mobileView === "ce" ? "sticky right-0 z-20" : mobileView === "pe" ? "sticky left-0 z-20" : ""
-                                                }`}
-                                            >
-                                                <span
-                                                    className={`inline-block rounded-[4px] border border-line px-1.5 py-0.5 text-[0.625rem] font-sans leading-none ${
-                                                        isTotalRow
-                                                            ? "bg-surface font-extrabold text-fg"
-                                                            : isAtmSummary
-                                                            ? "bg-gray-500/20 font-bold text-fg"
-                                                            : "bg-surface font-semibold text-fg-muted"
-                                                    }`}
-                                                >
-                                                    {s.label}
-                                                </span>
-                                            </td>
-
-                                            {columns.iv && (
-                                                <td className={`px-1.5 py-1 text-center border-r border-line text-fg-muted whitespace-nowrap ${cellBg}`}>
-                                                    {isAtmSummary && s.sharedIv != null ? s.sharedIv.toFixed(1) : "-"}
-                                                </td>
-                                            )}
-
-                                            {(mobileView === "all" || mobileView === "pe") && (
-                                                <>
-                                                    <td className={`px-1.5 py-1 text-left border-r border-line text-fg-subtle font-normal ${cellBg}`}>-</td>
-                                                    {columns.oi && (
-                                                        <td className={`px-1.5 py-1 text-left text-rose-600 dark:text-rose-400 whitespace-nowrap ${cellBg}`}>
-                                                            {fmtQty(s.peOi)}
-                                                        </td>
-                                                    )}
-                                                    {columns.oiChange && (
-                                                        <td
-                                                            className={`px-1.5 py-1 text-left whitespace-nowrap ${pctClass(s.peOiChgPct)} ${cellBg}`}
-                                                            title={`Put OI Chg: ${s.peOiChg > 0 ? "+" : ""}${fmtQty(s.peOiChg)}`}
-                                                        >
-                                                            {fmtChgPct(s.peOiChgPct)}
-                                                        </td>
-                                                    )}
-                                                    {columns.buyersSellers && <td className={`px-1.5 py-1 text-left text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.volume && (
-                                                        <td className={`px-1.5 py-1 text-left text-fg whitespace-nowrap ${cellBg}`}>{fmtQty(s.peVol)}</td>
-                                                    )}
-                                                    {columns.putDelta && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.gamma && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.vega && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.theta && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                    {columns.buildup && <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>}
-                                                </>
-                                            )}
-                                            {columns.epm && (mobileView === "all" || mobileView === "pe") && (
-                                                <td className={`px-1.5 py-1 text-center text-fg-subtle font-normal ${cellBg}`}>-</td>
-                                            )}
-                                        </tr>
-                                    );
-                                })}
                             </thead>
 
                             {/* Table Body */}
