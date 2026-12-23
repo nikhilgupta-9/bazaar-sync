@@ -502,12 +502,14 @@ async function optionMinuteRows(opt, fromDate, toDate) {
     const volCol = opt.right === "CE" ? "ce_volume" : "pe_volume";
     const [ticks, snaps] = await Promise.all([
         db.query(
-            `SELECT tick_date AS d, tick_time AS tm, ltp, volume
-             FROM live_option_ticks
-             WHERE underlying = ? AND expiry = ? AND strike = ? AND opt_right = ?
-               AND tick_date >= ? AND tick_date <= ? AND tick_time BETWEEN ? AND ?
-             ORDER BY tick_date ASC, tick_time ASC
-             LIMIT ${MAX_ROWS}`,
+            `SELECT d, tm, ltp, volume FROM (
+                 SELECT tick_date AS d, tick_time AS tm, ltp, volume
+                 FROM live_option_ticks
+                 WHERE underlying = ? AND expiry = ? AND strike = ? AND opt_right = ?
+                   AND tick_date >= ? AND tick_date <= ? AND tick_time BETWEEN ? AND ?
+                 ORDER BY tick_date DESC, tick_time DESC
+                 LIMIT ${MAX_ROWS}
+             ) newest ORDER BY d ASC, tm ASC`,
             [opt.underlying, opt.expiry, opt.strike, opt.right, fromDate, toDate, SESSION_START, SESSION_END]
         ),
         db.query(
@@ -750,10 +752,14 @@ function bucketize(rows, bucketFn) {
 // had nothing for the recent sessions the worker recorded.
 async function liveIndexMinuteRows(symbol, fromDate, toDate) {
     const ticks = await db.query(
-        `SELECT tick_date AS d, tick_time AS tm, ltp FROM live_index_ticks
-         WHERE symbol = ? AND tick_date >= ? AND tick_date <= ? AND tick_time BETWEEN ? AND ?
-         ORDER BY tick_date ASC, tick_time ASC
-         LIMIT ${MAX_ROWS}`,
+        // Newest rows first, then re-sorted: with ASC + LIMIT a large window
+        // dropped TODAY's ticks (the newest) once it held > MAX_ROWS rows.
+        `SELECT d, tm, ltp FROM (
+             SELECT tick_date AS d, tick_time AS tm, ltp FROM live_index_ticks
+             WHERE symbol = ? AND tick_date >= ? AND tick_date <= ? AND tick_time BETWEEN ? AND ?
+             ORDER BY tick_date DESC, tick_time DESC
+             LIMIT ${MAX_ROWS}
+         ) newest ORDER BY d ASC, tm ASC`,
         [symbol, fromDate, toDate, SESSION_START, SESSION_END]
     ).catch(() => []);
     const bars = new Map();
@@ -892,7 +898,11 @@ router.get("/history", async (req, res) => {
 
         // Date-bounded pull with a buffer so weekly/monthly rollups near the
         // window edge still have their full source days.
-        const fromDate = epochToDateStr(Math.max(0, from - 45 * 86400));
+        // Intraday only needs a short lookback (long weekends/holidays for
+        // nextTime); the 45-day buffer is for weekly/monthly rollups. Using
+        // 45 days on every 15s live poll made each poll scan weeks of ticks.
+        const bufferDays = intradayMin != null ? 7 : 45;
+        const fromDate = epochToDateStr(Math.max(0, from - bufferDays * 86400));
         const toDate = epochToDateStr(to + 2 * 86400);
         let raw;
         if (isMcx) {
@@ -957,8 +967,20 @@ router.get("/history", async (req, res) => {
                         }
                     } else {
                         // Daily/weekly/monthly: keep multi-year DB history, overwrite/append fresher Upstox days.
+                        // raw can hold many minute rows per day (stored minutes + live
+                        // ticks); fold each day into one candle first, otherwise only
+                        // the day's LAST minute survived as that day's daily candle.
                         const byDay = new Map();
-                        for (const b of raw) byDay.set(b.tday, b);
+                        for (const b of raw) {
+                            const g = byDay.get(b.tday);
+                            if (!g) byDay.set(b.tday, { ...b, t: b.tday, isDailyMarker: true });
+                            else {
+                                g.h = Math.max(g.h, b.h);
+                                g.l = Math.min(g.l, b.l);
+                                g.c = b.c;
+                                g.v = (g.v || 0) + (b.v || 0);
+                            }
+                        }
                         for (const b of upstoxBars) byDay.set(b.tday, b);
                         raw = [...byDay.values()].sort((a, b) => a.tday - b.tday);
                     }
