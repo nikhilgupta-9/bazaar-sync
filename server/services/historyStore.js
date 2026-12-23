@@ -16,7 +16,21 @@
 const { pool } = require("../config/db");
 const clickhouse = require("../config/clickhouse");
 
-const { toClickHouseQuery, isClickHouseCompatible, CLICKHOUSE_TABLES } = require("./clickhouseSql");
+const { toClickHouseQuery, isClickHouseCompatible, firstSymbolParam } = require("./clickhouseSql");
+
+// Pilot allowlist: CLICKHOUSE_SYMBOLS=NIFTY routes only NIFTY queries to
+// ClickHouse; every other symbol keeps reading MySQL. Empty = all symbols.
+function pilotSymbols() {
+    return String(process.env.CLICKHOUSE_SYMBOLS || "")
+        .split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+}
+
+function inPilot(sql, params) {
+    const allow = pilotSymbols();
+    if (!allow.length) return true;
+    const sym = firstSymbolParam(sql, params);
+    return typeof sym === "string" && allow.includes(sym.toUpperCase());
+}
 
 const stats = { clickhouseQueries: 0, mysqlQueries: 0, fallbacks: 0, lastError: null, lastErrorAt: null };
 let lastWarnAt = 0;
@@ -37,7 +51,7 @@ async function runMysql(sql, params) {
 
 /** Drop-in for pool.query(sql, params) → [rows]. */
 async function query(sql, params = []) {
-    if (!clickhouse.isEnabled() || !isClickHouseCompatible(sql)) return runMysql(sql, params);
+    if (!clickhouse.isEnabled() || !isClickHouseCompatible(sql) || !inPilot(sql, params)) return runMysql(sql, params);
     try {
         const { query: chSql, query_params } = toClickHouseQuery(sql, params);
         const rows = await clickhouse.select(chSql, query_params, querySettings());
@@ -55,8 +69,15 @@ async function query(sql, params = []) {
     }
 }
 
-function getStatus() {
-    return { backend: clickhouse.isEnabled() ? "clickhouse" : "mysql", ...stats };
+/** True when reads for this symbol go to ClickHouse (backend on + in the pilot list). */
+function usesClickHouseFor(symbol) {
+    if (!clickhouse.isEnabled()) return false;
+    const allow = pilotSymbols();
+    return !allow.length || allow.includes(String(symbol || "").toUpperCase());
 }
 
-module.exports = { query, getStatus, toClickHouseQuery, isClickHouseCompatible, CLICKHOUSE_TABLES };
+function getStatus() {
+    return { backend: clickhouse.isEnabled() ? "clickhouse" : "mysql", pilotSymbols: pilotSymbols(), ...stats };
+}
+
+module.exports = { query, getStatus, usesClickHouseFor };

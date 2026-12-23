@@ -24,6 +24,7 @@
     "ch:sync": "node scripts/clickhouse/syncFromMysql.js",
     "ch:candles": "node scripts/clickhouse/buildCandles.js",
     "ch:verify": "node scripts/clickhouse/verify.js",
+    "ch:pilot": "node scripts/clickhouse/pilot.js",
     "test": "vitest run"
   },
   "keywords": [],

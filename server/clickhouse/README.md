@@ -27,10 +27,41 @@ socket.io) changes.
 | `scripts/clickhouse/syncFromMysql.js` | `npm run ch:sync` — new MySQL rows → ClickHouse every 2 min (PM2 app) |
 | `scripts/clickhouse/buildCandles.js` | `npm run ch:candles` — 5m/15m/60m/daily candles |
 | `scripts/clickhouse/verify.js` | `npm run ch:verify` — counts + the same backtest on both backends |
+| `scripts/clickhouse/pilot.js` | `npm run ch:pilot` — one symbol, a few months, end to end |
 | `../deploy/clickhouse/` | docker-compose, server config, backup script |
 
 Switched to ClickHouse in this change: **the backtest engine** (`services/backtestEngine.js`,
 all six history reads). Everything else still reads MySQL — see "Next" below.
+
+## Pilot first: one symbol, backtest only
+
+```bash
+npm run ch:pilot -- --symbol NIFTY --months 3
+```
+Checks ClickHouse is reachable, creates the tables, copies NIFTY's
+`option_chain_history` + `ohlcv_data` for the last 3 months (read-only on MySQL,
+counts checked per month), builds candles, and runs the same backtest on both
+backends. If it passes, set `DATA_BACKEND=clickhouse` and `CLICKHOUSE_SYMBOLS=NIFTY`
+and restart the API: only NIFTY backtests read ClickHouse; every other symbol and
+page stays on MySQL. With the pilot on, NIFTY backtests skip the DuckDB/Parquet
+shortcut so the ClickHouse path is what actually runs.
+
+## Where ClickHouse can run
+
+bazaarsync.com is on Hostinger **Business web hosting** (shared Node.js hosting, as of
+Dec 2026), which can't run a database server like ClickHouse (no Docker, no root, and
+the disk is far smaller than the history). Two options:
+
+1. **ClickHouse Cloud** (managed): set `CLICKHOUSE_URL=https://<id>.<region>.clickhouse.cloud:8443`,
+   `CLICKHOUSE_USER=default`, `CLICKHOUSE_PASSWORD=...`. Nothing to install; good for the pilot.
+   Pick a region close to India (e.g. Mumbai) so queries stay fast.
+2. **A VPS** (e.g. Hostinger KVM): run `deploy/clickhouse/docker-compose.yml` below. Cheapest for
+   3 years of data, but the Node app must then reach it over the network (the compose file
+   binds to 127.0.0.1, so for a separate VPS use a private network, an SSH tunnel or TLS +
+   firewall allowlist instead of opening port 8123 to the internet).
+
+The copy scripts (`ch:pilot`, `ch:migrate`) must run somewhere that can reach both MySQL and
+ClickHouse — e.g. over SSH on the hosting account, or from any machine with remote MySQL access.
 
 ## Rollout on the VPS (nothing changes until step 6)
 

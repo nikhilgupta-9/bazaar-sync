@@ -90,4 +90,32 @@ function toClickHouseQuery(sql, params = []) {
     return { query: out, query_params };
 }
 
-module.exports = { toClickHouseQuery, isClickHouseCompatible, referencedTables, paramType, CLICKHOUSE_TABLES };
+
+/**
+ * Value bound to the first `symbol = ?` placeholder, or undefined.
+ * Used by the pilot allowlist (CLICKHOUSE_SYMBOLS) to route only some symbols.
+ */
+function firstSymbolParam(sql, params = []) {
+    let quote = null;
+    let idx = 0;
+    let before = "";
+    for (let i = 0; i < sql.length; i++) {
+        const ch = sql[i];
+        if (quote) {
+            if (ch === "\\") { i++; continue; }
+            if (ch === quote) quote = null;
+            continue;
+        }
+        if (ch === "'" || ch === '"') { quote = ch; continue; }
+        if (ch === "?") {
+            if (/(?:^|[^a-z0-9_])`?symbol`?\s*=\s*$/i.test(before)) return params[idx];
+            idx++;
+            before = "";
+            continue;
+        }
+        before += ch;
+    }
+    return undefined;
+}
+
+module.exports = { firstSymbolParam, toClickHouseQuery, isClickHouseCompatible, referencedTables, paramType, CLICKHOUSE_TABLES };

@@ -1,7 +1,7 @@
 // Run: node --test tests/clickhouseSql.test.js
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { toClickHouseQuery, isClickHouseCompatible, referencedTables } = require("../services/clickhouseSql");
+const { toClickHouseQuery, isClickHouseCompatible, referencedTables, firstSymbolParam } = require("../services/clickhouseSql");
 
 test("backtest entry-price query becomes typed ClickHouse params", () => {
     const sql = `SELECT strike, ce_ltp, pe_ltp FROM option_chain_history
@@ -57,4 +57,13 @@ test("null and boolean params", () => {
     assert.match(query, /\{p0:Nullable\(String\)\}/);
     assert.match(query, /\{p1:UInt8\}/);
     assert.deepEqual(query_params, { p0: null, p1: 1 });
+});
+
+test("firstSymbolParam finds the value bound to symbol = ?", () => {
+    assert.equal(firstSymbolParam("SELECT close FROM ohlcv_data WHERE symbol=? AND trade_date=?", ["NIFTY", "2026-10-01"]), "NIFTY");
+    assert.equal(firstSymbolParam("SELECT 1 FROM ohlcv_data WHERE trade_date = ? AND o.symbol = ?", ["2026-10-01", "BANKNIFTY"]), "BANKNIFTY");
+    assert.equal(firstSymbolParam("SELECT 1 FROM ohlcv_data WHERE `symbol` = ?", ["FINNIFTY"]), "FINNIFTY");
+    assert.equal(firstSymbolParam("SELECT 1 FROM ohlcv_data WHERE underlying_symbol = ?", ["X"]), undefined);
+    assert.equal(firstSymbolParam("SELECT 1 FROM ohlcv_data WHERE note = '?' AND symbol = ?", ["NIFTY"]), "NIFTY");
+    assert.equal(firstSymbolParam("SELECT 1 FROM ohlcv_data WHERE symbol IN (?)", [["NIFTY"]]), undefined);
 });

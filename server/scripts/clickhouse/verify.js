@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Check ClickHouse against MySQL before switching DATA_BACKEND=clickhouse.
 //
-//   npm run ch:verify -- --symbol NIFTY --from 2026-09-01 --to 2026-10-31
+//   npm run ch:verify -- --symbol NIFTY --from 2026-09-01 --to 2026-10-31 [--tables option_chain_history,ohlcv_data]
 //
 // 1. Row counts per table and month, MySQL vs ClickHouse.
 // 2. The same backtest run twice — once on MySQL, once on ClickHouse — and
@@ -20,7 +20,9 @@ const lib = require("../../clickhouse/lib");
 
     let ok = true;
     console.log(`\n[ch:verify] row counts for ${symbol}, ${from}..${to}`);
-    for (const table of Object.keys(lib.TABLES)) {
+    const tables = String(args.tables || Object.keys(lib.TABLES).join(",")).split(",").map((t) => t.trim()).filter(Boolean);
+    tables.forEach(lib.assertTable);
+    for (const table of tables) {
         for (const ym of lib.monthRange(from.slice(0, 7), to.slice(0, 7))) {
             let [a, b] = lib.monthBounds(ym);
             if (a < from) a = from;
@@ -48,6 +50,9 @@ const lib = require("../../clickhouse/lib");
                 { action: "sell", type: "PE", strikeOffset: 0, qty: 1 },
             ],
         };
+        // Compare the two SQL paths, not DuckDB's Parquet shortcut.
+        process.env.BACKTEST_SKIP_DUCKDB = "1";
+        process.env.CLICKHOUSE_SYMBOLS = symbol;
         const run = async (backend) => {
             process.env.DATA_BACKEND = backend;
             const t0 = Date.now();

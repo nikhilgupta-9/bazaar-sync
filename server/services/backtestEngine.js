@@ -180,8 +180,11 @@ function computeStats(trades) {
 // strikeOffset is in multiples of that day's strike gap from ATM (0 = ATM).
 // startDate/endDate/entryTime are plain strings: 'YYYY-MM-DD' / 'HH:MM:SS'.
 async function runBacktest({ symbol, expiryType, startDate, endDate, legs, entryTime = "09:20:00", dte, stopLossPct, targetPct }) {
-    // 1. High-speed DuckDB execution if Parquet dataset is available
-    if (duckdbService.findParquetPattern(symbol)) {
+    // 1. High-speed DuckDB execution if Parquet dataset is available — skipped
+    // when this symbol is served by ClickHouse (DATA_BACKEND=clickhouse +
+    // CLICKHOUSE_SYMBOLS), so the ClickHouse path is what actually runs.
+    const skipDuck = process.env.BACKTEST_SKIP_DUCKDB === "1" || historyStore.usesClickHouseFor(symbol);
+    if (!skipDuck && duckdbService.findParquetPattern(symbol)) {
         try {
             const duckRes = await duckdbService.runVectorizedBacktest({
                 symbol,
