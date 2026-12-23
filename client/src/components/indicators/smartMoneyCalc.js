@@ -216,26 +216,88 @@ export function prevSessionHighLow(bars, sessionKey) {
     return out;
 }
 
+const IST_OFFSET_MS = 5.5 * 3600 * 1000;
+const NSE_SESSION_ANCHOR_MS = (9 * 60 + 15) * 60 * 1000; // 09:15 IST
+
+function barTimeMs(t) {
+    const n = Number(t) || 0;
+    return n > 0 && n < 1e12 ? n * 1000 : n; // accept epoch seconds or ms
+}
+
+function mergeInto(out, key, b) {
+    const last = out[out.length - 1];
+    if (last && last.time === key) {
+        last.high = Math.max(last.high, b.high);
+        last.low = Math.min(last.low, b.low);
+        last.close = b.close;
+    } else {
+        out.push({ time: key, open: b.open, high: b.high, low: b.low, close: b.close });
+    }
+}
+
 /**
- * Aggregates consecutive bars `factor`-at-a-time into higher-timeframe OHLC
- * bars (e.g. factor=5 on 1-minute bars ~ a 5-minute bar) — a plain array
- * aggregation used to unit-test the EMA/SMA-on-higher-timeframe math
- * independently of the chart's own multi-resolution `context.new_sym` call
- * (customStudies.js uses new_sym for the real chart; this is the same
- * aggregation idea, kept pure here so the math is testable without PineJS).
+ * Aggregates bars into higher-timeframe OHLC bars `factor` times the chart's
+ * own bar size (factor=5 on 1-minute bars = real 5-minute candles).
+ *
+ * With real epoch times the buckets follow the CLOCK: intraday buckets are
+ * anchored to the 09:15 IST session open and never span two days, and
+ * daily-or-longer bars are grouped by calendar day number. The old version
+ * grouped every N bars counting from the first loaded bar, so the MTF line
+ * moved whenever more history loaded, crossed overnight gaps, and didn't
+ * match the real 5m/15m candles.
+ *
+ * Bars without real epoch times (plain sortable values, as in some tests)
+ * still fall back to grouping N consecutive bars.
  */
 export function aggregateHigherTimeframe(bars, factor) {
     const out = [];
-    for (let i = 0; i < bars.length; i += factor) {
-        const chunk = bars.slice(i, i + factor);
-        if (chunk.length === 0) continue;
-        out.push({
-            time: chunk[0].time,
-            open: chunk[0].open,
-            high: Math.max(...chunk.map((b) => b.high)),
-            low: Math.min(...chunk.map((b) => b.low)),
-            close: chunk[chunk.length - 1].close,
-        });
+    const f = Math.max(1, Math.floor(Number(factor) || 1));
+    if (!bars.length) return out;
+
+    const times = bars.map((b) => barTimeMs(b.time));
+    const realTimes = times.every((t) => t > 1e11); // after 1973 in ms
+    if (!realTimes) {
+        for (let i = 0; i < bars.length; i += f) {
+            const chunk = bars.slice(i, i + f);
+            if (chunk.length === 0) continue;
+            out.push({
+                time: chunk[0].time,
+                open: chunk[0].open,
+                high: Math.max(...chunk.map((b) => b.high)),
+                low: Math.min(...chunk.map((b) => b.low)),
+                close: chunk[chunk.length - 1].close,
+            });
+        }
+        return out;
     }
+
+    // The chart's base bar size = the smallest positive gap between bars.
+    let baseMs = Infinity;
+    for (let i = 1; i < times.length; i++) {
+        const gap = times[i] - times[i - 1];
+        if (gap > 0 && gap < baseMs) baseMs = gap;
+    }
+    if (!Number.isFinite(baseMs)) baseMs = 60 * 1000;
+
+    const DAY_MS = 86400 * 1000;
+    if (baseMs >= 18 * 3600 * 1000) {
+        // Daily or longer: group by calendar-day number (IST).
+        const span = Math.max(1, Math.round(baseMs / DAY_MS)) * f;
+        bars.forEach((b, i) => {
+            const day = Math.floor((times[i] + IST_OFFSET_MS) / DAY_MS);
+            const keyDay = Math.floor(day / span) * span;
+            mergeInto(out, keyDay * DAY_MS - IST_OFFSET_MS, b);
+        });
+        return out;
+    }
+
+    const bucketMs = baseMs * f;
+    bars.forEach((b, i) => {
+        const istMs = times[i] + IST_OFFSET_MS;
+        const dayStart = Math.floor(istMs / DAY_MS) * DAY_MS;
+        const sinceOpen = istMs - dayStart - NSE_SESSION_ANCHOR_MS;
+        const slot = Math.floor(sinceOpen / bucketMs); // negative before 09:15 (crypto) still buckets cleanly
+        mergeInto(out, dayStart + NSE_SESSION_ANCHOR_MS + slot * bucketMs - IST_OFFSET_MS, b);
+    });
     return out;
 }

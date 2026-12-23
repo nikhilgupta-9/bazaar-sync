@@ -163,7 +163,7 @@ function buildFootprintBars(rawBars, imbalanceRatio = 2.0, bigTradeMult = 1.35) 
             prevDay = dk;
             cvd = 0;
         }
-        const vol = Math.max(1, b.volume || Math.round((Math.abs(b.high - b.low) + Math.abs(b.close - b.open)) * 100));
+        const vol = Math.max(0, Number(b.volume) || 0); // real volume only — never invented from the candle range
         const loIdx = Math.floor(b.low / tickStep);
         const hiIdx = Math.max(loIdx, Math.ceil(b.high / tickStep));
         const cappedHi = hiIdx - loIdx > 12 ? loIdx + 12 : hiIdx;
@@ -429,6 +429,11 @@ export default function OrderFlowFootprintChart({
             if (data.s !== "ok" || !Array.isArray(data.t) || !data.t.length) {
                 setRawBars([]);
                 setErr(selectedDate ? `No bars available up to ${selectedDate}.` : "No bars available for this symbol/timeframe.");
+                return;
+            }
+            if (!Array.isArray(data.v) || !data.v.some((v) => Number(v) > 0)) {
+                setRawBars([]);
+                setErr("This symbol has no traded volume (spot index), so a footprint can't be built. Open its future or an option instead.");
                 return;
             }
             const parsed = data.t.map((t, i) => ({

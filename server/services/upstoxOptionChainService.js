@@ -493,6 +493,14 @@ async function getUpstoxOptionContractBars(opt, isIntraday) {
 
     const instrumentKey = await resolveOptionInstrumentKey(opt.underlying, opt.expiry, opt.strike, opt.right);
     if (!instrumentKey) return [];
+    return getUpstoxContractBarsByKey(instrumentKey, isIntraday);
+}
+
+// Real OHLCV candles for any active Upstox F&O instrument key (option or
+// future): recent history + today's intraday session, 15s cache.
+async function getUpstoxContractBarsByKey(instrumentKey, isIntraday) {
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token || !instrumentKey) return [];
 
     const cacheKey = `${instrumentKey}|${isIntraday ? "1m" : "1d"}`;
     const cached = optionCandleCache.get(cacheKey);
@@ -566,8 +574,80 @@ async function getUpstoxOptionContractBars(opt, isIntraday) {
     return bars;
 }
 
+
+// -- index/stock FUTURES (NSE only: the Upstox master downloaded here is
+// NSE.csv.gz, so BSE futures like SENSEX return null and fall back to DB) --
+const upstoxInstruments = require("./upstoxInstrumentMaster");
+let futureKeyMap = null; // `${SYMBOL}|${YYYY-MM-DD}` -> instrument_key
+let futureKeyMapFrom = null;
+let futureKeyMapAt = 0;
+
+function normalizeCsvExpiry(raw) {
+    const v = String(raw || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+    if (/^\d{10,13}$/.test(v)) {
+        const ms = v.length === 13 ? Number(v) : Number(v) * 1000;
+        // Exchange expiry timestamps are IST; shift so the IST calendar date comes out.
+        const d = new Date(ms + 5.5 * 3600 * 1000);
+        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    }
+    return null;
+}
+
+async function resolveFutureInstrumentKey(underlying, expiry) {
+    if (!process.env.UPSTOX_ACCESS_TOKEN) return null;
+    const sym = String(underlying || "").trim().toUpperCase();
+    const exp = String(expiry || "").slice(0, 10);
+    if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(exp)) return null;
+
+    let csvPath;
+    try {
+        csvPath = await upstoxInstruments.downloadInstruments();
+    } catch {
+        return null;
+    }
+    if (!futureKeyMap || futureKeyMapFrom !== csvPath || Date.now() - futureKeyMapAt > MASTER_TTL_MS) {
+        const text = fs.readFileSync(csvPath, "utf8");
+        const lines = text.split("\n").filter((l) => l.trim().length);
+        const header = (lines[0] || "").split(",").map((h) => h.trim().replace(/^"(.*)"$/, "$1").toLowerCase());
+        const col = (name) => header.indexOf(name);
+        const iKey = col("instrument_key");
+        const iTs = col("tradingsymbol");
+        const iName = col("name");
+        const iExp = col("expiry");
+        const iType = col("instrument_type");
+        const map = new Map();
+        for (let i = 1; i < lines.length; i++) {
+            const cells = lines[i].split(",").map((c) => c.trim().replace(/^"(.*)"$/, "$1"));
+            const type = String(cells[iType] || "").toUpperCase();
+            if (type !== "FUTIDX" && type !== "FUTSTK") continue;
+            const key = cells[iKey];
+            const e = normalizeCsvExpiry(cells[iExp]);
+            if (!key || !e) continue;
+            const fromTs = String(cells[iTs] || "").toUpperCase().replace(/\s+/g, "").replace(/\d{2}[A-Z]{3}FUT$/, "");
+            const fromName = String(cells[iName] || "").toUpperCase().replace(/\s+/g, "");
+            for (const s2 of new Set([fromTs, fromName])) {
+                if (s2) map.set(`${s2}|${e}`, key);
+            }
+        }
+        futureKeyMap = map;
+        futureKeyMapFrom = csvPath;
+        futureKeyMapAt = Date.now();
+    }
+    return futureKeyMap.get(`${sym}|${exp}`) || null;
+}
+
+async function getUpstoxFutureContractBars(fut, isIntraday) {
+    if (!fut || fut.right !== "FUT") return [];
+    const key = await resolveFutureInstrumentKey(fut.underlying, fut.expiry).catch(() => null);
+    if (!key) return [];
+    return getUpstoxContractBarsByKey(key, isIntraday);
+}
+
 module.exports = {
     getUpstoxOptionChain,
     resolveOptionInstrumentKey,
     getUpstoxOptionContractBars,
+    getUpstoxFutureContractBars,
+    resolveFutureInstrumentKey,
 };

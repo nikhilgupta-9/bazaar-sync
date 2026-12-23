@@ -245,6 +245,8 @@ export default function BigTradesOverlay({
 
             const visible = [];
             for (const bar of bars) {
+                // No real traded volume (spot indices) → no big-trade bubbles.
+                if (!(Number(bar.volume) > 0)) continue;
                 const sec = Math.floor(bar.time / 1000);
                 const pos = xAgg.get(sec);
                 if (!pos) continue;

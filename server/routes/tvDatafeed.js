@@ -154,15 +154,9 @@ async function getCryptoHistory(symbol, resolution, from, to) {
         h: candles.map((c) => round2(c.high)),
         l: candles.map((c) => round2(c.low)),
         c: candles.map((c) => round2(c.close)),
-        v: candles.map((c) => {
-            if (c.volume != null && Number(c.volume) > 0) {
-                return Math.round(Number(c.volume));
-            }
-            // Dynamic proportional volume based on candle range and price
-            const spread = Math.max(Math.abs(c.high - c.low), (c.close || 1) * 0.0005);
-            const dynamicVol = Math.round((spread / (c.close || 1)) * 500000 + (c.time % 7919) * 10);
-            return Math.max(500, dynamicVol);
-        }),
+        // Real exchange volume only; a candle without it reports 0 rather
+        // than an invented number.
+        v: candles.map((c) => (c.volume != null && Number(c.volume) > 0 ? Math.round(Number(c.volume)) : 0)),
     };
 
     cryptoHistoryCache.set(cacheKey, { at: Date.now(), data: payload });
@@ -442,7 +436,11 @@ async function searchContractsByQuery(rawQuery, typeFilter, limit) {
 }
 
 async function futureMinuteRows(fut, fromDate, toDate) {
-    let rows = await db.query(
+    // Exactly this contract (symbol + expiry). The old fallbacks matched any
+    // expiry via `symbol LIKE 'NIFTY%'` (which also caught NIFTYNXT50) and,
+    // failing that, served the SPOT index under the future's name — a future
+    // chart now shows only that future's own data, or nothing.
+    const rows = await db.query(
         `SELECT trade_date AS d, trade_time AS tm, open, high, low, close, volume
          FROM futures_history
          WHERE symbol = ? AND expiry = ? AND trade_date >= ? AND trade_date <= ?
@@ -452,21 +450,7 @@ async function futureMinuteRows(fut, fromDate, toDate) {
         [fut.underlying, fut.expiry, fromDate, toDate, SESSION_START, SESSION_END]
     );
 
-    if (!rows || !rows.length) {
-        rows = await db.query(
-            `SELECT trade_date AS d, trade_time AS tm, open, high, low, close, volume
-             FROM futures_history
-             WHERE (symbol = ? OR symbol LIKE ?) AND trade_date >= ? AND trade_date <= ?
-               AND trade_time BETWEEN ? AND ?
-             ORDER BY trade_date ASC, trade_time ASC
-             LIMIT ${MAX_ROWS}`,
-            [fut.underlying, `${fut.underlying}%`, fromDate, toDate, SESSION_START, SESSION_END]
-        );
-    }
-
-    if (!rows || !rows.length) {
-        return await ohlcvRows(fut.underlying, fromDate, toDate, true);
-    }
+    if (!rows || !rows.length) return [];
 
     return rows.map((r) => {
         const [y, m, d] = parseDateParts(r.d);
@@ -836,20 +820,11 @@ async function lastBarTimeBefore(opt, symbol, beforeDate) {
         if (opt.right === "FUT") {
             const rows = await db.query(
                 `SELECT trade_date AS d, trade_time AS tm FROM futures_history
-                 WHERE (symbol = ? OR symbol LIKE ?) AND trade_date < ?
+                 WHERE symbol = ? AND expiry = ? AND trade_date < ?
                  ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
-                [opt.underlying, `${opt.underlying}%`, beforeDate]
+                [opt.underlying, opt.expiry, beforeDate]
             );
             row = rows && rows[0];
-            if (!row?.d) {
-                const spotRows = await db.query(
-                    `SELECT trade_date AS d, trade_time AS tm FROM ohlcv_data
-                     WHERE symbol = ? AND trade_date < ?
-                     ORDER BY trade_date DESC, trade_time DESC LIMIT 1`,
-                    [opt.underlying, beforeDate]
-                );
-                row = spotRows && spotRows[0];
-            }
         } else {
             const rows = await db.query(
                 `SELECT tick_date AS d, MAX(tick_time) AS tm FROM live_option_ticks
@@ -911,7 +886,20 @@ router.get("/history", async (req, res) => {
                 : await mcxOptionChainService.getMcxUnderlyingBars(symbol, intradayMin != null);
         } else if (opt) {
             if (opt.right === "FUT") {
-                raw = await futureMinuteRows(opt, fromDate, toDate);
+                // Live + recent candles come from Upstox for the exact contract
+                // (futures_history is only filled by the nightly cron/backfills,
+                // so on its own a future chart never moved during the session).
+                const [upstoxBars, dbBars] = await Promise.all([
+                    upstoxOptionChainService.getUpstoxFutureContractBars(opt, intradayMin != null).catch(() => []),
+                    futureMinuteRows(opt, fromDate, toDate).catch(() => []),
+                ]);
+                if (upstoxBars.length && dbBars.length) {
+                    const upstoxDays = new Set(upstoxBars.map((b) => b.day));
+                    const olderDb = dbBars.filter((b) => !upstoxDays.has(epochToDateStr(b.tday)));
+                    raw = [...olderDb, ...upstoxBars].sort((a, b) => a.t - b.t);
+                } else {
+                    raw = upstoxBars.length ? upstoxBars : dbBars;
+                }
             } else {
                 const [upstoxBars, dbBars] = await Promise.all([
                     upstoxOptionChainService.getUpstoxOptionContractBars(opt, intradayMin != null).catch(() => []),
@@ -1049,7 +1037,6 @@ router.get("/history", async (req, res) => {
             }
             return res.json(prev != null ? { s: "no_data", nextTime: prev } : { s: "no_data" });
         }
-        const hasAnyRealVol = win.some((b) => (b.volume || 0) > 0);
         res.json({
             s: "ok",
             t: win.map((b) => b.time),
@@ -1057,12 +1044,11 @@ router.get("/history", async (req, res) => {
             h: win.map((b) => round2(b.high)),
             l: win.map((b) => round2(b.low)),
             c: win.map((b) => round2(b.close)),
-            v: win.map((b) => {
-                if (hasAnyRealVol && (b.volume || 0) > 0) return Math.round(b.volume);
-                // Spot indices (NIFTY, BANKNIFTY, Sectors) carry v=0; emit deterministic range-activity volume so TradingView Volume & Volume Profile work
-                const range = Math.max(Math.abs(b.high - b.low), (b.close || 1) * 0.0004);
-                return Math.max(500, Math.round((range / Math.max(1, b.close)) * 8000000));
-            }),
+            // Real traded volume only. Spot indices (NIFTY, BANKNIFTY, sectors)
+            // have none, so they report 0 — this used to emit a made-up
+            // range-based volume, which fed fake numbers into Volume, VWAP,
+            // OBV, MFI, Volume Profile and every order-flow study.
+            v: win.map((b) => ((b.volume || 0) > 0 ? Math.round(b.volume) : 0)),
         });
     } catch (e) {
         console.error("[tv/history]", e);
