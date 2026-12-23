@@ -163,4 +163,34 @@ describe("aggregateHigherTimeframe", () => {
         expect(htf).toHaveLength(1);
         expect(htf[0]).toMatchObject({ open: 1, high: 8, low: 1, close: 7, time: 0 });
     });
+    // Real chart bars carry epoch-ms times. Buckets must follow the clock
+    // (NSE 09:15 IST session anchor), not "every N bars from whatever bar
+    // happened to load first" — otherwise the MTF line shifts whenever more
+    // history loads and never matches the real 5m/15m candles.
+    const IST = 5.5 * 3600 * 1000;
+    const at = (y, mo, d, hh, mm) => Date.UTC(y, mo - 1, d, hh, mm) - IST; // IST wall clock -> epoch ms
+
+    it("aligns 1m bars into real 5-minute candles regardless of where loading started", () => {
+        // First loaded bar is 09:17, so count-grouping would build 09:17-09:21.
+        const bars = [17, 18, 19, 20, 21, 22].map((m, i) => bar(100 + i, 101 + i, 99 + i, 100.5 + i, at(2026, 12, 22, 9, m)));
+        const htf = aggregateHigherTimeframe(bars, 5);
+        expect(htf).toHaveLength(2);
+        // 09:15 bucket holds 09:17-09:19
+        expect(htf[0]).toMatchObject({ time: at(2026, 12, 22, 9, 15), open: 100, high: 103, low: 99, close: 102.5 });
+        // 09:20 bucket holds 09:20-09:22
+        expect(htf[1]).toMatchObject({ time: at(2026, 12, 22, 9, 20), open: 103, high: 106, low: 102, close: 105.5 });
+    });
+
+    it("never merges the last bars of one session with the next morning", () => {
+        const bars = [
+            bar(10, 11, 9, 10.5, at(2026, 12, 22, 15, 28)),
+            bar(10.5, 12, 10, 11, at(2026, 12, 22, 15, 29)),
+            bar(20, 21, 19, 20.5, at(2026, 12, 23, 9, 15)),
+        ];
+        const htf = aggregateHigherTimeframe(bars, 5);
+        expect(htf).toHaveLength(2);
+        expect(htf[0]).toMatchObject({ time: at(2026, 12, 22, 15, 25), open: 10, close: 11 });
+        expect(htf[1]).toMatchObject({ time: at(2026, 12, 23, 9, 15), open: 20, close: 20.5 });
+    });
 });
+

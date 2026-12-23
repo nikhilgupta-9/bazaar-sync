@@ -497,16 +497,18 @@ function makeMtfStudy(PineJS, { id, name, shortDescription, compute, lengthInput
  * One function per study, kept separate so indicatorLibrary.js's `tvName`
  * (the custom `metainfo.id` here) maps 1:1 to a single factory.
  */
+// Real traded volume only. Spot indices (NIFTY, BANKNIFTY, SENSEX…) have
+// no volume at all; these studies used to invent one from the candle's range,
+// which made every order-flow reading on an index fiction. Now a bar with no
+// real volume yields 0 here and the studies plot nothing for it.
 function effectiveVolume(bar) {
-    const vol = Math.max(0, Number(bar.volume) || 0);
-    if (vol > 0) return vol;
-    // Indices (NIFTY, BANKNIFTY) carry v=0 on spot bars; fall back to candle range proxy so Order Flow plots cleanly
-    return Math.max(1, (Math.abs(bar.high - bar.low) + Math.abs(bar.close - bar.open)) * 100);
+    return Math.max(0, Number(bar.volume) || 0);
 }
 
 function estimateBarDelta(bar) {
     const span = bar.high - bar.low;
     const vol = effectiveVolume(bar);
+    if (!(vol > 0)) return NaNValue;
     const buyRatio =
         span > 0
             ? Math.max(0, Math.min(1, (bar.close - bar.low) / span))
@@ -566,6 +568,7 @@ function makePerCandleDeltaStudy(PineJS) {
                 this._context = context;
                 const bar = readBar(context, PineJS);
                 const d = estimateBarDelta(bar);
+                if (Number.isNaN(d)) return [NaNValue, 0];
                 return [d, d >= 0 ? 0 : 1];
             };
         },
@@ -668,6 +671,7 @@ function makeFootprintStudy(PineJS) {
                 this._context = context;
                 const bar = readBar(context, PineJS);
                 upsertBar(this._bars, bar);
+                if (!(effectiveVolume(bar) > 0)) return [NaNValue, NaNValue, NaNValue];
                 const barPoc = (bar.high + bar.low + bar.close * 2) / 4;
                 const slice = this._bars.slice(-20);
                 const avgVol = slice.length ? slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length : 0;
@@ -774,6 +778,7 @@ function makeSessionProfileStudy(PineJS) {
                     totalVol += bins[j];
                     if (bins[j] > bins[pocIdx]) pocIdx = j;
                 }
+                if (!(totalVol > 0)) return [NaNValue, NaNValue, NaNValue];
 
                 // Expand around POC until 70% of session volume is covered
                 let loIdx = pocIdx;
@@ -858,6 +863,7 @@ function makeCvdStudy(PineJS) {
                     this._isDailyPlus = true;
                 }
                 const d = estimateBarDelta(bar);
+                if (Number.isNaN(d)) return [NaNValue, 0];
                 if (tMs === this._prevTime) {
                     this._cum = this._cum - this._lastBarDelta + d;
                 } else {
@@ -931,6 +937,7 @@ function makeAbsorptionStudy(PineJS) {
 
                 const slice = this._bars.slice(-20);
                 const vol = effectiveVolume(bar);
+                if (!(vol > 0)) return empty;
                 const avgVol = slice.reduce((a, b) => a + effectiveVolume(b), 0) / slice.length;
                 if (vol < avgVol * volMult) return empty;
 
