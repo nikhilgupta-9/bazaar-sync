@@ -361,39 +361,45 @@ export function createBazaarDatafeed(options = {}) {
                   ? Math.max(step * 3, 4 * 3600)
                   : Math.max(step * 2, 3 * 86400);
             let lastTime = 0;
-            let reqSeq = 0;
+            // One request at a time. The old "drop every response that isn't
+            // the latest-issued" guard starved the chart: whenever /history
+            // took longer than the poll interval, every response was dropped
+            // and the live candle never moved. Serialising polls removes the
+            // out-of-order problem that guard was solving.
+            const sub = { timer: null, active: true, inFlight: false, startedAt: 0 };
             const poll = () => {
+                if (!sub.active) return;
                 if (getReplayCutoff && getReplayCutoff() != null) return;
-                const mySeq = ++reqSeq;
+                if (sub.inFlight && Date.now() - sub.startedAt < 60000) return;
+                sub.inFlight = true;
+                sub.startedAt = Date.now();
                 const now = Math.floor(Date.now() / 1000);
                 const from = now - lookbackSec;
                 const load = strat ? strategyBars(strat, resolution, from, now + 60) : fetchHistoryBars(tickerName, resolution, from, now + 60);
                 load
                     .then(({ bars }) => {
-                        // A slower, earlier-issued poll can resolve AFTER a later one
-                        // (normal network/server timing jitter) — without this guard its
-                        // stale bar would overwrite the newer bar the chart just rendered,
-                        // which looked like the live candle "freezing"/reverting mid-session.
-                        if (mySeq !== reqSeq) return;
+                        if (!sub.active) return;
                         const bar = bars[bars.length - 1];
                         if (!bar || bar.time < lastTime) return;
                         lastTime = bar.time;
                         onRealtimeCallback(bar);
                     })
-                    .catch(() => {});
+                    .catch(() => {})
+                    .finally(() => {
+                        sub.inFlight = false;
+                    });
             };
-            // Fire once immediately — without this, a freshly opened/switched chart
-            // sits on whatever getBars loaded until the first setInterval tick
-            // (up to 15-20s for indices/stocks, 2.5s for crypto), which reads as the
-            // live candle being frozen/stale right when the chart appears.
+            // Fire once immediately so a freshly opened chart doesn't wait a full interval.
             poll();
-            optionPollers.set(subscriberUID, setInterval(poll, pollInterval));
+            sub.timer = setInterval(poll, pollInterval);
+            optionPollers.set(subscriberUID, sub);
         },
 
         unsubscribeBars(subscriberUID) {
-            const poller = optionPollers.get(subscriberUID);
-            if (poller) {
-                clearInterval(poller);
+            const sub = optionPollers.get(subscriberUID);
+            if (sub) {
+                sub.active = false;
+                clearInterval(sub.timer);
                 optionPollers.delete(subscriberUID);
             }
         },
