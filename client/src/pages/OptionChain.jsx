@@ -2002,7 +2002,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             {isTopCeOiChg && (
                                                                 <span className="pointer-events-none absolute left-1/2 bottom-full z-30 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover/oichg:opacity-100">
                                                                     Highest Call OI Chg% — {row.ce.oiChange > 0 ? "+" : ""}
-                                                                    {fmtQty(row.ce.oiChange)} contracts
+                                                                    {fmtQty(row.ce.oiChange)} {columns.lot ? "lots" : "qty"}
                                                                 </span>
                                                             )}
                                                         </td>
@@ -2231,7 +2231,7 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             {isTopPeOiChg && (
                                                                 <span className="pointer-events-none absolute left-1/2 bottom-full z-30 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-black px-2 py-1 text-xs font-semibold text-white opacity-0 shadow-lg transition-opacity group-hover/oichg:opacity-100">
                                                                     Highest Put OI Chg% — {row.pe.oiChange > 0 ? "+" : ""}
-                                                                    {fmtQty(row.pe.oiChange)} contracts
+                                                                    {fmtQty(row.pe.oiChange)} {columns.lot ? "lots" : "qty"}
                                                                 </span>
                                                             )}
                                                         </td>

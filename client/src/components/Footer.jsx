@@ -18,7 +18,7 @@ import {
     FaRedditAlien,
     FaGlobe,
 } from "react-icons/fa6";
-import { FiShield, FiTrendingUp, FiCpu, FiCheckCircle } from "react-icons/fi";
+import { FiShield, FiTrendingUp, FiCpu, FiCheckCircle, FiChevronDown } from "react-icons/fi";
 import Logo from "./Logo";
 import { fetchSocialLinks } from "../services/contentApi";
 
@@ -27,9 +27,13 @@ const PRODUCTS = [
     { to: "/simulator", label: "Option Backtesting Engine", badge: "Tick Replay" },
     { to: "/option-chain", label: "Live Option Chain Matrix", badge: "Realtime" },
     { to: "/paper-trade", label: "Virtual Paper Trading", badge: "₹1L Free Trial" },
-    { to: "/algo-trading", label: "ORB Ratio Algo Trading", badge: "New" },
     { to: "/historical-chart", label: "Historical Contract Charts", badge: "1-Min" },
     { to: "/expected-move", label: "Expected Premium Move", badge: "IV-Based" },
+];
+
+const ALGO_STRATEGIES = [
+    { to: "/algo-trading", label: "ORB Ratio Spread Algo", badge: "9:15 OR" },
+    { to: "/algo-trading/reverse-fib", label: "Reverse Fib 2nd OTM Algo", badge: "11:00 Fib" },
 ];
 
 const EQUITY_ANALYTICS = [
@@ -85,6 +89,7 @@ export default function Footer() {
     const hasMobileBottomNav = location.pathname.startsWith("/paper-trade");
     const [socialLinks, setSocialLinks] = useState(DEFAULT_SOCIAL_LINKS);
     const [copyrightText, setCopyrightText] = useState(null);
+    const [algoMenuOpen, setAlgoMenuOpen] = useState(false);
 
     useEffect(() => {
         let isMounted = true;
@@ -197,6 +202,43 @@ export default function Footer() {
                                     </Link>
                                 </li>
                             ))}
+                            <li className="pt-0.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setAlgoMenuOpen((v) => !v)}
+                                    aria-expanded={algoMenuOpen}
+                                    className="group w-full flex items-center justify-between gap-2 text-fg-muted hover:text-up font-medium transition cursor-pointer"
+                                >
+                                    <span className="inline-flex items-center gap-1 leading-snug">
+                                        Algo Strategy
+                                        <FiChevronDown
+                                            size={13}
+                                            className={`transition-transform ${algoMenuOpen ? "rotate-180 text-up" : "text-fg-subtle"}`}
+                                        />
+                                    </span>
+                                    <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-up border border-emerald-500/25">
+                                        {ALGO_STRATEGIES.length} Algos
+                                    </span>
+                                </button>
+                                {algoMenuOpen && (
+                                    <ul className="mt-1.5 ml-2.5 space-y-1.5 border-l border-line pl-2.5">
+                                        {ALGO_STRATEGIES.map((a) => (
+                                            <li key={a.to}>
+                                                <Link
+                                                    to={a.to}
+                                                    onClick={() => setAlgoMenuOpen(false)}
+                                                    className="group flex items-center justify-between gap-2 text-[11px] text-fg-muted hover:text-up font-medium transition"
+                                                >
+                                                    <span className="leading-snug">{a.label}</span>
+                                                    <span className="shrink-0 whitespace-nowrap rounded bg-surface-raised px-1.5 py-0.5 text-[9.5px] font-bold text-fg-muted border border-line group-hover:border-emerald-500/40 group-hover:text-up transition">
+                                                        {a.badge}
+                                                    </span>
+                                                </Link>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </li>
                         </ul>
                     </div>
 

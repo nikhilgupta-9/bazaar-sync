@@ -6,6 +6,7 @@
 
 const express = require("express");
 const orbAlgoService = require("../services/orbAlgoService");
+const fibAlgoService = require("../services/fibAlgoService");
 
 const router = express.Router();
 
@@ -55,6 +56,33 @@ router.get("/evaluate", async (req, res) => {
     } catch (err) {
         console.error("[algo/evaluate] error:", err.message);
         res.status(500).json({ error: err.message || "Failed to evaluate ORB ratio algo" });
+    }
+});
+
+router.get("/fib-evaluate", async (req, res) => {
+    try {
+        const {
+            symbol = "NIFTY",
+            date = null,
+            expiry = null,
+            lots = 1,
+            slMode = "half_zone",
+            optionChoice = "BOTH",
+        } = req.query;
+
+        const result = await fibAlgoService.evaluateFibAlgo({
+            symbol,
+            date: date || null,
+            expiry: expiry || null,
+            lotMultiplier: Number(lots),
+            slMode: String(slMode),
+            optionChoice: String(optionChoice),
+        });
+
+        res.json(result);
+    } catch (err) {
+        console.error("[algo/fib-evaluate] error:", err.message);
+        res.status(500).json({ error: err.message || "Failed to evaluate Reverse Fib algo" });
     }
 });
 

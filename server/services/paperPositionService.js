@@ -218,21 +218,49 @@ async function getLiveContractPrice(symbol, expiry, optRight, strike, fallbackPr
     const right = String(optRight || "").toUpperCase();
     const normExpiry = normalizeExpiryDate(expiry);
 
-    // 0. Futures (no strike/CE-PE concept — single nearest-future price per underlying)
+    // 0. Futures (match requested expiry when available; otherwise fall back to nearest live future)
     if (right === "FUT") {
+        const lotSize = marketCache.getLotSize(sym) || (await instrumentMaster.getLotSize(sym)) || 1;
+        // First try matching exact future contract expiry from Upstox/optionChain payload when caller asks for Next/Far month
+        if (normExpiry) {
+            try {
+                const chainData = await optionChainService.getOptionChain(sym, normExpiry);
+                const list = Array.isArray(chainData?.futures) ? chainData.futures : [];
+                const matchedFut = list.find((f) => normalizeExpiryDate(f.expiry) === normExpiry && Number(f.price) > 0);
+                if (matchedFut) {
+                    return {
+                        ltp: Number(matchedFut.price),
+                        lotSize: Number(chainData?.lotSize) || Number(lotSize),
+                        spot: Number(chainData?.spotPrice || matchedFut.price),
+                        isLive: !chainData?.isHistorical,
+                        source: "option_chain_snapshot",
+                    };
+                }
+                if (normalizeExpiryDate(chainData?.futureExpiry) === normExpiry && Number(chainData?.futurePrice) > 0) {
+                    return {
+                        ltp: Number(chainData.futurePrice),
+                        lotSize: Number(chainData?.lotSize) || Number(lotSize),
+                        spot: Number(chainData?.spotPrice || chainData.futurePrice),
+                        isLive: !chainData?.isHistorical,
+                        source: "option_chain_snapshot",
+                    };
+                }
+            } catch {
+                // fall through to live_cache near future
+            }
+        }
         const future = marketCache.getFuture(sym);
         if (future && future.ltp > 0) {
-            const lotSize = Number(future.lotSize) || marketCache.getLotSize(sym) || (await instrumentMaster.getLotSize(sym)) || 1;
+            const futLot = Number(future.lotSize) || lotSize;
             return {
                 ltp: Number(future.ltp),
-                lotSize: Number(lotSize),
+                lotSize: Number(futLot),
                 spot: Number(future.ltp),
                 isLive: true,
                 source: "live_cache",
             };
         }
         if (fallbackPrice != null && Number(fallbackPrice) > 0) {
-            const lotSize = marketCache.getLotSize(sym) || (await instrumentMaster.getLotSize(sym)) || 1;
             return {
                 ltp: Number(fallbackPrice),
                 lotSize: Number(lotSize),
@@ -593,7 +621,14 @@ async function placeOrder(userId, {
     const isCryptoSym = ["BTC", "ETH", "SOL"].includes(String(sym).toUpperCase());
     const marginRate = isCryptoSym ? 0.05 : MARGIN_PERCENT_OF_NOTIONAL;
     const requiredFunds = isFuture
-        ? (priceData.spot || refPrice) * lotSize * lots * marginRate
+        ? (await spanMarginOrNull(sym, priceData.spot || refPrice, [{
+              expiry: normExpiry,
+              strike: 0,
+              type: "FUT",
+              action: orderSide === "sell" ? "sell" : "buy",
+              lots,
+              lotSize,
+          }])) ?? (priceData.spot || refPrice) * lotSize * lots * marginRate
         : orderSide === "buy"
             ? refPrice * lots * lotSize
             : (await spanMarginOrNull(sym, priceData.spot, [{ expiry: normExpiry, strike, type: right, action: "sell", lots, lotSize }]))
@@ -762,21 +797,23 @@ async function openStrategyPositions(userId, { symbol, expiry, legs, strategyNam
     const resolvedLegs = [];
     for (const leg of legs) {
         const right = String(leg.optRight || leg.opt_right || leg.option_type || leg.type || leg.right || "").toUpperCase();
-        if (!["CE", "PE"].includes(right)) {
-            throw badRequest(`Option right for strike ${leg.strike} must be CE or PE (received '${right}')`);
+        if (!["CE", "PE", "FUT"].includes(right)) {
+            throw badRequest(`Contract type for strike ${leg.strike} must be CE, PE, or FUT (received '${right}')`);
         }
-        const strike = Number(leg.strike);
+        const isFut = right === "FUT";
+        const strike = isFut ? 0 : Number(leg.strike);
         const side = (leg.side || leg.action || "buy").toLowerCase() === "sell" || leg.side === "short" ? "short" : "long";
         const lots = Number(leg.lots || leg.qty || 1);
         const legExpiry = normalizeExpiryDate(leg.expiry || expiry);
-        if (!legExpiry) throw badRequest(`Invalid expiry for strike ${strike}`);
+        if (!legExpiry) throw badRequest(`Invalid expiry for ${isFut ? `${displaySymbol} FUT` : `strike ${strike}`}`);
 
         const fallbackPrice = leg.entry_price || leg.ltp || leg.price || null;
         const priceData = await getLiveContractPrice(displaySymbol, legExpiry, right, strike, fallbackPrice);
-        assertTrustedPriceSource(priceData.source, `${displaySymbol} ${strike}${right}`);
+        assertTrustedPriceSource(priceData.source, isFut ? `${displaySymbol} FUT` : `${displaySymbol} ${strike}${right}`);
         resolvedLegs.push({
             strike,
             optRight: right,
+            isFut,
             side,
             lots,
             expiry: legExpiry,
@@ -792,21 +829,22 @@ async function openStrategyPositions(userId, { symbol, expiry, legs, strategyNam
     const isCryptoSym = ["BTC", "ETH", "SOL"].includes(String(displaySymbol).toUpperCase());
     const marginRate = isCryptoSym ? 0.05 : MARGIN_PERCENT_OF_NOTIONAL;
 
-    // Calculate unscaled margin for short legs (long legs require 0 margin)
+    // Calculate unscaled margin for marginable legs: short options AND all futures (both BUY & SELL).
+    // Long options require 0 SPAN margin (only their premium is debited).
     const rawLegMargins = resolvedLegs.map((leg) => {
-        if (leg.side === "long") return 0;
+        if (!leg.isFut && leg.side === "long") return 0;
         const totalShares = leg.lots * leg.lotSize;
-        const spotRef = leg.spot || leg.strike;
+        const spotRef = leg.isFut ? (leg.ltp || leg.spot) : (leg.spot || leg.strike);
         return spotRef * totalShares * marginRate;
     });
 
     const sumRawMargins = rawLegMargins.reduce((a, b) => a + b, 0);
     const basketSpan = sumRawMargins > 0
         ? await spanMarginOrNull(displaySymbol, resolvedLegs[0]?.spot, resolvedLegs.map((l) => ({
-            expiry: l.expiry, strike: l.strike, type: l.optRight, action: l.side === "short" ? "sell" : "buy", lots: l.lots, lotSize: l.lotSize,
+            expiry: l.expiry, strike: l.isFut ? 0 : l.strike, type: l.optRight, action: l.side === "short" ? "sell" : "buy", lots: l.lots, lotSize: l.lotSize,
         })))
         : null;
-    // Hedges offset inside SPAN, so the basket margin is split across short legs pro rata.
+    // Hedges offset inside SPAN, so the basket margin is split across marginable legs pro rata.
     const targetMargin = basketSpan != null
         ? basketSpan
         : (requiredMargin != null && Number(requiredMargin) >= 0)
@@ -821,11 +859,22 @@ async function openStrategyPositions(userId, { symbol, expiry, legs, strategyNam
         const createdPositions = [];
         for (let idx = 0; idx < resolvedLegs.length; idx++) {
             const leg = resolvedLegs[idx];
-            const label = `${displaySymbol} ${leg.strike}${leg.optRight} (${leg.side.toUpperCase()}) x${leg.lots}`;
+            const label = leg.isFut
+                ? `${displaySymbol} FUT (${leg.side.toUpperCase()}) x${leg.lots}`
+                : `${displaySymbol} ${leg.strike}${leg.optRight} (${leg.side.toUpperCase()}) x${leg.lots}`;
             const totalShares = leg.lots * leg.lotSize;
             let marginBlocked = null;
 
-            if (leg.side === "long") {
+            if (leg.isFut) {
+                // Futures NEVER exchange upfront option premium — both BUY and SELL block SPAN margin.
+                marginBlocked = Math.round(rawLegMargins[idx] * (scale > 0 ? scale : 1) * 100) / 100;
+                await paperWalletService.debit(
+                    conn,
+                    userId,
+                    marginBlocked,
+                    `Paper Order: ${leg.side === "long" ? "Buy" : "Sell"} ${label} [${strategyName}] — margin`
+                );
+            } else if (leg.side === "long") {
                 const cost = leg.ltp * totalShares;
                 marginBlocked = Math.round(cost * 100) / 100;
                 await paperWalletService.debit(conn, userId, cost, `Paper Order: Buy ${label} [${strategyName}]`);
@@ -1186,8 +1235,8 @@ async function handleLiveTicks(ticks, source = "angel") {
     try {
         for (const t of ticks) {
             const sym = t.underlying || t.symbol;
-            const strike = t.strike;
-            const right = t.right || t.optRight;
+            const right = String(t.right || t.optRight || "").toUpperCase();
+            const strike = right === "FUT" ? 0 : t.strike;
             const ltp = Number(t.ltp);
 
             if (!sym || strike == null || !right || isNaN(ltp) || ltp <= 0) continue;

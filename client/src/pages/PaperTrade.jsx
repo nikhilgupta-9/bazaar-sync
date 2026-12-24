@@ -566,6 +566,27 @@ export default function PaperTrade() {
     }, [chainData]);
 
     const spotPrice = chainData?.spotPrice ? Number(chainData.spotPrice) : null;
+    const futuresList = useMemo(() => {
+        if (isCrypto) return [];
+        if (Array.isArray(chainData?.futures) && chainData.futures.length > 0) {
+            return chainData.futures;
+        }
+        if (chainData?.futurePrice != null) {
+            return [{
+                expiry: chainData.futureExpiry || chainData.selectedExpiry,
+                price: Number(chainData.futurePrice),
+            }];
+        }
+        return [];
+    }, [isCrypto, chainData?.futures, chainData?.futurePrice, chainData?.futureExpiry, chainData?.selectedExpiry]);
+
+    const futureLegLtp = useCallback(
+        (leg) => {
+            const match = futuresList.find((f) => String(f.expiry).slice(0, 10) === String(leg.expiry).slice(0, 10));
+            return match?.price ?? chainData?.futurePrice ?? null;
+        },
+        [futuresList, chainData?.futurePrice]
+    );
     const currentCryptoCoin = useMemo(() => CRYPTO_COINS.find((c) => c.symbol === cryptoSymbol) || CRYPTO_COINS[0], [cryptoSymbol]);
     const lotSize = isCrypto ? currentCryptoCoin.defaultLot : (chainData?.lotSize ? Number(chainData.lotSize) : 50);
 
@@ -972,6 +993,37 @@ export default function PaperTrade() {
         setTab("positions");
     }
 
+    function addFutureLeg(action, customExpiry = null, customPrice = null) {
+        const futPrice = customPrice != null ? Number(customPrice) : Number(futuresList[0]?.price ?? chainData?.futurePrice);
+        if (!Number.isFinite(futPrice) || futPrice <= 0) return;
+        const expiry = customExpiry || chainData?.futureExpiry || futuresList[0]?.expiry || chainData?.selectedExpiry;
+        const existingIdx = legs.findIndex((l) => l.type === "FUT" && String(l.expiry).slice(0, 10) === String(expiry).slice(0, 10));
+        if (existingIdx >= 0) {
+            const existing = legs[existingIdx];
+            if (existing.action === action) {
+                setLegs((prev) => prev.filter((_, i) => i !== existingIdx));
+                return;
+            }
+            setLegs((prev) => prev.map((l, i) => (i === existingIdx ? { ...l, action, premium: futPrice } : l)));
+            setChartTab("payoff");
+            setTab("positions");
+            return;
+        }
+        setLegs((prev) => [...prev, {
+            id: ++legIdCounter,
+            action,
+            type: "FUT",
+            strike: 0,
+            premium: futPrice,
+            qty: 1,
+            lotSize,
+            expiry,
+            active: true,
+        }]);
+        setChartTab("payoff");
+        setTab("positions");
+    }
+
     function removeLeg(id) { setLegs((prev) => prev.filter((l) => l.id !== id)); }
     function updateLeg(id, patch) { setLegs((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l))); }
     function updateQty(id, qty) {
@@ -983,6 +1035,12 @@ export default function PaperTrade() {
     async function rollLegExpiry(id, newExpiry) {
         const leg = legs.find((l) => l.id === id);
         if (!leg || newExpiry === leg.expiry) return;
+        if (leg.type === "FUT") {
+            const match = futuresList.find((f) => String(f.expiry).slice(0, 10) === String(newExpiry).slice(0, 10));
+            const nextPrice = Number(match?.price ?? chainData?.futurePrice ?? leg.premium);
+            updateLeg(id, { expiry: newExpiry, premium: nextPrice });
+            return;
+        }
         const rows = chainData && newExpiry === chainData.selectedExpiry
             ? chainData.rows || []
             : await fetchOptionChain(activeSymbol, newExpiry).then((res) => res.rows || []);
@@ -994,7 +1052,7 @@ export default function PaperTrade() {
 
     async function rollLegStrike(id, direction) {
         const leg = legs.find((l) => l.id === id);
-        if (!leg) return;
+        if (!leg || leg.type === "FUT") return;
         let rows = chainData?.rows || [];
         if (leg.expiry && chainData?.selectedExpiry !== leg.expiry) {
             rows = await fetchOptionChain(activeSymbol, leg.expiry).then((res) => res.rows || []);
@@ -1010,8 +1068,13 @@ export default function PaperTrade() {
 
     function resetLegEntryToLtp(id) {
         const leg = legs.find((l) => l.id === id);
-        const row = leg && rowByStrike.get(Number(leg.strike));
-        const currentLtp = row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : null;
+        if (!leg) return;
+        const currentLtp = leg.type === "FUT"
+            ? futureLegLtp(leg)
+            : (() => {
+                const row = rowByStrike.get(Number(leg.strike));
+                return row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : null;
+            })();
         if (currentLtp != null) updateLeg(id, { premium: Number(currentLtp) });
     }
 
@@ -1040,13 +1103,17 @@ export default function PaperTrade() {
     }
 
     const legLivePnl = useCallback((leg) => {
-        const row = rowByStrike.get(Number(leg.strike));
-        const liveLtp = row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : null;
+        const liveLtp = leg.type === "FUT"
+            ? (futureLegLtp(leg) ?? leg.premium)
+            : (() => {
+                const row = rowByStrike.get(Number(leg.strike));
+                return row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : null;
+            })();
         const currentLtp = leg.ltpOverride ?? liveLtp;
         if (currentLtp == null) return null;
         const diff = leg.action === "buy" ? currentLtp - leg.premium : leg.premium - currentLtp;
         return diff * (leg.qty || 1) * (leg.lotSize || lotSize || 50);
-    }, [rowByStrike, lotSize]);
+    }, [rowByStrike, futureLegLtp, lotSize]);
 
     const totalLivePnl = useMemo(() => {
         if (!legs.length) return null;
@@ -1061,14 +1128,14 @@ export default function PaperTrade() {
 
     const spanLegs = useMemo(
         () => (isCrypto ? [] : activeLegs.map((l) => ({
-            expiry: l.expiry || chainData?.selectedExpiry,
-            strike: l.strike,
+            expiry: l.expiry || (l.type === "FUT" ? chainData?.futureExpiry : chainData?.selectedExpiry) || chainData?.selectedExpiry,
+            strike: l.type === "FUT" ? 0 : l.strike,
             type: l.type,
             action: l.action,
             lots: l.qty || 1,
             lotSize: l.lotSize || lotSize,
         }))),
-        [isCrypto, activeLegs, chainData?.selectedExpiry, lotSize]
+        [isCrypto, activeLegs, chainData?.selectedExpiry, chainData?.futureExpiry, lotSize]
     );
     const spanResult = useSpanMargin(activeSymbol, spotPrice, spanLegs);
 
@@ -1150,7 +1217,9 @@ export default function PaperTrade() {
         for (const leg of legs) {
             const t = Math.max(yearsToExpiry(leg.expiry || evaluationExpiry, simMs), 1 / (365 * 24 * 4));
             let theoPrice;
-            if (leg.iv != null) {
+            if (leg.type === "FUT") {
+                theoPrice = simSpot;
+            } else if (leg.iv != null) {
                 const vol = Math.max(0.01, (leg.iv + whatIfIvShift) / 100);
                 theoPrice = bsPrice({ spot: simSpot, strike: leg.strike, t, vol, right: leg.type });
             } else {
@@ -1226,7 +1295,9 @@ export default function PaperTrade() {
         try {
             setIsExecuting(true);
             setFeedback(null);
-            const title = activeLegs.length === 1 ? `${activeSymbol} ${activeLegs[0].strike} ${activeLegs[0].type}` : `${activeSymbol} Basket (${activeLegs.length} Legs)`;
+            const title = activeLegs.length === 1
+                ? (activeLegs[0].type === "FUT" ? `${activeSymbol} FUT` : `${activeSymbol} ${activeLegs[0].strike} ${activeLegs[0].type}`)
+                : `${activeSymbol} Basket (${activeLegs.length} Legs)`;
 
             const res = await openStrategyTrade(token, {
                 symbol: activeSymbol,
@@ -1238,13 +1309,13 @@ export default function PaperTrade() {
                 legs: activeLegs.map((l) => ({
                     optRight: l.type,
                     type: l.type,
-                    strike: l.strike,
+                    strike: l.type === "FUT" ? 0 : l.strike,
                     side: l.action === "buy" ? "long" : "short",
                     lots: l.qty || 1,
                     entry_price: l.premium,
                     ltp: l.premium,
                     lot_size: l.lotSize || lotSize,
-                    expiry: l.expiry || chainData?.selectedExpiry,
+                    expiry: l.expiry || (l.type === "FUT" ? chainData?.futureExpiry : chainData?.selectedExpiry) || chainData?.selectedExpiry,
                     stopLossPrice: l.sl != null ? Math.round(Number(l.sl) * fxRate * 100) / 100 : null,
                     targetPrice: l.target != null ? Math.round(Number(l.target) * fxRate * 100) / 100 : null,
                 })),
@@ -1341,12 +1412,24 @@ export default function PaperTrade() {
         }
     }
 
-    function openDirectOrder(strike, optRight = "CE", side = "buy", price = null) {
-        const defaultPrice = price != null && Number(price) > 0 ? Number(price) : 100;
+    function openDirectOrder(strike, optRight = "CE", side = "buy", price = null, customExpiry = null) {
+        const isFut = optRight === "FUT";
+        const defaultOptLtp = (() => {
+            const row = rowByStrike.get(Number(strike ?? effectiveAtmStrike));
+            return row ? Number(optRight === "PE" ? row.pe?.ltp : row.ce?.ltp) : 0;
+        })();
+        const defaultPrice = price != null && Number(price) > 0
+            ? Number(price)
+            : isFut
+              ? Number(futuresList[0]?.price ?? chainData?.futurePrice ?? spotPrice ?? 0)
+              : (defaultOptLtp > 0 ? defaultOptLtp : 100);
+        const fallbackExp = isFut
+            ? (customExpiry || chainData?.futureExpiry || futuresList[0]?.expiry || chainData?.selectedExpiry || "")
+            : (customExpiry || chainData?.selectedExpiry || (chainData?.expiries?.[0] ? (typeof chainData.expiries[0] === "string" ? chainData.expiries[0] : chainData.expiries[0].raw) : ""));
         setOrderModal({
             symbol: activeSymbol,
-            expiry: chainData?.selectedExpiry || (chainData?.expiries?.[0] ? (typeof chainData.expiries[0] === "string" ? chainData.expiries[0] : chainData.expiries[0].raw) : ""),
-            strike: strike ?? effectiveAtmStrike ?? (isCrypto ? 85000 : 25000),
+            expiry: fallbackExp,
+            strike: isFut ? 0 : (strike ?? effectiveAtmStrike ?? (isCrypto ? 85000 : 25000)),
             optRight: optRight || "CE",
             side: side || "buy",
             price: defaultPrice,
@@ -1946,6 +2029,9 @@ export default function PaperTrade() {
                         atmRowRef={atmRowRef}
                         scrollToAtm={scrollToAtm}
                         hasBasketLegs={legs.length > 0}
+                        futuresList={futuresList}
+                        onAddFutureLeg={addFutureLeg}
+                        basketLegs={legs}
                     />
                 </div>
 
@@ -2352,8 +2438,14 @@ export default function PaperTrade() {
                                         {/* Mobile Dhan-style Strategy Basket Leg Cards (< md) */}
                                         <div className="block md:hidden divide-y divide-line">
                                             {orderedLegs.map((leg) => {
-                                                const row = rowByStrike.get(Number(leg.strike));
-                                                const currentLtp = row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : leg.premium;
+                                                const isFut = leg.type === "FUT";
+                                                const row = isFut ? null : rowByStrike.get(Number(leg.strike));
+                                                const currentLtp = isFut
+                                                    ? (futureLegLtp(leg) ?? leg.premium)
+                                                    : (row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : leg.premium);
+                                                const expOpts = isFut && futuresList.length > 0
+                                                    ? futuresList.map((f) => f.expiry)
+                                                    : (chainData?.expiries || [leg.expiry]);
                                                 const livePnl = legLivePnl(leg);
                                                 const included = leg.active !== false;
 
@@ -2376,14 +2468,22 @@ export default function PaperTrade() {
                                                                 >
                                                                     {leg.action === "buy" ? "BUY" : "SELL"}
                                                                 </button>
-                                                                <div className="inline-flex items-center gap-1 rounded-lg border border-line px-1 py-0.5 bg-surface-muted font-bold font-mono tabular-nums text-xs">
-                                                                    <button type="button" onClick={() => rollLegStrike(leg.id, -1)} className="px-1.5 py-0.5 text-fg-muted hover:text-fg font-bold cursor-pointer" aria-label="Decrease strike">−</button>
-                                                                    <span>{leg.strike}</span>
-                                                                    <button type="button" onClick={() => rollLegStrike(leg.id, 1)} className="px-1.5 py-0.5 text-fg-muted hover:text-fg font-bold cursor-pointer" aria-label="Increase strike">+</button>
-                                                                </div>
-                                                                <span className={`px-2 py-0.5 rounded font-bold text-micro shrink-0 ${leg.type === "CE" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"}`}>
-                                                                    {leg.type}
-                                                                </span>
+                                                                {isFut ? (
+                                                                    <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 font-bold text-micro shrink-0">
+                                                                        {activeSymbol} FUT
+                                                                    </span>
+                                                                ) : (
+                                                                    <>
+                                                                        <div className="inline-flex items-center gap-1 rounded-lg border border-line px-1 py-0.5 bg-surface-muted font-bold font-mono tabular-nums text-xs">
+                                                                            <button type="button" onClick={() => rollLegStrike(leg.id, -1)} className="px-1.5 py-0.5 text-fg-muted hover:text-fg font-bold cursor-pointer" aria-label="Decrease strike">−</button>
+                                                                            <span>{leg.strike}</span>
+                                                                            <button type="button" onClick={() => rollLegStrike(leg.id, 1)} className="px-1.5 py-0.5 text-fg-muted hover:text-fg font-bold cursor-pointer" aria-label="Increase strike">+</button>
+                                                                        </div>
+                                                                        <span className={`px-2 py-0.5 rounded font-bold text-micro shrink-0 ${leg.type === "CE" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"}`}>
+                                                                            {leg.type}
+                                                                        </span>
+                                                                    </>
+                                                                )}
                                                             </div>
                                                             <div className="flex items-center gap-1 shrink-0">
                                                                 <button type="button" onClick={() => resetLegEntryToLtp(leg.id)} className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg border border-line bg-surface-raised text-fg-muted hover:text-fg cursor-pointer" title="Reset entry to LTP" aria-label="Reset entry to LTP">
@@ -2421,7 +2521,7 @@ export default function PaperTrade() {
                                                                     aria-label="Leg expiry"
                                                                     className="h-7 rounded-lg border border-line bg-surface-raised px-2 text-xs font-semibold text-fg"
                                                                 >
-                                                                    {(chainData?.expiries || [leg.expiry]).map((exp) => (
+                                                                    {expOpts.map((exp) => (
                                                                         <option key={exp} value={exp}>{formatExpiryShort(exp)}</option>
                                                                     ))}
                                                                 </ThemeSelect>
@@ -2459,8 +2559,14 @@ export default function PaperTrade() {
                                                 </thead>
                                                 <tbody className="divide-y divide-line whitespace-nowrap">
                                                     {orderedLegs.map((leg) => {
-                                                        const row = rowByStrike.get(Number(leg.strike));
-                                                        const currentLtp = row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : leg.premium;
+                                                        const isFut = leg.type === "FUT";
+                                                        const row = isFut ? null : rowByStrike.get(Number(leg.strike));
+                                                        const currentLtp = isFut
+                                                            ? (futureLegLtp(leg) ?? leg.premium)
+                                                            : (row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : leg.premium);
+                                                        const expOpts = isFut && futuresList.length > 0
+                                                            ? futuresList.map((f) => f.expiry)
+                                                            : (chainData?.expiries || [leg.expiry]);
                                                         const livePnl = legLivePnl(leg);
                                                         const included = leg.active !== false;
 
@@ -2489,20 +2595,30 @@ export default function PaperTrade() {
                                                                         aria-label="Leg expiry"
                                                                         className="rounded-lg border border-line bg-surface-raised px-2 py-0.5 text-xs font-semibold text-fg"
                                                                     >
-                                                                        {(chainData?.expiries || [leg.expiry]).map((exp) => (
+                                                                        {expOpts.map((exp) => (
                                                                             <option key={exp} value={exp}>{formatExpiryShort(exp)}</option>
                                                                         ))}
                                                                     </ThemeSelect>
                                                                 </td>
                                                                 <td className="px-3 py-2 text-center font-bold font-mono tabular-nums">
-                                                                    <div className="inline-flex items-center gap-1 rounded-lg border border-line px-1 py-0.5 bg-surface-muted">
-                                                                        <button type="button" onClick={() => rollLegStrike(leg.id, -1)} className="px-1 text-fg-muted hover:text-fg font-bold cursor-pointer">−</button>
-                                                                        <span>{leg.strike}</span>
-                                                                        <button type="button" onClick={() => rollLegStrike(leg.id, 1)} className="px-1 text-fg-muted hover:text-fg font-bold cursor-pointer">+</button>
-                                                                    </div>
+                                                                    {isFut ? (
+                                                                        <span className="text-fg-subtle">—</span>
+                                                                    ) : (
+                                                                        <div className="inline-flex items-center gap-1 rounded-lg border border-line px-1 py-0.5 bg-surface-muted">
+                                                                            <button type="button" onClick={() => rollLegStrike(leg.id, -1)} className="px-1 text-fg-muted hover:text-fg font-bold cursor-pointer">−</button>
+                                                                            <span>{leg.strike}</span>
+                                                                            <button type="button" onClick={() => rollLegStrike(leg.id, 1)} className="px-1 text-fg-muted hover:text-fg font-bold cursor-pointer">+</button>
+                                                                        </div>
+                                                                    )}
                                                                 </td>
                                                                 <td className="px-3 py-2 text-center">
-                                                                    <span className={`px-2 py-0.5 rounded font-bold text-micro ${leg.type === "CE" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"}`}>
+                                                                    <span className={`px-2 py-0.5 rounded font-bold text-micro ${
+                                                                        isFut
+                                                                            ? "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                                                                            : leg.type === "CE"
+                                                                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                                                              : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                                                    }`}>
                                                                         {leg.type}
                                                                     </span>
                                                                 </td>
@@ -2849,6 +2965,10 @@ export default function PaperTrade() {
                     right={chartModal.right}
                     onClose={() => setChartModal(null)}
                     onAddLeg={(right, action) => {
+                        if (right === "FUT" || chartModal.right === "FUT") {
+                            addFutureLeg(action, chartModal.expiry, chartModal.price);
+                            return;
+                        }
                         const row = rowByStrike.get(Number(chartModal.strike));
                         if (row) addLeg(row, right, action);
                     }}
@@ -3036,9 +3156,9 @@ export default function PaperTrade() {
                 </div>
             )}
 
-            {/* Floating Quick Basket Bottom Bar (docked above mobile bottom nav) */}
+            {/* Floating Quick Basket Bottom Bar (hidden on desktop when already viewing the Basket tab) */}
             {legs.length > 0 && (
-                <div className="fixed bottom-[calc(64px+env(safe-area-inset-bottom))] left-2.5 right-2.5 xl:bottom-4 xl:left-auto xl:right-6 xl:w-auto z-30">
+                <div className={`fixed bottom-[calc(64px+env(safe-area-inset-bottom))] left-2.5 right-2.5 xl:bottom-4 xl:left-auto xl:right-6 xl:w-auto z-30 ${tab === "positions" ? "xl:hidden" : ""}`}>
                     <div className="flex items-center justify-between gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-2xl bg-surface border border-emerald-500/40 shadow-2xl">
                         <div className="flex items-center gap-2.5 min-w-0">
                             <span className="flex items-center justify-center h-7 w-7 rounded-full bg-emerald-600 text-white text-xs font-extrabold shrink-0">
@@ -3072,7 +3192,7 @@ export default function PaperTrade() {
                             <button
                                 type="button"
                                 onClick={token ? handleExecuteHedge : () => navigate("/login")}
-                                disabled={isExecuting}
+                                disabled={isExecuting || !activeLegs.length}
                                 className="min-h-[36px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                             >
                                 {isExecuting ? <FiRefreshCw className="animate-spin" size={13} /> : <FiZap size={13} />}
@@ -3165,6 +3285,10 @@ export default function PaperTrade() {
                     fxRate={usdtInrRate}
                     currency={currency}
                     spotPrice={spotPrice}
+                    futurePrice={futuresList[0]?.price ?? chainData?.futurePrice ?? null}
+                    futureExpiry={chainData?.futureExpiry || futuresList[0]?.expiry || ""}
+                    futuresList={futuresList}
+                    rowByStrike={rowByStrike}
                     onPlaceOrder={handlePlaceDirectOrder}
                     loading={orderModalLoading}
                 />

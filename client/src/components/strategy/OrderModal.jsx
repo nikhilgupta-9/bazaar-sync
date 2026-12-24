@@ -19,6 +19,10 @@ export default function OrderModal({
     fxRate = 86.5,
     currency = "INR",
     spotPrice = null,
+    futurePrice = null,
+    futureExpiry = "",
+    futuresList = [],
+    rowByStrike = null,
     onPlaceOrder,
     loading = false,
 }) {
@@ -63,18 +67,76 @@ export default function OrderModal({
     if (!isOpen) return null;
 
     const isFutures = instrumentType === "futures";
+    const activeFutureExpiries = !isCrypto && futuresList.length > 0
+        ? futuresList.map((f) => String(f.expiry || "").slice(0, 10)).filter(Boolean)
+        : [];
+    const expiryOptions = isFutures && activeFutureExpiries.length > 0 ? activeFutureExpiries : expiries;
 
+    const handleSwitchInstrument = (nextType) => {
+        setInstrumentType(nextType);
+        setError(null);
+        if (nextType === "futures") {
+            const targetExp = activeFutureExpiries.includes(String(selectedExpiry).slice(0, 10))
+                ? selectedExpiry
+                : (futureExpiry || activeFutureExpiries[0] || selectedExpiry);
+            setSelectedExpiry(targetExp);
+            const fut = futuresList.find((f) => String(f.expiry).slice(0, 10) === String(targetExp).slice(0, 10));
+            const nextPrice = Number(fut?.price || futurePrice || spotPrice || 0);
+            if (nextPrice > 0) setPrice(nextPrice);
+        } else {
+            const optExp = expiries.includes(selectedExpiry) ? selectedExpiry : (expiry || expiries[0] || selectedExpiry);
+            setSelectedExpiry(optExp);
+            const row = rowByStrike?.get?.(Number(strike));
+            const optLtp = Number((optRight === "CE" ? row?.ce?.ltp : row?.pe?.ltp) || initialPrice || 0);
+            if (optLtp > 0) setPrice(optLtp);
+        }
+    };
+
+    const handleExpiryChange = (nextExp) => {
+        setSelectedExpiry(nextExp);
+        if (isFutures) {
+            const fut = futuresList.find((f) => String(f.expiry).slice(0, 10) === String(nextExp).slice(0, 10));
+            if (Number(fut?.price) > 0) setPrice(Number(fut.price));
+        }
+    };
+
+    const handleRightChange = (nextRight) => {
+        setOptRight(nextRight);
+        const row = rowByStrike?.get?.(Number(strike));
+        const optLtp = Number((nextRight === "CE" ? row?.ce?.ltp : row?.pe?.ltp) || 0);
+        if (optLtp > 0) setPrice(optLtp);
+    };
+
+    const handleStrikeChange = (nextStrike) => {
+        const sNum = Number(nextStrike);
+        setStrike(sNum);
+        const row = rowByStrike?.get?.(sNum);
+        const optLtp = Number((optRight === "CE" ? row?.ce?.ltp : row?.pe?.ltp) || 0);
+        if (optLtp > 0) setPrice(optLtp);
+    };
+
+    const INDEX_SYMS = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"]);
     const useUsd = isCrypto && currency === "USD";
-    const toInrFactor = isCrypto ? (useUsd ? fxRate : fxRate) : 1;
-    // Note: initialPrice from PaperTrade crypto chain is USD; display in USD if currency==='USD', else INR
+    const toInrFactor = isCrypto ? fxRate : 1;
+    // initialPrice from PaperTrade crypto chain is USD; display in USD if currency==='USD', else INR
     const displayFactor = isCrypto && currency === "INR" ? fxRate : 1;
     const priceSymbol = useUsd ? "$" : "₹";
 
     const totalQty = Number((lots * lotSize).toFixed(4));
     const rawDisplayPrice = Number(price || 0) * displayFactor;
     const priceInInr = isCrypto ? Number(price || 0) * fxRate : Number(price || 0);
-    const spotInInr = isCrypto ? Number(spotPrice || strike || 85000) * fxRate : Number(spotPrice || strike || 25000);
-    const marginRate = isCrypto ? 0.05 : 0.085;
+    const matchedFut = isFutures
+        ? futuresList.find((f) => String(f.expiry).slice(0, 10) === String(selectedExpiry).slice(0, 10))
+        : null;
+    const spotRefRaw = isFutures
+        ? Number(matchedFut?.price || futurePrice || price || spotPrice || 25000)
+        : Number(spotPrice || strike || 25000);
+    const spotInInr = isCrypto ? spotRefRaw * fxRate : spotRefRaw;
+    const marginRate = isCrypto
+        ? 0.05
+        : isFutures
+          ? (INDEX_SYMS.has(String(symbol || "").toUpperCase()) ? 0.115 : 0.18)
+          : 0.085;
 
     // Futures block margin on BOTH sides (no premium concept); options only margin the SELL side.
     const estimatedCostInr = isFutures
@@ -139,6 +201,14 @@ export default function OrderModal({
             }
         }
 
+        // Always send INR prices to backend so placeOrder compares INR vs INR (wallet & live feed are INR)
+        const orderPriceInr = orderType === "SL-M"
+            ? null
+            : orderType === "MARKET"
+              ? (priceInInr > 0 ? Math.round(priceInInr * 100) / 100 : null)
+              : convertToInr(price);
+        const orderTriggerInr = triggerPrice ? convertToInr(triggerPrice) : null;
+
         onPlaceOrder({
             symbol: String(symbol).toUpperCase(),
             expiry: selectedExpiry,
@@ -147,8 +217,8 @@ export default function OrderModal({
             side,
             orderType,
             lots: Number(lots),
-            price: orderType === "MARKET" ? Number(price) || null : (useUsd ? Number(price) : (isCrypto ? Number(price) / fxRate : Number(price))),
-            triggerPrice: triggerPrice ? (useUsd ? Number(triggerPrice) * fxRate : Number(triggerPrice)) : null,
+            price: orderPriceInr,
+            triggerPrice: orderTriggerInr,
             stopLossPrice: slInr,
             targetPrice: tpInr,
         });
@@ -224,7 +294,7 @@ export default function OrderModal({
                             <div className="flex rounded-xl border border-line p-0.5 bg-surface-muted">
                                 <button
                                     type="button"
-                                    onClick={() => setInstrumentType("options")}
+                                    onClick={() => handleSwitchInstrument("options")}
                                     className={`flex-1 py-1.5 rounded-lg font-bold transition cursor-pointer ${
                                         !isFutures ? "bg-fg text-surface shadow-xs" : "text-fg-muted hover:text-fg"
                                     }`}
@@ -233,7 +303,7 @@ export default function OrderModal({
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => setInstrumentType("futures")}
+                                    onClick={() => handleSwitchInstrument("futures")}
                                     className={`flex-1 py-1.5 rounded-lg font-bold transition cursor-pointer ${
                                         isFutures ? "bg-sky-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                                     }`}
@@ -276,7 +346,7 @@ export default function OrderModal({
                                 <div className="flex rounded-xl border border-line p-0.5 bg-surface-muted">
                                     <button
                                         type="button"
-                                        onClick={() => setOptRight("CE")}
+                                        onClick={() => handleRightChange("CE")}
                                         className={`flex-1 py-1.5 rounded-lg font-bold transition cursor-pointer ${
                                             optRight === "CE" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                                         }`}
@@ -285,7 +355,7 @@ export default function OrderModal({
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={() => setOptRight("PE")}
+                                        onClick={() => handleRightChange("PE")}
                                         className={`flex-1 py-1.5 rounded-lg font-bold transition cursor-pointer ${
                                             optRight === "PE" ? "bg-rose-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                                         }`}
@@ -301,14 +371,14 @@ export default function OrderModal({
                     <div className={isFutures ? "" : "grid grid-cols-2 gap-2.5"}>
                         <div>
                             <label className="text-micro font-bold uppercase tracking-wider text-fg-subtle block mb-1">Expiry</label>
-                            {expiries.length > 0 ? (
+                            {expiryOptions.length > 0 ? (
                                 <ThemeSelect
                                     value={selectedExpiry}
-                                    onChange={(e) => setSelectedExpiry(e.target.value)}
+                                    onChange={(e) => handleExpiryChange(e.target.value)}
                                     aria-label="Select expiry"
                                     className="w-full h-9 rounded-xl border border-line bg-surface-raised px-2.5 font-bold font-mono tabular-nums text-xs text-fg"
                                 >
-                                    {expiries.map((exp) => (
+                                    {expiryOptions.map((exp) => (
                                         <option key={exp} value={exp}>
                                             {String(exp).slice(0, 10)}
                                         </option>
@@ -318,7 +388,7 @@ export default function OrderModal({
                                 <input
                                     type="text"
                                     value={selectedExpiry}
-                                    onChange={(e) => setSelectedExpiry(e.target.value)}
+                                    onChange={(e) => handleExpiryChange(e.target.value)}
                                     className="w-full h-9 rounded-xl border border-line bg-surface-raised px-2.5 font-bold font-mono text-fg"
                                 />
                             )}
@@ -330,7 +400,7 @@ export default function OrderModal({
                                 <input
                                     type="number"
                                     value={strike}
-                                    onChange={(e) => setStrike(Number(e.target.value))}
+                                    onChange={(e) => handleStrikeChange(e.target.value)}
                                     className="w-full h-9 rounded-xl border border-line bg-surface-raised px-2.5 font-bold font-mono text-fg focus:border-emerald-500 focus:outline-none"
                                 />
                             </div>
@@ -391,16 +461,16 @@ export default function OrderModal({
                     <div className="grid grid-cols-2 gap-2.5">
                         <div>
                             <label className="text-micro font-bold uppercase tracking-wider text-fg-subtle block mb-1">
-                                {orderType === "MARKET" ? `Market LTP (${priceSymbol})` : `Limit Price (${priceSymbol})`}
+                                {orderType === "MARKET" || orderType === "SL-M" ? `Market LTP (${priceSymbol})` : `Limit Price (${priceSymbol})`}
                             </label>
                             <input
                                 type="number"
                                 step="any"
-                                value={orderType === "MARKET" ? Number(rawDisplayPrice.toFixed(2)) : price}
+                                value={orderType === "MARKET" || orderType === "SL-M" ? Number(rawDisplayPrice.toFixed(2)) : price}
                                 onChange={(e) => setPrice(Number(e.target.value))}
-                                disabled={orderType === "MARKET"}
+                                disabled={orderType === "MARKET" || orderType === "SL-M"}
                                 className={`w-full h-9 rounded-xl border border-line bg-surface-raised px-2.5 font-bold font-mono tabular-nums text-fg focus:border-emerald-500 focus:outline-none ${
-                                    orderType === "MARKET" ? "opacity-70" : ""
+                                    orderType === "MARKET" || orderType === "SL-M" ? "opacity-70" : ""
                                 }`}
                             />
                         </div>
@@ -427,7 +497,7 @@ export default function OrderModal({
                     <div className="grid grid-cols-2 gap-2.5 pt-0.5">
                         <div>
                             <label className="text-micro font-bold uppercase tracking-wider text-down block mb-1">
-                                Stop Loss ({priceSymbol} Opt)
+                                Stop Loss ({priceSymbol} Optional)
                             </label>
                             <input
                                 type="number"
@@ -440,7 +510,7 @@ export default function OrderModal({
                         </div>
                         <div>
                             <label className="text-micro font-bold uppercase tracking-wider text-up block mb-1">
-                                Target ({priceSymbol} Opt)
+                                Target ({priceSymbol} Optional)
                             </label>
                             <input
                                 type="number"
@@ -456,7 +526,7 @@ export default function OrderModal({
                     {/* Financial Summary Strip (Always in shared ₹ Wallet) */}
                     <div className="rounded-xl border border-line bg-surface-muted p-3 space-y-1.5 font-mono tabular-nums text-label">
                         <div className="flex justify-between text-fg-muted">
-                            <span>{side === "buy" ? "Required Premium:" : "Est. Margin Block:"}</span>
+                            <span>{!isFutures && side === "buy" ? "Required Premium:" : "Est. Margin Block:"}</span>
                             <span className="font-bold text-fg">{formatRupees(estimatedCostInr)}</span>
                         </div>
                         <div className="flex justify-between text-fg-muted">

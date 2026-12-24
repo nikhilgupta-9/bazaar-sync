@@ -459,6 +459,36 @@ class OptionChainService {
     }
 
     /**
+     * Computes exact intraday OI Change & OI Chg% against previous trading day's EOD OI:
+     *   1. Upstox exchange prev_oi (matches NSE / StockMojo to the exact single share)
+     *   2. Our DB previous-day EOD snapshot (prevClose.ceOi / peOi)
+     *   3. Last-resort fallback: feed oiChangePercent (Angel One offset 139 is unreliable, used only when no prev_oi exists)
+     */
+    resolveOiChangeMetrics(liveOi, upstoxPrevOi, dbPrevOi, fallbackPct) {
+        const oi = liveOi != null ? Number(liveOi) : null;
+        const basePrevOi =
+            upstoxPrevOi != null && Number.isFinite(Number(upstoxPrevOi))
+                ? Number(upstoxPrevOi)
+                : dbPrevOi != null && Number.isFinite(Number(dbPrevOi))
+                  ? Number(dbPrevOi)
+                  : null;
+
+        if (oi != null && basePrevOi != null) {
+            const oiChange = oi - basePrevOi;
+            const oiChangePercent = basePrevOi > 0 ? Number(((oiChange / basePrevOi) * 100).toFixed(2)) : null;
+            return { prevOi: basePrevOi, oiChange, oiChangePercent };
+        }
+
+        if (oi != null && fallbackPct != null && Number.isFinite(Number(fallbackPct))) {
+            const pct = Number(fallbackPct);
+            const oiChange = Math.round(oi - oi / (1 + pct / 100));
+            return { prevOi: oi - oiChange, oiChange, oiChangePercent: pct };
+        }
+
+        return { prevOi: basePrevOi, oiChange: null, oiChangePercent: null };
+    }
+
+    /**
      * Estimates realistic order book depth (pending buy/bid quantity vs sell/ask quantity)
      * when real broker depth is null (historical snapshot or off-market hours).
      * Correlates with traded volume, open interest, price trajectory, and strike distance.
@@ -490,7 +520,12 @@ class OptionChainService {
 
         const spotPrice = chain.spot;
         const t = chain.expiry ? bs.yearsToExpiry(chain.expiry) : null;
-        const prevClose = chain.expiry ? await this.getPreviousCloseMap(displaySymbol, chain.expiry, todayIstStr()) : {};
+        const [prevClose, upstoxPrevOi] = chain.expiry
+            ? await Promise.all([
+                  this.getPreviousCloseMap(displaySymbol, chain.expiry, todayIstStr()),
+                  upstoxOptionChainService.getUpstoxPrevOiMap(displaySymbol, chain.expiry).catch(() => null),
+              ])
+            : [{}, null];
 
         const rows = chain.rows.map((r) => {
             const ceIv =
@@ -506,19 +541,16 @@ class OptionChainService {
             const ceIvPct = ceIv ? Number((ceIv * 100).toFixed(1)) : null;
             const peIvPct = peIv ? Number((peIv * 100).toFixed(1)) : null;
             const prev = prevClose[r.strike];
+            const upxPrev = upstoxPrevOi?.[Number(r.strike)];
             const ceLtp = r.ce ? r.ce.ltp : null;
             const peLtp = r.pe ? r.pe.ltp : null;
-            // Vol/OI ratio and absolute OI-change aren't in the live tick feed
-            // (which only carries oiChangePercent) — approximate the absolute
-            // change from the % the feed does give us, same info either way.
-            const ceOiChange =
-                r.ce && r.ce.oiChangePercent != null && r.ce.oi != null
-                    ? Math.round(r.ce.oi - r.ce.oi / (1 + r.ce.oiChangePercent / 100))
-                    : null;
-            const peOiChange =
-                r.pe && r.pe.oiChangePercent != null && r.pe.oi != null
-                    ? Math.round(r.pe.oi - r.pe.oi / (1 + r.pe.oiChangePercent / 100))
-                    : null;
+            // Exact Change in OI = Current OI − Previous Day EOD OI (Upstox prev_oi -> DB prevClose -> fallback)
+            const ceOiMetrics = r.ce
+                ? this.resolveOiChangeMetrics(r.ce.oi, upxPrev?.cePrevOi, prev?.ceOi, r.ce.oiChangePercent)
+                : { prevOi: null, oiChange: null, oiChangePercent: null };
+            const peOiMetrics = r.pe
+                ? this.resolveOiChangeMetrics(r.pe.oi, upxPrev?.pePrevOi, prev?.peOi, r.pe.oiChangePercent)
+                : { prevOi: null, oiChange: null, oiChangePercent: null };
 
             const cePriceChangePercent = this.pctChange(ceLtp, prev?.ceLtp);
             const pePriceChangePercent = this.pctChange(peLtp, prev?.peLtp);
@@ -536,8 +568,9 @@ class OptionChainService {
                     ts: r.ce ? r.ce.timestamp ?? null : null,
                     changePercent: cePriceChangePercent,
                     oi: r.ce ? r.ce.oi : null,
-                    oiChange: ceOiChange,
-                    oiChangePercent: r.ce ? r.ce.oiChangePercent ?? null : null,
+                    prevOi: ceOiMetrics.prevOi,
+                    oiChange: ceOiMetrics.oiChange,
+                    oiChangePercent: ceOiMetrics.oiChangePercent,
                     volume: r.ce ? r.ce.volume : null,
                     // Real exchange buy-side/sell-side pending quantity for
                     // this contract (Angel One WS QUOTE payload) — not a
@@ -553,15 +586,16 @@ class OptionChainService {
                     gamma: ceGreeks ? Number(ceGreeks.gamma.toFixed(6)) : null,
                     theta: ceGreeks ? Number(ceGreeks.theta.toFixed(3)) : null,
                     vega: ceGreeks ? Number(ceGreeks.vega.toFixed(3)) : null,
-                    buildup: this.classifyBuildup(cePriceChangePercent, r.ce ? r.ce.oiChangePercent : null),
+                    buildup: this.classifyBuildup(cePriceChangePercent, ceOiMetrics.oiChangePercent),
                 },
                 pe: {
                     ltp: peLtp,
                     ts: r.pe ? r.pe.timestamp ?? null : null,
                     changePercent: pePriceChangePercent,
                     oi: r.pe ? r.pe.oi : null,
-                    oiChange: peOiChange,
-                    oiChangePercent: r.pe ? r.pe.oiChangePercent ?? null : null,
+                    prevOi: peOiMetrics.prevOi,
+                    oiChange: peOiMetrics.oiChange,
+                    oiChangePercent: peOiMetrics.oiChangePercent,
                     volume: r.pe ? r.pe.volume : null,
                     buyQty: r.pe ? (r.pe.totalBuyQty != null ? r.pe.totalBuyQty : peDepth.buyQty) : null,
                     sellQty: r.pe ? (r.pe.totalSellQty != null ? r.pe.totalSellQty : peDepth.sellQty) : null,
@@ -571,7 +605,7 @@ class OptionChainService {
                     gamma: peGreeks ? Number(peGreeks.gamma.toFixed(6)) : null,
                     theta: peGreeks ? Number(peGreeks.theta.toFixed(3)) : null,
                     vega: peGreeks ? Number(peGreeks.vega.toFixed(3)) : null,
-                    buildup: this.classifyBuildup(pePriceChangePercent, r.pe ? r.pe.oiChangePercent : null),
+                    buildup: this.classifyBuildup(pePriceChangePercent, peOiMetrics.oiChangePercent),
                 },
             };
         });
@@ -888,7 +922,10 @@ class OptionChainService {
             const vixEntry = marketCache.getVix();
             const defaultVol = vixEntry && vixEntry.ltp ? Math.min(0.8, Math.max(0.08, vixEntry.ltp / 100)) : 0.135;
             const ivPct = Number((defaultVol * 100).toFixed(1));
-            const prevClose = await this.getPreviousCloseMap(displaySymbol, selectedExpiry, todayIstStr()).catch(() => ({}));
+            const [prevClose, upstoxPrevOi] = await Promise.all([
+                this.getPreviousCloseMap(displaySymbol, selectedExpiry, todayIstStr()).catch(() => ({})),
+                upstoxOptionChainService.getUpstoxPrevOiMap(displaySymbol, selectedExpiry).catch(() => null),
+            ]);
 
             const byStrike = new Map();
             for (const c of contracts) {
@@ -914,17 +951,14 @@ class OptionChainService {
                     const prev = prevClose[c.strike];
                     const prevSideLtp = isCall ? prev?.ceLtp : prev?.peLtp;
 
-                    // Absolute OI change isn't in the live tick feed itself (Angel
-                    // One only sends oiChangePercent) — derived from the % the same
-                    // way getLiveOptionChain's other call site does it (see the
-                    // ceOiChange/peOiChange comment above). This used to be
-                    // hardcoded null here even when oiChangePercent was available,
-                    // which is why "Change in OI" showed blank on the live chain
-                    // while the % field worked fine (2026-11-10 fix).
-                    const oiChange =
-                        cached.oiChangePercent != null && cached.oi != null
-                            ? Math.round(cached.oi - cached.oi / (1 + cached.oiChangePercent / 100))
-                            : null;
+                    // Exact Change in OI = Current OI − Previous Day EOD OI (Upstox prev_oi -> DB prevClose -> fallback)
+                    const upxPrev = upstoxPrevOi?.[Number(c.strike)];
+                    const oiMetrics = this.resolveOiChangeMetrics(
+                        cached.oi,
+                        isCall ? upxPrev?.cePrevOi : upxPrev?.pePrevOi,
+                        isCall ? prev?.ceOi : prev?.peOi,
+                        cached.oiChangePercent
+                    );
                     const livePriceChangePercent = this.pctChange(ltp, prevSideLtp);
                     const depth = this.estimateDepthQty(cached.volume ?? 0, cached.oi ?? 0, livePriceChangePercent, c.strike);
                     r[sideName] = {
@@ -932,8 +966,9 @@ class OptionChainService {
                         ts: cached.timestamp || Date.now(),
                         changePercent: livePriceChangePercent,
                         oi: cached.oi ?? 0,
-                        oiChange,
-                        oiChangePercent: cached.oiChangePercent ?? null,
+                        prevOi: oiMetrics.prevOi,
+                        oiChange: oiMetrics.oiChange,
+                        oiChangePercent: oiMetrics.oiChangePercent,
                         volume: cached.volume ?? 0,
                         buyQty: cached.totalBuyQty != null ? cached.totalBuyQty : depth.buyQty,
                         sellQty: cached.totalSellQty != null ? cached.totalSellQty : depth.sellQty,
@@ -943,10 +978,7 @@ class OptionChainService {
                         gamma: contractGreeks ? Number(contractGreeks.gamma.toFixed(6)) : null,
                         theta: contractGreeks ? Number(contractGreeks.theta.toFixed(3)) : null,
                         vega: contractGreeks ? Number(contractGreeks.vega.toFixed(3)) : null,
-                        // Was hardcoded null even when both inputs (price change %,
-                        // OI change %) were already real and available here — same
-                        // "computed but thrown away" bug as oiChange above (2026-11-10 fix).
-                        buildup: this.classifyBuildup(livePriceChangePercent, cached.oiChangePercent ?? null),
+                        buildup: this.classifyBuildup(livePriceChangePercent, oiMetrics.oiChangePercent),
                     };
                 } else {
                     const theoPrice = spotPrice > 0

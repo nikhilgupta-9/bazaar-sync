@@ -139,12 +139,27 @@ export function useOptionChain(initialSymbol = "NIFTY") {
                         // means that contract still isn't ticking.
                         const ceTicked = t.ceLtp != null || t.ceOi != null;
                         const peTicked = t.peLtp != null || t.peOi != null;
+                        const nextCeOi = t.ceOi ?? row.ce.oi;
+                        const nextPeOi = t.peOi ?? row.pe.oi;
+                        const cePrevOi = row.ce.prevOi != null
+                            ? Number(row.ce.prevOi)
+                            : (row.ce.oi != null && row.ce.oiChange != null ? Number(row.ce.oi) - Number(row.ce.oiChange) : null);
+                        const pePrevOi = row.pe.prevOi != null
+                            ? Number(row.pe.prevOi)
+                            : (row.pe.oi != null && row.pe.oiChange != null ? Number(row.pe.oi) - Number(row.pe.oiChange) : null);
+                        const ceOiChange = nextCeOi != null && cePrevOi != null ? Number(nextCeOi) - cePrevOi : row.ce.oiChange;
+                        const ceOiChangePercent = ceOiChange != null && cePrevOi > 0 ? Number(((ceOiChange / cePrevOi) * 100).toFixed(2)) : row.ce.oiChangePercent;
+                        const peOiChange = nextPeOi != null && pePrevOi != null ? Number(nextPeOi) - pePrevOi : row.pe.oiChange;
+                        const peOiChangePercent = peOiChange != null && pePrevOi > 0 ? Number(((peOiChange / pePrevOi) * 100).toFixed(2)) : row.pe.oiChangePercent;
                         return {
                             ...row,
                             ce: {
                                 ...row.ce,
                                 ltp: t.ceLtp ?? row.ce.ltp,
-                                oi: t.ceOi ?? row.ce.oi,
+                                oi: nextCeOi,
+                                prevOi: cePrevOi,
+                                oiChange: ceOiChange,
+                                oiChangePercent: ceOiChangePercent,
                                 volume: t.ceVolume ?? row.ce.volume,
                                 buyQty: t.ceBuyQty ?? row.ce.buyQty,
                                 sellQty: t.ceSellQty ?? row.ce.sellQty,
@@ -153,7 +168,10 @@ export function useOptionChain(initialSymbol = "NIFTY") {
                             pe: {
                                 ...row.pe,
                                 ltp: t.peLtp ?? row.pe.ltp,
-                                oi: t.peOi ?? row.pe.oi,
+                                oi: nextPeOi,
+                                prevOi: pePrevOi,
+                                oiChange: peOiChange,
+                                oiChangePercent: peOiChangePercent,
                                 volume: t.peVolume ?? row.pe.volume,
                                 buyQty: t.peBuyQty ?? row.pe.buyQty,
                                 sellQty: t.peSellQty ?? row.pe.sellQty,

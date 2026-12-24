@@ -40,3 +40,30 @@ export async function fetchAlgoEvaluation({
     }
     return body;
 }
+
+export async function fetchFibAlgoEvaluation({
+    symbol = "NIFTY",
+    date = "",
+    expiry = "",
+    lots = 1,
+    slMode = "half_zone",
+    optionChoice = "BOTH",
+} = {}) {
+    const url = new URL(`${API_URL}/api/algo/fib-evaluate`);
+    url.searchParams.set("symbol", symbol);
+    if (date) url.searchParams.set("date", date);
+    if (expiry) url.searchParams.set("expiry", expiry);
+    url.searchParams.set("lots", String(lots));
+    url.searchParams.set("slMode", slMode);
+    url.searchParams.set("optionChoice", optionChoice);
+
+    const res = await fetch(url.toString(), {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(30000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(body.error || `Request failed (${res.status})`);
+    }
+    return body;
+}

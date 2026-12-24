@@ -184,7 +184,7 @@ function mapSide(opt) {
     const oi = md.oi != null ? Number(md.oi) : 0;
     const prevOi = md.prev_oi != null ? Number(md.prev_oi) : null;
     const oiChange = prevOi != null ? oi - prevOi : null;
-    const oiChangePercent = prevOi != null && prevOi > 0 ? Number(((oiChange / prevOi) * 100).toFixed(1)) : null;
+    const oiChangePercent = prevOi != null && prevOi > 0 ? Number(((oiChange / prevOi) * 100).toFixed(2)) : null;
     const changePercent = pctChange(ltp, prevClose);
     const volume = md.volume != null ? Number(md.volume) : 0;
 
@@ -193,6 +193,7 @@ function mapSide(opt) {
         ts: Date.now(),
         changePercent,
         oi,
+        prevOi,
         oiChange,
         oiChangePercent,
         volume,
@@ -644,8 +645,56 @@ async function getUpstoxFutureContractBars(fut, isIntraday) {
     return getUpstoxContractBarsByKey(key, isIntraday);
 }
 
+// Previous trading day EOD OI never changes intraday — cache for 30 minutes per symbol/expiry/day.
+const prevOiMapCache = new Map(); // `${sym}|${exp}|${today}` -> { at, map }
+const prevOiInflight = new Map();
+const PREV_OI_TTL_MS = 30 * 60 * 1000;
+
+async function getUpstoxPrevOiMap(symbol, expiry) {
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token || !symbol || !expiry) return null;
+    const sym = String(symbol).trim().toUpperCase();
+    const exp = String(expiry).slice(0, 10);
+    const today = todayIstStr();
+    const key = `${sym}|${exp}|${today}`;
+
+    const cached = prevOiMapCache.get(key);
+    if (cached && Date.now() - cached.at < PREV_OI_TTL_MS) {
+        return cached.map;
+    }
+    if (prevOiInflight.has(key)) return prevOiInflight.get(key);
+
+    const task = (async () => {
+        try {
+            const chain = await getUpstoxOptionChain(sym, exp);
+            if (!chain?.rows?.length) return null;
+            const map = {};
+            for (const row of chain.rows) {
+                const s = Number(row.strike);
+                map[s] = {
+                    cePrevOi: row.ce?.prevOi != null ? Number(row.ce.prevOi) : null,
+                    pePrevOi: row.pe?.prevOi != null ? Number(row.pe.prevOi) : null,
+                };
+            }
+            prevOiMapCache.set(key, { at: Date.now(), map });
+            if (prevOiMapCache.size > 100) {
+                prevOiMapCache.delete(prevOiMapCache.keys().next().value);
+            }
+            return map;
+        } catch {
+            return null;
+        } finally {
+            prevOiInflight.delete(key);
+        }
+    })();
+
+    prevOiInflight.set(key, task);
+    return task;
+}
+
 module.exports = {
     getUpstoxOptionChain,
+    getUpstoxPrevOiMap,
     resolveOptionInstrumentKey,
     getUpstoxOptionContractBars,
     getUpstoxFutureContractBars,

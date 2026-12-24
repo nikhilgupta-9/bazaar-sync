@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { FiBarChart2, FiCrosshair, FiSettings, FiZap, FiX, FiTrash2 } from "react-icons/fi";
+import React, { useEffect, useRef, useState } from "react";
+import { FiBarChart2, FiChevronDown, FiCrosshair, FiSettings, FiZap, FiX, FiTrash2 } from "react-icons/fi";
 import LotsInput from "../strategy/LotsInput";
 import OiBar from "../OiBar";
 import StaleBadge from "../strategy/StaleBadge";
@@ -63,22 +63,39 @@ export default function PaperOptionChain({
     atmRowRef,
     scrollToAtm,
     hasBasketLegs = false,
+    futuresList = [],
+    onAddFutureLeg,
+    basketLegs = [],
 }) {
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [futureDropdownOpen, setFutureDropdownOpen] = useState(false);
+    const futureDropdownRef = useRef(null);
     // Touch/tap quick-action bottom sheet for mobile & tablet users (no hover required)
     const [tappedCell, setTappedCell] = useState(null); // { strike, right, row }
 
     useEffect(() => {
-        if (!tappedCell && !settingsOpen) return;
+        if (!futureDropdownOpen) return;
+        const onClickOutside = (e) => {
+            if (futureDropdownRef.current && !futureDropdownRef.current.contains(e.target)) {
+                setFutureDropdownOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", onClickOutside);
+        return () => document.removeEventListener("mousedown", onClickOutside);
+    }, [futureDropdownOpen]);
+
+    useEffect(() => {
+        if (!tappedCell && !settingsOpen && !futureDropdownOpen) return;
         const onKeyDown = (e) => {
             if (e.key === "Escape") {
                 setTappedCell(null);
                 setSettingsOpen(false);
+                setFutureDropdownOpen(false);
             }
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, [tappedCell, settingsOpen]);
+    }, [tappedCell, settingsOpen, futureDropdownOpen]);
 
     // Find an already-OPEN real position (not just a draft basket leg) matching this
     // strike/right/side, so B/S can toggle into a "square off" action for it instead
@@ -207,16 +224,117 @@ export default function PaperOptionChain({
                                     </div>
                                 </>
                             )}
-                            {!isCrypto && chainData.futurePrice != null && (
+                            {!isCrypto && (futuresList.length > 0 || chainData.futurePrice != null) && (
                                 <>
                                     <div className="h-3 w-px bg-line" />
-                                    <div className="flex items-center gap-1">
-                                        <span className="text-fg-subtle font-semibold text-label">
-                                            FUT<span className="hidden sm:inline"> ({chainData.selectedExpiry ? formatExpiryShort(chainData.selectedExpiry) : ""})</span>:
-                                        </span>
-                                        <span className="font-mono font-bold text-fg tabular-nums">
-                                            {formatPrice(chainData.futurePrice)}
-                                        </span>
+                                    <div ref={futureDropdownRef} className="relative">
+                                        <button
+                                            type="button"
+                                            onClick={() => setFutureDropdownOpen((v) => !v)}
+                                            aria-expanded={futureDropdownOpen}
+                                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 border text-label font-semibold transition cursor-pointer ${
+                                                basketLegs.some((l) => l.type === "FUT")
+                                                    ? "border-sky-500/60 bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                                                    : "border-line bg-surface-raised text-fg hover:bg-surface-hover"
+                                            }`}
+                                            title="Click to Buy / Sell Futures contracts"
+                                        >
+                                            <span className="text-fg-subtle">
+                                                FUT{(chainData.futureExpiry || futuresList[0]?.expiry) ? ` (${formatExpiryShort(chainData.futureExpiry || futuresList[0]?.expiry)})` : ""}:
+                                            </span>
+                                            <span className="font-mono font-bold text-fg tabular-nums">
+                                                {formatPrice(futuresList[0]?.price ?? chainData.futurePrice)}
+                                            </span>
+                                            <FiChevronDown size={12} className={`text-fg-subtle transition-transform ${futureDropdownOpen ? "rotate-180 text-sky-500" : ""}`} />
+                                        </button>
+
+                                        {futureDropdownOpen && (
+                                            <div className="fixed inset-x-3 top-36 sm:inset-auto sm:absolute sm:left-0 sm:top-full z-40 sm:mt-1.5 sm:w-[300px] rounded-xl border border-line bg-surface p-2 shadow-2xl text-xs space-y-1.5">
+                                                <div className="flex items-center justify-between px-1.5 pb-1 border-b border-line">
+                                                    <span className="font-bold text-fg">{activeSymbol} Futures</span>
+                                                    <span className="text-[10px] text-fg-muted">Near / Next / Far</span>
+                                                </div>
+                                                {(futuresList.length > 0
+                                                    ? futuresList
+                                                    : [{ expiry: chainData.futureExpiry || chainData.selectedExpiry, price: Number(chainData.futurePrice) }]
+                                                ).map((fut, idx) => {
+                                                    const futLeg = basketLegs.find((l) => l.type === "FUT" && l.expiry === fut.expiry);
+                                                    const monthLabel = idx === 0 ? "Near" : idx === 1 ? "Next" : "Far";
+                                                    return (
+                                                        <div
+                                                            key={fut.expiry || idx}
+                                                            className="flex items-center justify-between gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover transition"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <span className="font-bold text-fg">{formatExpiryShort(fut.expiry)}</span>
+                                                                    <span className="rounded bg-surface-raised px-1.5 py-0.5 text-[10px] font-semibold text-fg-muted">
+                                                                        {monthLabel}
+                                                                    </span>
+                                                                </div>
+                                                                <div className="font-mono font-bold text-fg tabular-nums text-[11px]">
+                                                                    {formatPrice(fut.price)}
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        onAddFutureLeg?.("buy", fut.expiry, fut.price);
+                                                                        setFutureDropdownOpen(false);
+                                                                    }}
+                                                                    className={`rounded-md px-2 py-1 text-[10px] font-extrabold transition cursor-pointer ${
+                                                                        futLeg?.action === "buy"
+                                                                            ? "bg-emerald-700 text-white ring-1 ring-emerald-400"
+                                                                            : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                                                                    }`}
+                                                                    title="Add Buy Future to basket"
+                                                                >
+                                                                    B
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        onAddFutureLeg?.("sell", fut.expiry, fut.price);
+                                                                        setFutureDropdownOpen(false);
+                                                                    }}
+                                                                    className={`rounded-md px-2 py-1 text-[10px] font-extrabold transition cursor-pointer ${
+                                                                        futLeg?.action === "sell"
+                                                                            ? "bg-rose-700 text-white ring-1 ring-rose-400"
+                                                                            : "bg-rose-600 hover:bg-rose-700 text-white"
+                                                                    }`}
+                                                                    title="Add Sell Future to basket"
+                                                                >
+                                                                    S
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        openDirectOrder(0, "FUT", "buy", fut.price, fut.expiry);
+                                                                        setFutureDropdownOpen(false);
+                                                                    }}
+                                                                    className="rounded-md border border-line bg-surface-raised hover:bg-surface-hover px-1.5 py-1 text-fg transition cursor-pointer"
+                                                                    title="Direct Future Paper Order"
+                                                                >
+                                                                    <FiZap size={11} />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setChartModal({ strike: null, right: "FUT", expiry: fut.expiry, price: fut.price });
+                                                                        setFutureDropdownOpen(false);
+                                                                    }}
+                                                                    className="rounded-md border border-line bg-surface hover:bg-surface-hover px-1.5 py-1 text-fg-muted hover:text-fg transition cursor-pointer"
+                                                                    title="Future Chart"
+                                                                >
+                                                                    <FiBarChart2 size={11} />
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
                                     </div>
                                 </>
                             )}
