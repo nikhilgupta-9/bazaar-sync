@@ -78,12 +78,17 @@ export function computePortfolioSummary({ walletBalance = 0, openPositions = [],
     let netOpenLiquidation = 0;
 
     for (const pos of openPositions) {
+        const right = String(pos.option_type || pos.opt_right || "").toUpperCase();
+        const isFut = right === "FUT";
         const isLong = pos.side === "long" || pos.side === "buy";
         const { current, qty, unrealizedPnl: uPnl } = computeLivePositionMetrics(pos);
         const blocked = getPositionMarginBlocked(pos);
         marginBlocked += blocked;
         unrealizedPnl += uPnl;
-        if (isLong) {
+        if (isFut) {
+            // Futures block margin on both sides (no premium exchanged); liquidation value = margin + unrealized P&L
+            netOpenLiquidation += blocked + uPnl;
+        } else if (isLong) {
             netOpenLiquidation += current * qty;
         } else {
             netOpenLiquidation += blocked - current * qty;

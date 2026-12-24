@@ -100,12 +100,14 @@ export default function OpenPositionsPanel({
                                     </span>
                                     <div className="min-w-0">
                                         <div className="text-xs font-extrabold text-fg flex items-center gap-1.5 flex-wrap">
-                                            <span>{pos.symbol} {pos.strike}</span>
+                                            <span>{pos.option_type === "FUT" ? pos.symbol : `${pos.symbol} ${pos.strike}`}</span>
                                             <span
                                                 className={`px-1.5 py-0.5 rounded text-micro font-bold ${
-                                                    pos.option_type === "CE"
-                                                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                                        : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                                    pos.option_type === "FUT"
+                                                        ? "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                                                        : pos.option_type === "CE"
+                                                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                                          : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
                                                 }`}
                                             >
                                                 {pos.option_type}
@@ -210,7 +212,7 @@ export default function OpenPositionsPanel({
                                 <tr key={pos.id} className="hover:bg-surface-hover transition-colors">
                                     <td className="px-3 py-2.5 font-sans">
                                         <div className="flex items-center gap-1.5 font-bold text-fg">
-                                            <span>{pos.symbol} {pos.strike} {pos.option_type}</span>
+                                            <span>{pos.option_type === "FUT" ? `${pos.symbol} FUT` : `${pos.symbol} ${pos.strike} ${pos.option_type}`}</span>
                                             {pos.market === "crypto" && (
                                                 <span className="px-1.5 py-0.5 rounded text-micro font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
                                                     CRYPTO

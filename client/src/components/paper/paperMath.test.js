@@ -59,4 +59,28 @@ describe("paperMath live MTM & wallet reconciliation", () => {
         expect(m.qty).toBeCloseTo(0.01, 4);
         expect(m.unrealizedPnl).toBeCloseTo(100, 2);
     });
+
+    it("preserves exact Net Equity for long and short Futures (no 10x notional inflation)", () => {
+        const initial = 500000;
+        const futMargin = 190000;
+        // Open Long FUT @ 25,000 (lot_size 65) — only margin is debited, never full notional
+        const openCash = initial - futMargin; // 310,000
+        const openPositions = [
+            {
+                id: 10,
+                symbol: "NIFTY",
+                option_type: "FUT",
+                side: "long",
+                lots: 1,
+                lot_size: 65,
+                entry_price: 25000,
+                margin_blocked: futMargin,
+                current_price: 25100, // +100 * 65 = +6,500
+            },
+        ];
+        const s = computePortfolioSummary({ walletBalance: openCash, openPositions, closedPositions: [] });
+        expect(s.unrealizedPnl).toBe(6500);
+        expect(s.marginBlocked).toBe(futMargin);
+        expect(s.netEquity).toBe(506500);
+    });
 });

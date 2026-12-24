@@ -10,6 +10,7 @@ import StrategyBuilder from "./pages/StrategyBuilder";
 import CryptoStrategyBuilder from "./pages/CryptoStrategyBuilder";
 import Simulator from "./pages/Simulator";
 import PaperTrade from "./pages/PaperTrade";
+import AlgoTrading from "./pages/AlgoTrading";
 import HistoricalChart from "./pages/HistoricalChart";
 import EquityData from "./pages/EquityData";
 import SectorRotation from "./pages/SectorRotation";
@@ -58,6 +59,7 @@ function App() {
                     <Route path="/simulator/crypto" element={<CryptoStrategyBuilder key="historical" historical />} />
                     <Route path="/simulator/bitcoin" element={<Navigate to="/simulator/crypto" replace />} />
                     <Route path="/paper-trade" element={<PaperTrade />} />
+                    <Route path="/algo-trading" element={<AlgoTrading />} />
                     <Route path="/historical-chart" element={<HistoricalChart />} />
                     <Route path="/equity-data" element={<EquityData />} />
                     <Route path="/equity-data/sector-rotation" element={<SectorRotation />} />

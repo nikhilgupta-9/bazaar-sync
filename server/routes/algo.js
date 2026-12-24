@@ -1,0 +1,61 @@
+// server/routes/algo.js — ORB Ratio-Spread Algo Trading API (Paper / Simulated only)
+//
+//   GET /api/algo/symbols
+//   GET /api/algo/dates?symbol=NIFTY
+//   GET /api/algo/evaluate?symbol=NIFTY&date=YYYY-MM-DD&expiry=...&targetPts=15&stopLossPts=15&lots=1&crossMode=close&scan=1
+
+const express = require("express");
+const orbAlgoService = require("../services/orbAlgoService");
+
+const router = express.Router();
+
+router.get("/symbols", (req, res) => {
+    res.json({
+        symbols: Object.values(orbAlgoService.SYMBOL_CONFIG),
+        executionMode: "PAPER_SIMULATED",
+    });
+});
+
+router.get("/dates", async (req, res) => {
+    try {
+        const symbol = req.query.symbol || "NIFTY";
+        const data = await orbAlgoService.fetchAvailableAlgoDates(symbol);
+        res.json(data);
+    } catch (err) {
+        console.error("[algo/dates] error:", err.message);
+        res.status(500).json({ error: err.message || "Failed to fetch available algo dates" });
+    }
+});
+
+router.get("/evaluate", async (req, res) => {
+    try {
+        const {
+            symbol = "NIFTY",
+            date = null,
+            expiry = null,
+            targetPts = 15,
+            stopLossPts = 15,
+            lots = 1,
+            crossMode = "close",
+            scan = "0",
+        } = req.query;
+
+        const result = await orbAlgoService.evaluateSymbolAlgo({
+            symbol,
+            date: date || null,
+            expiry: expiry || null,
+            targetPts: Number(targetPts),
+            stopLossPts: Number(stopLossPts),
+            lotMultiplier: Number(lots),
+            crossMode: String(crossMode),
+            includeRecentScan: scan === "1" || scan === "true",
+        });
+
+        res.json(result);
+    } catch (err) {
+        console.error("[algo/evaluate] error:", err.message);
+        res.status(500).json({ error: err.message || "Failed to evaluate ORB ratio algo" });
+    }
+});
+
+module.exports = router;

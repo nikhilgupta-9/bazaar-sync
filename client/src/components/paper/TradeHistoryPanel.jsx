@@ -113,7 +113,7 @@ export default function TradeHistoryPanel({ closedPositions = [], summary, onOpe
                                     <div className="flex items-start justify-between gap-2">
                                         <div>
                                             <div className="text-xs font-extrabold text-fg flex items-center gap-1.5 flex-wrap">
-                                                <span>{pos.symbol} {pos.strike} {pos.option_type}</span>
+                                                <span>{pos.option_type === "FUT" ? `${pos.symbol} FUT` : `${pos.symbol} ${pos.strike} ${pos.option_type}`}</span>
                                                 <span
                                                     className={`px-1.5 py-0.5 rounded text-micro font-bold uppercase ${
                                                         pos.side === "long"
@@ -182,7 +182,7 @@ export default function TradeHistoryPanel({ closedPositions = [], summary, onOpe
                                     return (
                                         <tr key={pos.id} className="hover:bg-surface-hover transition-colors">
                                             <td className="px-3 py-2.5 font-sans">
-                                                <div className="font-bold text-fg">{pos.symbol} {pos.strike} {pos.option_type}</div>
+                                                <div className="font-bold text-fg">{pos.option_type === "FUT" ? `${pos.symbol} FUT` : `${pos.symbol} ${pos.strike} ${pos.option_type}`}</div>
                                                 <div className="text-micro text-fg-muted">{formatExpiryShort(pos.expiry)}</div>
                                             </td>
                                             <td className="px-3 py-2.5 text-center font-sans">

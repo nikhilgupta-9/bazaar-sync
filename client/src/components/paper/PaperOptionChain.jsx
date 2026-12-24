@@ -539,12 +539,12 @@ export default function PaperOptionChain({
                         tabIndex={0}
                         role="region"
                         aria-label={`${activeSymbol} live option chain`}
-                        className={`${hasBasketLegs ? "max-h-[54dvh]" : "max-h-[64dvh]"} sm:max-h-[72vh] xl:max-h-[76vh] overflow-x-auto overflow-y-auto rounded-xl border border-line bg-surface shadow-xs`}
+                        className={`${hasBasketLegs ? "max-h-[54dvh]" : "max-h-[64dvh]"} sm:max-h-[72vh] xl:max-h-[76vh] w-full max-w-full overflow-x-auto overflow-y-auto rounded-xl border border-line bg-surface shadow-xs`}
                     >
-                        <table className="w-full min-w-[330px] sm:min-w-[420px] border-collapse text-xs">
-                            <thead className="sticky top-0 bg-surface-muted border-b border-line z-10">
+                        <table className="w-full min-w-[320px] sm:min-w-[420px] border-collapse text-xs">
+                            <thead className="sticky top-0 bg-surface-muted border-b border-line z-20 shadow-xs">
                                 {/* Dhan-style CALLS | STRIKE | PUTS super-header */}
-                                <tr className="border-b border-line text-micro font-bold uppercase tracking-wider">
+                                <tr className="border-b border-line text-micro font-bold uppercase tracking-wider bg-surface-muted">
                                     <th
                                         colSpan={
                                             1 +
@@ -554,7 +554,7 @@ export default function PaperOptionChain({
                                             (columns.vega ? 1 : 0) +
                                             (columns.theta ? 1 : 0)
                                         }
-                                        className={`py-1 px-2 text-center text-up bg-emerald-50/40 dark:bg-emerald-950/20 ${columns.callDelta ? "sm:hidden" : ""}`}
+                                        className={`py-1.5 px-2 text-center text-up bg-surface-muted ${columns.callDelta ? "sm:hidden" : ""}`}
                                     >
                                         CALLS
                                     </th>
@@ -568,12 +568,12 @@ export default function PaperOptionChain({
                                                 (columns.vega ? 1 : 0) +
                                                 (columns.theta ? 1 : 0)
                                             }
-                                            className="hidden sm:table-cell py-1 px-2 text-center text-up bg-emerald-50/40 dark:bg-emerald-950/20"
+                                            className="hidden sm:table-cell py-1.5 px-2 text-center text-up bg-surface-muted"
                                         >
                                             CALLS
                                         </th>
                                     )}
-                                    <th className="py-1 px-1.5 text-center text-fg-subtle bg-surface-raised border-x border-line">
+                                    <th className="py-1.5 px-1.5 text-center text-fg-subtle bg-surface-raised border-x border-line">
                                         STRIKE
                                     </th>
                                     <th
@@ -585,7 +585,7 @@ export default function PaperOptionChain({
                                             (columns.vega ? 1 : 0) +
                                             (columns.theta ? 1 : 0)
                                         }
-                                        className={`py-1 px-2 text-center text-down bg-rose-50/40 dark:bg-rose-950/20 ${columns.putDelta ? "sm:hidden" : ""}`}
+                                        className={`py-1.5 px-2 text-center text-down bg-surface-muted ${columns.putDelta ? "sm:hidden" : ""}`}
                                     >
                                         PUTS
                                     </th>
@@ -599,13 +599,13 @@ export default function PaperOptionChain({
                                                 (columns.vega ? 1 : 0) +
                                                 (columns.theta ? 1 : 0)
                                             }
-                                            className="hidden sm:table-cell py-1 px-2 text-center text-down bg-rose-50/40 dark:bg-rose-950/20"
+                                            className="hidden sm:table-cell py-1.5 px-2 text-center text-down bg-surface-muted"
                                         >
                                             PUTS
                                         </th>
                                     )}
                                 </tr>
-                                <tr className="text-fg-subtle text-micro font-bold uppercase tracking-wider">
+                                <tr className="text-fg-subtle text-micro font-bold uppercase tracking-wider bg-surface-muted">
                                     {columns.theta && <th className="px-1.5 py-2 text-center">Theta</th>}
                                     {columns.vega && <th className="px-1.5 py-2 text-center">Vega</th>}
                                     {columns.gamma && <th className="px-1.5 py-2 text-center">Gamma</th>}
@@ -865,16 +865,19 @@ export default function PaperOptionChain({
                         </table>
                     </div>
 
-                    {/* Floating Go to ATM Button */}
-                    <button
-                        type="button"
-                        onClick={() => scrollToAtm("smooth")}
-                        className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1 text-label font-bold text-fg shadow-md hover:bg-surface-hover cursor-pointer transition backdrop-blur-xs"
-                        title="Scroll to ATM strike"
-                    >
-                        <span>Go to ATM</span>
-                        <FiCrosshair size={12} className="text-emerald-600 dark:text-emerald-400" />
-                    </button>
+                    {/* Clean bottom ATM bar (never covers strike rows!) */}
+                    <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-fg-muted">
+                        <span>Tap any LTP to Buy / Sell</span>
+                        <button
+                            type="button"
+                            onClick={() => scrollToAtm("smooth")}
+                            className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-label font-bold text-fg hover:bg-surface-hover cursor-pointer transition"
+                            title="Scroll to ATM strike"
+                        >
+                            <span>Go to ATM</span>
+                            <FiCrosshair size={12} className="text-emerald-600 dark:text-emerald-400" />
+                        </button>
+                    </div>
                 </div>
             )}
         </div>

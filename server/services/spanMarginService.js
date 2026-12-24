@@ -10,13 +10,13 @@
 //                    so hedges really offset — a debit spread's scan risk is a few thousand)
 //   calendar charge= the file's flat per-unit inter-month spread charge (dSpread) on delta
 //                    offset across expiries
-//   exposure (ELM) = per SHORT option: 2% of notional for index options, 3.5% for stock
-//                    options, + an extra 2% on the expiry day for short index options
-//                    (SEBI, Nov-2024)
+//   exposure (ELM) = per SHORT option AND per LONG/SHORT future: 2% of notional for
+//                    index contracts, 3.5% for stock contracts, + an extra 2% on the
+//                    expiry day for short index options (SEBI, Nov-2024)
 //
 // Checked against stockmojo.in's margins on 2026-10-19: within ~10% (they use a later
-// intraday file). SOMC is 0 in the current files, so it is ignored. Index options on BSE
-// (SENSEX, BANKEX) are not in NSE's file — callers fall back to their own estimate.
+// intraday file). SOMC is 0 in the current files, so it is ignored. BSE indices present
+// in the file (SENSEX/BANKEX) are treated as index contracts (2% ELM, not 3.5% stock ELM).
 const fs = require("fs");
 const path = require("path");
 const https = require("https");
@@ -25,12 +25,12 @@ const zlib = require("zlib");
 const CACHE_DIR = path.join(__dirname, "..", "data", "span");
 const REFRESH_MS = 30 * 60 * 1000;
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
-const INDEX_UNDERLYINGS = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"]);
+const INDEX_UNDERLYINGS = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "SENSEX50"]);
 const ELM_INDEX = 0.02;
 const ELM_STOCK = 0.035;
 const ELM_EXPIRY_DAY_INDEX = 0.02;
 
-let state = { xml: null, file: null, loadedAt: 0, ccIndex: null, oopIndex: null, parsed: new Map() };
+let state = { xml: null, file: null, loadedAt: 0, ccIndex: null, oopIndex: null, futIndex: null, parsed: new Map() };
 let loading = null;
 
 // ---------------------------------------------------------------- download / unzip
@@ -102,7 +102,7 @@ async function fetchLatest() {
     throw new Error("no NSE SPAN file available for the last 8 days");
 }
 
-// pfCode -> [start, end) of its <oopPf> block, and cc -> its <ccDef> block
+// pfCode -> [start, end) of its <oopPf> and <futPf> blocks, and cc -> its <ccDef> block
 function buildIndexes(xml) {
     const oopIndex = new Map();
     const re = /<oopPf>\s*<pfId>\d+<\/pfId>\s*<pfCode>([^<]+)<\/pfCode>/g;
@@ -111,13 +111,19 @@ function buildIndexes(xml) {
         const end = xml.indexOf("</oopPf>", m.index);
         oopIndex.set(m[1].trim().toUpperCase(), [m.index, end]);
     }
+    const futIndex = new Map();
+    const reFut = /<futPf>\s*<pfId>\d+<\/pfId>\s*<pfCode>([^<]+)<\/pfCode>/g;
+    while ((m = reFut.exec(xml))) {
+        const end = xml.indexOf("</futPf>", m.index);
+        futIndex.set(m[1].trim().toUpperCase(), [m.index, end]);
+    }
     const ccIndex = new Map();
     const re2 = /<ccDef>\s*<cc>([^<]+)<\/cc>/g;
     while ((m = re2.exec(xml))) {
         const end = xml.indexOf("</ccDef>", m.index);
         ccIndex.set(m[1].trim().toUpperCase(), [m.index, end]);
     }
-    return { oopIndex, ccIndex };
+    return { oopIndex, futIndex, ccIndex };
 }
 
 async function ensureLoaded() {
@@ -127,9 +133,9 @@ async function ensureLoaded() {
         try {
             const { name, xml } = await fetchLatest();
             if (name !== state.file) {
-                const { oopIndex, ccIndex } = buildIndexes(xml);
-                state = { xml, file: name, loadedAt: Date.now(), oopIndex, ccIndex, parsed: new Map() };
-                console.log(`[span] loaded ${name} (${oopIndex.size} option portfolios)`);
+                const { oopIndex, futIndex, ccIndex } = buildIndexes(xml);
+                state = { xml, file: name, loadedAt: Date.now(), oopIndex, futIndex, ccIndex, parsed: new Map() };
+                console.log(`[span] loaded ${name} (${oopIndex.size} option, ${futIndex.size} future portfolios)`);
             } else {
                 state.loadedAt = Date.now();
             }
@@ -150,31 +156,48 @@ const num = (s, tag) => {
     return m ? Number(m[1]) : null;
 };
 
-// symbol -> { series: Map<'YYYY-MM-DD', Map<'strike|CE', {price, ra, delta}>>, spreads: [{rate, a, b}] }
+// symbol -> { series: Map<'YYYY-MM-DD', Map<'strike|CE', {price, ra, delta}>>, futures: Map<'YYYY-MM-DD', {price, ra, delta}>, spreads: [{rate, a, b}] }
 function parseSymbol(symbol) {
     if (state.parsed.has(symbol)) return state.parsed.get(symbol);
     const span = state.oopIndex.get(symbol);
-    if (!span) {
+    const futSpan = state.futIndex?.get(symbol);
+    if (!span && !futSpan) {
         state.parsed.set(symbol, null);
         return null;
     }
-    const blk = state.xml.slice(span[0], span[1]);
     const series = new Map();
-    for (const sm of blk.matchAll(/<series>([\s\S]*?)<\/series>/g)) {
-        const s = sm[1];
-        const pe = (s.match(/<pe>(\d{8})<\/pe>/) || [])[1];
-        if (!pe) continue;
-        const exp = `${pe.slice(0, 4)}-${pe.slice(4, 6)}-${pe.slice(6, 8)}`;
-        const opts = new Map();
-        for (const om of s.matchAll(/<opt>([\s\S]*?)<\/opt>/g)) {
-            const o = om[1];
-            const raBlk = (o.match(/<ra>([\s\S]*?)<\/ra>/) || [])[1] || "";
+    if (span) {
+        const blk = state.xml.slice(span[0], span[1]);
+        for (const sm of blk.matchAll(/<series>([\s\S]*?)<\/series>/g)) {
+            const s = sm[1];
+            const pe = (s.match(/<pe>(\d{8})<\/pe>/) || [])[1];
+            if (!pe) continue;
+            const exp = `${pe.slice(0, 4)}-${pe.slice(4, 6)}-${pe.slice(6, 8)}`;
+            const opts = new Map();
+            for (const om of s.matchAll(/<opt>([\s\S]*?)<\/opt>/g)) {
+                const o = om[1];
+                const raBlk = (o.match(/<ra>([\s\S]*?)<\/ra>/) || [])[1] || "";
+                const ra = [...raBlk.matchAll(/<a>([-\d.]+)<\/a>/g)].map((x) => Number(x[1]));
+                if (ra.length !== 16) continue;
+                const type = (o.match(/<o>(\w)<\/o>/) || [])[1] === "C" ? "CE" : "PE";
+                opts.set(`${num(o, "k")}|${type}`, { price: num(o, "p"), ra, delta: num(raBlk, "d") ?? 0 });
+            }
+            series.set(exp, opts);
+        }
+    }
+    const futures = new Map();
+    if (futSpan) {
+        const fblk = state.xml.slice(futSpan[0], futSpan[1]);
+        for (const fm of fblk.matchAll(/<fut>([\s\S]*?)<\/fut>/g)) {
+            const f = fm[1];
+            const pe = (f.match(/<pe>(\d{8})<\/pe>/) || [])[1];
+            if (!pe) continue;
+            const exp = `${pe.slice(0, 4)}-${pe.slice(4, 6)}-${pe.slice(6, 8)}`;
+            const raBlk = (f.match(/<ra>([\s\S]*?)<\/ra>/) || [])[1] || "";
             const ra = [...raBlk.matchAll(/<a>([-\d.]+)<\/a>/g)].map((x) => Number(x[1]));
             if (ra.length !== 16) continue;
-            const type = (o.match(/<o>(\w)<\/o>/) || [])[1] === "C" ? "CE" : "PE";
-            opts.set(`${num(o, "k")}|${type}`, { price: num(o, "p"), ra, delta: num(raBlk, "d") ?? 0 });
+            futures.set(exp, { price: num(f, "p"), ra, delta: num(raBlk, "d") ?? 1 });
         }
-        series.set(exp, opts);
     }
     const spreads = [];
     const cc = state.ccIndex.get(symbol);
@@ -188,7 +211,7 @@ function parseSymbol(symbol) {
             if (rate != null && legs.length === 2) spreads.push({ rate, a: legs[0], b: legs[1] });
         }
     }
-    const parsed = { series, spreads };
+    const parsed = { series, futures, spreads };
     state.parsed.set(symbol, parsed);
     return parsed;
 }
@@ -214,23 +237,46 @@ async function calculateMargin({ symbol, spot, legs }) {
     const missing = [];
     for (const leg of legs) {
         const expiry = String(leg.expiry || "").slice(0, 10);
-        const type = String(leg.type || leg.optRight || "").toUpperCase() === "PE" ? "PE" : "CE";
+        const rawType = String(leg.type || leg.optRight || "").toUpperCase();
+        const isFut = rawType === "FUT" || rawType === "FUTURE";
+        const type = isFut ? "FUT" : rawType === "PE" ? "PE" : "CE";
         const strike = Number(leg.strike);
         const units = Number(leg.lots || leg.qty || 1) * Number(leg.lotSize || 1);
         const sign = String(leg.action || leg.side || "buy").toLowerCase().startsWith("s") ? -1 : 1;
-        const opt = data.series.get(expiry)?.get(`${strike}|${type}`);
-        if (!opt) {
-            missing.push(`${expiry} ${strike} ${type}`);
-            continue;
+        if (isFut) {
+            const fut = data.futures.get(expiry);
+            if (!fut) {
+                missing.push(`${expiry} FUT`);
+                continue;
+            }
+            positions.push({ expiry, strike: fut.price || strike, type: "FUT", isFut: true, qty: sign * units, units, opt: fut, index: positions.length });
+        } else {
+            const opt = data.series.get(expiry)?.get(`${strike}|${type}`);
+            if (!opt) {
+                missing.push(`${expiry} ${strike} ${type}`);
+                continue;
+            }
+            positions.push({ expiry, strike, type, isFut: false, qty: sign * units, units, opt, index: positions.length });
         }
-        positions.push({ expiry, strike, type, qty: sign * units, units, opt, index: positions.length });
     }
     if (missing.length) return { available: false, reason: `not in SPAN file: ${missing.join(", ")}`, missing, file: state.file };
 
-    const shorts = positions.filter((p) => p.qty < 0);
-    if (!shorts.length) return { available: true, file: state.file, scanRisk: 0, calendarCharge: 0, exposure: 0, expiryDayExposure: 0, margin: 0, standaloneMargin: 0, perLeg: positions.map(() => 0) };
+    const marginLegs = positions.filter((p) => p.isFut || p.qty < 0);
+    if (!marginLegs.length) {
+        return {
+            available: true,
+            file: state.file,
+            scanRisk: 0,
+            calendarCharge: 0,
+            exposure: 0,
+            expiryDayExposure: 0,
+            margin: 0,
+            standaloneMargin: 0,
+            perLeg: positions.map(() => 0),
+        };
+    }
 
-    // scan risk over the 16 NSE scenarios, whole basket together
+    // scan risk over the 16 NSE scenarios, whole basket together (futures + options)
     let scanRisk = 0;
     for (let s = 0; s < 16; s++) {
         let loss = 0;
@@ -252,26 +298,30 @@ async function calculateMargin({ symbol, spot, legs }) {
         deltaByExpiry.set(sp.b, db - Math.sign(db) * n);
     }
 
-    // exposure (ELM) on short options' notional
+    // exposure (ELM) on short options AND all futures (both long & short)
+    // Calendar future spreads get 1/3 exposure benefit per NSE Clearing rules (applied per leg).
     const isIndex = INDEX_UNDERLYINGS.has(sym);
+    const elmRate = isIndex ? ELM_INDEX : ELM_STOCK;
     const today = todayIstStr();
     const underlying = Number(spot) > 0 ? Number(spot) : null;
     let exposure = 0;
     let expiryDayExposure = 0;
-    for (const p of shorts) {
-        const notional = (underlying || p.strike) * p.units;
-        exposure += notional * (isIndex ? ELM_INDEX : ELM_STOCK);
-        if (isIndex && p.expiry === today) expiryDayExposure += notional * ELM_EXPIRY_DAY_INDEX;
+    for (const p of marginLegs) {
+        const refPrice = p.isFut ? (p.opt.price || underlying || p.strike) : (underlying || p.strike);
+        const notional = refPrice * p.units;
+        exposure += notional * elmRate;
+        if (isIndex && !p.isFut && p.expiry === today) expiryDayExposure += notional * ELM_EXPIRY_DAY_INDEX;
     }
 
-    // what each short leg would block on its own (no hedge offset): the per-leg "Margin" column
-    // and the "hedge benefit" baseline. Long legs block nothing.
+    // what each marginable leg would block on its own (no hedge offset): the per-leg "Margin"
+    // column and the "hedge benefit" baseline. Long options block nothing; futures ALWAYS block.
     const perLeg = positions.map((p) => {
-        if (p.qty >= 0) return 0;
+        if (!p.isFut && p.qty >= 0) return 0;
         let worst = 0;
         for (let s = 0; s < 16; s++) worst = Math.max(worst, p.opt.ra[s] * p.qty);
-        const notional = (underlying || p.strike) * p.units;
-        const elm = notional * (isIndex ? ELM_INDEX : ELM_STOCK) + (isIndex && p.expiry === today ? notional * ELM_EXPIRY_DAY_INDEX : 0);
+        const refPrice = p.isFut ? (p.opt.price || underlying || p.strike) : (underlying || p.strike);
+        const notional = refPrice * p.units;
+        const elm = notional * elmRate + (isIndex && !p.isFut && p.expiry === today ? notional * ELM_EXPIRY_DAY_INDEX : 0);
         return Math.round((worst + elm) * 100) / 100;
     });
 

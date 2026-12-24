@@ -496,6 +496,8 @@ export default function PaperTrade() {
     const [atmBasis, setAtmBasis] = useState("spot");
     const [showAtmDistance, setShowAtmDistance] = useState(false);
     const [savedOpen, setSavedOpen] = useState(false);
+    const [moreTabsOpen, setMoreTabsOpen] = useState(false);
+    const [showPresetsInEmpty, setShowPresetsInEmpty] = useState(false);
     const [strikeAsc, setStrikeAsc] = useState(true);
     const [chartModal, setChartModal] = useState(null);
 
@@ -834,10 +836,15 @@ export default function PaperTrade() {
             let liveInr = liveMtmPrices[pos.id] ?? null;
 
             // Match against active Indian chain
-            if (pos.market === "indian" && indianChainData?.rows && String(pos.symbol).toUpperCase() === String(symbol).toUpperCase() && String(pos.expiry).slice(0, 10) === String(indianChainData.selectedExpiry).slice(0, 10)) {
-                const row = indianChainData.rows.find((r) => Number(r.strike) === Number(pos.strike));
-                const side = row && (pos.option_type === "CE" ? row.ce : row.pe);
-                if (side?.ltp != null && Number(side.ltp) > 0) liveInr = Number(side.ltp);
+            if (pos.market === "indian" && String(pos.symbol).toUpperCase() === String(symbol).toUpperCase()) {
+                if (String(pos.option_type).toUpperCase() === "FUT") {
+                    const futLtp = Number(indianChainData?.futurePrice ?? indianChainData?.futures?.[0]?.price);
+                    if (futLtp > 0) liveInr = futLtp;
+                } else if (indianChainData?.rows && String(pos.expiry).slice(0, 10) === String(indianChainData.selectedExpiry).slice(0, 10)) {
+                    const row = indianChainData.rows.find((r) => Number(r.strike) === Number(pos.strike));
+                    const side = row && (pos.option_type === "CE" ? row.ce : row.pe);
+                    if (side?.ltp != null && Number(side.ltp) > 0) liveInr = Number(side.ltp);
+                }
             }
 
             // Match against active Crypto chain (convert USD mark price -> INR to match server storage)
@@ -1193,7 +1200,10 @@ export default function PaperTrade() {
     // =========================================================================
 
     async function handleExecuteHedge() {
-        if (!legs.length) return;
+        if (!activeLegs.length) {
+            setFeedback({ type: "error", text: "Select at least one leg in the Basket before executing." });
+            return;
+        }
         if (!token) {
             setFeedback({ type: "error", text: "Please log in to execute live paper trades." });
             navigate("/login");
@@ -1216,7 +1226,7 @@ export default function PaperTrade() {
         try {
             setIsExecuting(true);
             setFeedback(null);
-            const title = legs.length === 1 ? `${activeSymbol} ${legs[0].strike} ${legs[0].type}` : `${activeSymbol} Basket (${legs.length} Legs)`;
+            const title = activeLegs.length === 1 ? `${activeSymbol} ${activeLegs[0].strike} ${activeLegs[0].type}` : `${activeSymbol} Basket (${activeLegs.length} Legs)`;
 
             const res = await openStrategyTrade(token, {
                 symbol: activeSymbol,
@@ -1262,7 +1272,8 @@ export default function PaperTrade() {
             await Promise.all([loadWallet(), loadPositions(), loadOrders()]);
             const realized = res?.position?.realized_pnl;
             const pnlNote = realized != null ? ` (${Number(realized) >= 0 ? "+" : ""}${formatRupees(Number(realized))} settled to wallet)` : "";
-            setFeedback({ type: "success", text: `Squared off ${pos.symbol} ${pos.strike} ${pos.option_type}${pnlNote}.` });
+            const posLabel = pos.option_type === "FUT" ? `${pos.symbol} FUT` : `${pos.symbol} ${pos.strike} ${pos.option_type}`;
+            setFeedback({ type: "success", text: `Squared off ${posLabel}${pnlNote}.` });
         } catch (err) {
             setFeedback({ type: "error", text: err.message || "Failed to close position." });
         } finally {
@@ -1292,7 +1303,7 @@ export default function PaperTrade() {
             pos,
             side: pos.side,
             ref: Number(pos.current_price ?? pos.entry_price),
-            label: `${pos.symbol} ${pos.strike} ${pos.option_type}`,
+            label: pos.option_type === "FUT" ? `${pos.symbol} FUT` : `${pos.symbol} ${pos.strike} ${pos.option_type}`,
             sl: pos.stop_loss_price != null ? String(pos.stop_loss_price) : "",
             target: pos.target_price != null ? String(pos.target_price) : "",
         });
@@ -1485,8 +1496,11 @@ export default function PaperTrade() {
 
                         {!isCrypto ? (
                             <div className="relative flex items-center h-9 sm:h-8 rounded-lg border border-line bg-surface-raised px-2 shrink-0">
-                                <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-micro font-bold mr-1.5 shrink-0">
-                                    {lotSize}
+                                <span
+                                    title={`Lot size: ${lotSize} shares/units per lot`}
+                                    className="rounded-md bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 flex items-center justify-center px-1.5 h-5 text-micro font-bold mr-1.5 shrink-0 whitespace-nowrap"
+                                >
+                                    Lot {lotSize}
                                 </span>
                                 <button
                                     type="button"
@@ -1680,82 +1694,6 @@ export default function PaperTrade() {
                 {/* Row 2 (Mobile) / Center+Right (Desktop): Expiries, Save/Saved/Clear, Desktop Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-2 w-full xl:w-auto xl:flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                        {chainData?.expiries?.length > 0 && (
-                            <div className="flex lg:hidden items-center gap-1.5 shrink-0 flex-wrap">
-                                {chainData.expiries.slice(0, 3).map((exp, idx) => {
-                                    const isSelected = chainData.selectedExpiry === exp;
-                                    return (
-                                        <button
-                                            key={exp}
-                                            type="button"
-                                            onClick={() => changeExpiry(activeSymbol, exp)}
-                                            className={`${idx === 2 ? "hidden sm:inline-flex" : "inline-flex"} items-center shrink-0 h-8 rounded-lg px-2 sm:px-2.5 text-xs font-bold transition-all cursor-pointer ${
-                                                isSelected
-                                                    ? "border-2 border-emerald-600 dark:border-emerald-400 bg-surface text-emerald-700 dark:text-emerald-400"
-                                                    : "border border-line bg-surface-raised text-fg-muted hover:bg-surface-hover"
-                                            }`}
-                                        >
-                                            <span>{formatExpiryShort(exp)}</span>{" "}
-                                            <span className={`ml-1 text-micro font-semibold ${isSelected ? "text-emerald-500 dark:text-emerald-300" : "text-fg-subtle"}`}>
-                                                ({daysUntilExpiry(exp)}d)
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-
-                                {chainData.expiries.length > 2 && (
-                                    <div className="relative shrink-0">
-                                        <button
-                                            type="button"
-                                            onClick={() => setExpiryDropdownOpen((v) => !v)}
-                                            className={`shrink-0 h-8 rounded-lg px-2 sm:px-2.5 text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1 border ${
-                                                !chainData.expiries.slice(0, 3).includes(chainData.selectedExpiry)
-                                                    ? "border-emerald-600 dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400"
-                                                    : "border-line bg-surface-raised text-fg-muted hover:bg-surface-hover"
-                                            }`}
-                                            title="More expiry dates"
-                                            aria-label="Select expiry"
-                                            aria-expanded={expiryDropdownOpen}
-                                        >
-                                            <span className="sm:hidden">
-                                                {!chainData.expiries.slice(0, 2).includes(chainData.selectedExpiry)
-                                                    ? `${formatExpiryShort(chainData.selectedExpiry)} (${daysUntilExpiry(chainData.selectedExpiry)}d)`
-                                                    : `More (${chainData.expiries.length - 2})`}
-                                            </span>
-                                            <span className="hidden sm:inline">
-                                                {!chainData.expiries.slice(0, 3).includes(chainData.selectedExpiry)
-                                                    ? `${formatExpiryShort(chainData.selectedExpiry)} (${daysUntilExpiry(chainData.selectedExpiry)}d)`
-                                                    : `More (${chainData.expiries.length - 3})`}
-                                            </span>
-                                            <span className={`text-micro transition-transform ${expiryDropdownOpen ? "rotate-180" : ""}`}>▾</span>
-                                        </button>
-
-                                        {expiryDropdownOpen && (
-                                            <>
-                                                <div className="fixed inset-0 z-40" onClick={() => setExpiryDropdownOpen(false)} />
-                                                <div className="fixed inset-x-4 top-36 sm:inset-auto sm:absolute sm:left-0 sm:top-full z-50 sm:mt-1.5 min-w-[170px] max-h-72 overflow-y-auto rounded-xl sm:rounded-lg border border-line bg-surface py-1.5 shadow-2xl text-xs">
-                                                    {chainData.expiries.slice(2).map((exp, idx) => (
-                                                        <button
-                                                            key={exp}
-                                                            type="button"
-                                                            onClick={() => { changeExpiry(activeSymbol, exp); setExpiryDropdownOpen(false); }}
-                                                            className={`${idx === 0 ? "block sm:hidden" : "block"} w-full px-4 py-2.5 sm:py-2 text-left font-semibold transition-colors cursor-pointer ${
-                                                                exp === chainData.selectedExpiry
-                                                                    ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
-                                                                    : "text-fg-muted hover:bg-surface-hover"
-                                                            }`}
-                                                        >
-                                                            {formatExpiryShort(exp)} ({daysUntilExpiry(exp)}d)
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            </>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
                         <SaveButton
                             itemLabel="strategy"
                             onSave={(tok, name) => saveStrategy(tok, { name, underlying: activeSymbol, legs })}
@@ -1825,7 +1763,7 @@ export default function PaperTrade() {
                             {isFullscreen ? <FiMinimize size={13} className="text-emerald-500" /> : <FiMaximize size={13} />}
                         </button>
 
-                        {!isPro ? (
+                        {!isPro && token ? (
                             <button
                                 type="button"
                                 onClick={() => setProModalOpen(true)}
@@ -1834,26 +1772,52 @@ export default function PaperTrade() {
                                 <FiAward size={12} />
                                 <span>Get Pro</span>
                             </button>
-                        ) : (
+                        ) : isPro ? (
                             <span className="h-8 px-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold text-xs flex items-center gap-1">
                                 <FiStar size={12} className="fill-current" />
                                 <span>Pro</span>
                             </span>
-                        )}
+                        ) : null}
                     </div>
                 </div>
             </header>
 
-            {/* PORTFOLIO & WALLET SUMMARY STRIP (Always shows real-time connection between Cash, Margin, MTM & Realized P&L) */}
-            <PortfolioSummaryStrip
-                summary={portfolioSummary}
-                isLoggedIn={!!token}
-                onOpenRefill={() => setRefillModalOpen(true)}
-                onOpenLedger={() => {
-                    setTab("ledger");
-                    setMobileSection("history");
-                }}
-            />
+            {/* When logged in show live 5-card Portfolio Strip; when logged out show ONE clean Quick Start card */}
+            {token ? (
+                <PortfolioSummaryStrip
+                    summary={portfolioSummary}
+                    isLoggedIn={true}
+                    onOpenRefill={() => setRefillModalOpen(true)}
+                    onOpenLedger={() => {
+                        setTab("ledger");
+                        setMobileSection("history");
+                    }}
+                />
+            ) : (
+                <section className="mb-3 rounded-xl border border-line bg-surface p-3.5 sm:p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-sm sm:text-base font-bold text-fg">
+                                Practice Trading — Risk Free
+                            </h2>
+                            <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-bold text-up">
+                                ₹1,00,000 Free Trial Cash
+                            </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
+                            <span><strong className="text-fg">1.</strong> Tap any strike LTP</span>
+                            <span><strong className="text-fg">2.</strong> Buy or Sell instantly</span>
+                            <span><strong className="text-fg">3.</strong> Track live P&amp;L &amp; SL/Target</span>
+                        </div>
+                    </div>
+                    <Link
+                        to="/login"
+                        className="shrink-0 self-start md:self-center inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-bold text-white transition whitespace-nowrap shadow-xs"
+                    >
+                        Log In to Start Trading
+                    </Link>
+                </section>
+            )}
 
             {/* Feedback Banner */}
             {feedback && (
@@ -1875,32 +1839,8 @@ export default function PaperTrade() {
                 </div>
             )}
 
-            {/* Auth / Trial Status Banner */}
-            {!token ? (
-                <div className="mb-3 p-2.5 sm:p-3.5 rounded-xl border border-line bg-surface flex items-center justify-between gap-2.5 shadow-xs">
-                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                        <div className="hidden sm:flex p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50 shrink-0">
-                            <FiZap size={20} />
-                        </div>
-                        <div className="min-w-0">
-                            <h2 className="text-xs sm:text-sm font-bold text-fg flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                                <span className="truncate">Paper Trading Terminal</span>
-                                <span className="px-1.5 sm:px-2 py-0.5 rounded-md text-micro font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 uppercase">
-                                    ₹1L Free Trial
-                                </span>
-                            </h2>
-                            <p className="hidden sm:block text-label text-fg-muted mt-0.5">
-                                Log in or create an account to execute live Indian F&amp;O and Crypto paper trades with real-time MTM &amp; wallet settlement.
-                            </p>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                        <Link to="/login" className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition whitespace-nowrap">
-                            Log In / Sign Up
-                        </Link>
-                    </div>
-                </div>
-            ) : !isPro && wallet?.accessAllowed === false ? (
+            {/* Auth / Trial Status Banner (logged-in only; logged-out uses the Quick Start card above) */}
+            {!token ? null : !isPro && wallet?.accessAllowed === false ? (
                 <div className="mb-3 p-3.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                         <FiAlertCircle size={20} className="text-down shrink-0" />
@@ -1963,7 +1903,7 @@ export default function PaperTrade() {
             {/* MAIN 2-COLUMN WORKSPACE */}
             <div className="flex flex-col xl:flex-row gap-3 items-start">
                 {/* LEFT: LIVE OPTION CHAIN */}
-                <div className={`w-full xl:w-[490px] 2xl:w-[530px] shrink-0 ${mobileSection === "chain" ? "flex" : "hidden xl:flex"} flex-col`}>
+                <div className={`w-full min-w-0 xl:w-[490px] 2xl:w-[530px] shrink-0 ${mobileSection === "chain" ? "flex" : "hidden xl:flex"} flex-col`}>
                     <PaperOptionChain
                         activeSymbol={activeSymbol}
                         isCrypto={isCrypto}
@@ -2086,9 +2026,50 @@ export default function PaperTrade() {
 
                         {chartTab === "payoff" ? (
                             legs.length === 0 ? (
-                                <div className="p-3">
-                                    <PresetStrategies data={chainData} onApply={applyPreset} fetchExpiryRows={fetchExpiryRows} bare />
-                                </div>
+                                showPresetsInEmpty ? (
+                                    <div className="p-3 space-y-2">
+                                        <div className="flex items-center justify-between px-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowPresetsInEmpty(false)}
+                                                className="text-xs font-semibold text-fg-muted hover:text-fg cursor-pointer"
+                                            >
+                                                ← Back to Quick Trade
+                                            </button>
+                                        </div>
+                                        <PresetStrategies data={chainData} onApply={applyPreset} fetchExpiryRows={fetchExpiryRows} bare />
+                                    </div>
+                                ) : (
+                                    <div className="p-6 sm:p-8 text-center space-y-3">
+                                        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/10 text-up border border-emerald-500/25">
+                                            <FiTrendingUp size={22} />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <h3 className="text-sm sm:text-base font-bold text-fg">Ready to Place a Paper Trade</h3>
+                                            <p className="text-xs sm:text-sm text-fg-muted max-w-md mx-auto leading-relaxed">
+                                                Tap any <strong className="text-fg">Call / Put LTP</strong> on the left Option Chain to build a strategy and preview its payoff chart before trading.
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => openDirectOrder(effectiveAtmStrike, "CE", "buy", null)}
+                                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs sm:text-sm font-bold text-white transition cursor-pointer shadow-xs"
+                                            >
+                                                <FiZap size={13} />
+                                                <span>Place Quick Order</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowPresetsInEmpty(true)}
+                                                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface-raised hover:bg-surface-hover px-4 py-2 text-xs sm:text-sm font-bold text-fg transition cursor-pointer"
+                                            >
+                                                <FiTarget size={13} />
+                                                <span>Ready-Made Strategies</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                )
                             ) : (
                                 <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-line bg-surface">
                                     <div className="w-full md:w-[235px] shrink-0 p-3 md:p-3.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-1 gap-2 md:gap-0 md:space-y-3 text-xs">
@@ -2165,44 +2146,98 @@ export default function PaperTrade() {
 
                     {/* BOTTOM TRADING TERMINAL TABS */}
                     <div className="rounded-xl border border-line bg-surface shadow-xs overflow-hidden">
-                        <div role="tablist" aria-label="Paper trading terminal sections" className="flex items-center gap-1 border-b border-line bg-surface-muted px-3 pt-1.5 overflow-x-auto scrollbar-none">
-                            {[
-                                { id: "open_trades", label: "Positions", count: enrichedOpenPositions.length, badgeCls: "bg-emerald-600 text-white" },
-                                { id: "positions", label: "Basket", count: legs.length || null, badgeCls: "bg-surface-raised text-fg" },
-                                { id: "greeks", label: "Greeks" },
-                                { id: "presets", label: "Presets", icon: FiZap },
-                                { id: "orders", label: "Orders", count: pendingOrderCount || (orders.length || null), badgeCls: pendingOrderCount > 0 ? "bg-amber-500 text-white" : "bg-surface-raised text-fg-muted" },
-                                { id: "history", label: "History", count: closedPositions.length || null, badgeCls: "bg-surface-raised text-fg-muted" },
-                                { id: "ledger", label: "Wallet Ledger", icon: FiBookOpen },
-                                { id: "leaderboard", label: "Leaderboard", icon: FiAward },
-                            ].map((t) => {
-                                const isActive = tab === t.id;
-                                return (
-                                    <button
-                                        key={t.id}
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={isActive}
-                                        onClick={() => {
-                                            setTab(t.id);
-                                            if (t.id === "orders") loadOrders();
-                                        }}
-                                        className={`shrink-0 flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
-                                            isActive
-                                                ? "border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400"
-                                                : "border-transparent text-fg-muted hover:text-fg"
-                                        }`}
-                                    >
-                                        {t.icon && <t.icon size={12} />}
-                                        <span>{t.label}</span>
-                                        {t.count != null && t.count > 0 && (
-                                            <span className={`rounded-full px-1.5 py-0.2 text-micro font-mono font-bold ${t.badgeCls}`}>
-                                                {t.count}
-                                            </span>
-                                        )}
-                                    </button>
-                                );
-                            })}
+                        <div role="tablist" aria-label="Paper trading terminal sections" className="relative flex items-center justify-between gap-1 border-b border-line bg-surface-muted px-3 pt-1.5">
+                            <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
+                                {[
+                                    { id: "open_trades", label: "Positions", count: enrichedOpenPositions.length, badgeCls: "bg-emerald-600 text-white" },
+                                    { id: "positions", label: "Basket", count: legs.length || null, badgeCls: "bg-surface-raised text-fg" },
+                                    { id: "orders", label: "Orders", count: pendingOrderCount || (orders.length || null), badgeCls: pendingOrderCount > 0 ? "bg-amber-500 text-white" : "bg-surface-raised text-fg-muted" },
+                                    { id: "history", label: "History", count: closedPositions.length || null, badgeCls: "bg-surface-raised text-fg-muted" },
+                                ].map((t) => {
+                                    const isActive = tab === t.id;
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={isActive}
+                                            onClick={() => {
+                                                setTab(t.id);
+                                                setMoreTabsOpen(false);
+                                                if (t.id === "orders") loadOrders();
+                                            }}
+                                            className={`shrink-0 flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 transition cursor-pointer whitespace-nowrap ${
+                                                isActive
+                                                    ? "border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400"
+                                                    : "border-transparent text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            <span>{t.label}</span>
+                                            {t.count != null && t.count > 0 && (
+                                                <span className={`rounded-full px-1.5 py-0.2 text-micro font-mono font-bold ${t.badgeCls}`}>
+                                                    {t.count}
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Clean "More" menu for advanced tabs */}
+                            <div className="relative shrink-0 pb-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setMoreTabsOpen((v) => !v)}
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                                        ["greeks", "presets", "ledger", "leaderboard"].includes(tab)
+                                            ? "border-emerald-500/50 bg-emerald-500/10 text-up"
+                                            : "border-line bg-surface text-fg-muted hover:text-fg"
+                                    }`}
+                                >
+                                    <span>
+                                        {tab === "greeks"
+                                            ? "Greeks"
+                                            : tab === "presets"
+                                              ? "Strategies"
+                                              : tab === "ledger"
+                                                ? "Wallet Ledger"
+                                                : tab === "leaderboard"
+                                                  ? "Leaderboard"
+                                                  : "More"}
+                                    </span>
+                                    <span className="text-micro">▾</span>
+                                </button>
+                                {moreTabsOpen && (
+                                    <>
+                                        <div className="fixed inset-0 z-30" onClick={() => setMoreTabsOpen(false)} />
+                                        <div className="absolute right-0 top-full z-40 mt-1 w-44 rounded-xl border border-line bg-surface py-1 shadow-xl text-xs">
+                                            {[
+                                                { id: "ledger", label: "Wallet Ledger", icon: FiBookOpen },
+                                                { id: "greeks", label: "Portfolio Greeks", icon: FiActivity },
+                                                { id: "presets", label: "Ready-Made Strategies", icon: FiZap },
+                                                { id: "leaderboard", label: "Leaderboard", icon: FiAward },
+                                            ].map((m) => (
+                                                <button
+                                                    key={m.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setTab(m.id);
+                                                        setMoreTabsOpen(false);
+                                                    }}
+                                                    className={`w-full flex items-center gap-2 px-3 py-2 text-left font-semibold transition cursor-pointer ${
+                                                        tab === m.id
+                                                            ? "bg-emerald-500/10 text-up"
+                                                            : "text-fg hover:bg-surface-hover"
+                                                    }`}
+                                                >
+                                                    <m.icon size={13} />
+                                                    <span>{m.label}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
                         </div>
 
                         {/* TAB 1: OPEN POSITIONS */}
@@ -2213,6 +2248,11 @@ export default function PaperTrade() {
                                 closingId={closingId}
                                 closingAll={closingAll}
                                 onAnalyzePosition={(pos) => {
+                                    const posIsCrypto = pos.market === "crypto";
+                                    const rawInr = Number(pos.current_price || pos.entry_price || 0);
+                                    const prem = posIsCrypto && usdtInrRate > 0 ? Math.round((rawInr / usdtInrRate) * 100) / 100 : rawInr;
+                                    if (posIsCrypto && marketMode !== "crypto") setMarketMode("crypto");
+                                    if (!posIsCrypto && marketMode !== "indian") setMarketMode("indian");
                                     setLegs([{
                                         id: ++legIdCounter,
                                         strike: Number(pos.strike),
@@ -2220,7 +2260,7 @@ export default function PaperTrade() {
                                         action: pos.side === "long" ? "buy" : "sell",
                                         qty: Number(pos.lots || 1),
                                         lotSize: Number(pos.lot_size || lotSize),
-                                        premium: Number(pos.current_price || pos.entry_price || 0),
+                                        premium: prem,
                                         expiry: pos.expiry || chainData?.selectedExpiry,
                                         active: true,
                                     }]);
@@ -2229,17 +2269,22 @@ export default function PaperTrade() {
                                 }}
                                 onAnalyzeAll={() => {
                                     if (!enrichedOpenPositions.length) return;
-                                    setLegs(enrichedOpenPositions.map((pos) => ({
-                                        id: ++legIdCounter,
-                                        strike: Number(pos.strike),
-                                        type: pos.option_type || pos.opt_right,
-                                        action: pos.side === "long" ? "buy" : "sell",
-                                        qty: Number(pos.lots || 1),
-                                        lotSize: Number(pos.lot_size || lotSize),
-                                        premium: Number(pos.current_price || pos.entry_price || 0),
-                                        expiry: pos.expiry || chainData?.selectedExpiry,
-                                        active: true,
-                                    })));
+                                    setLegs(enrichedOpenPositions.map((pos) => {
+                                        const posIsCrypto = pos.market === "crypto";
+                                        const rawInr = Number(pos.current_price || pos.entry_price || 0);
+                                        const prem = posIsCrypto && usdtInrRate > 0 ? Math.round((rawInr / usdtInrRate) * 100) / 100 : rawInr;
+                                        return {
+                                            id: ++legIdCounter,
+                                            strike: Number(pos.strike),
+                                            type: pos.option_type || pos.opt_right,
+                                            action: pos.side === "long" ? "buy" : "sell",
+                                            qty: Number(pos.lots || 1),
+                                            lotSize: Number(pos.lot_size || lotSize),
+                                            premium: prem,
+                                            expiry: pos.expiry || chainData?.selectedExpiry,
+                                            active: true,
+                                        };
+                                    }));
                                     setChartTab("payoff");
                                     setMobileSection("strategy");
                                 }}
@@ -2516,7 +2561,7 @@ export default function PaperTrade() {
                                                 <button
                                                     type="button"
                                                     onClick={token ? handleExecuteHedge : () => navigate("/login")}
-                                                    disabled={isExecuting || !legs.length}
+                                                    disabled={isExecuting || !activeLegs.length}
                                                     className="flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white font-extrabold text-xs sm:text-sm shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
                                                 >
                                                     <FiCheck size={15} />
@@ -2596,7 +2641,7 @@ export default function PaperTrade() {
                                                                 <span className={`px-2 py-0.5 rounded text-micro font-extrabold uppercase ${(ord.side || "").toLowerCase() === "buy" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"}`}>
                                                                     {ord.side?.toUpperCase()}
                                                                 </span>
-                                                                <span className="font-bold text-xs text-fg">{ord.symbol} {ord.strike} {ord.optRight}</span>
+                                                                <span className="font-bold text-xs text-fg">{ord.optRight === "FUT" ? `${ord.symbol} FUT` : `${ord.symbol} ${ord.strike} ${ord.optRight}`}</span>
                                                             </div>
                                                             <span className={`px-2 py-0.5 rounded text-micro font-bold ${ord.status === "EXECUTED" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : ord.status === "PENDING" ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300" : "bg-surface-raised text-fg-muted"}`}>
                                                                 {ord.status}
@@ -2635,7 +2680,7 @@ export default function PaperTrade() {
                                                         {filtered.map((ord) => (
                                                             <tr key={ord.id} className="hover:bg-surface-hover">
                                                                 <td className="px-3 py-2.5 font-bold">#{String(ord.id).slice(-6)}</td>
-                                                                <td className="px-3 py-2.5 font-sans font-bold text-fg">{ord.symbol} {ord.strike} {ord.optRight}</td>
+                                                                <td className="px-3 py-2.5 font-sans font-bold text-fg">{ord.optRight === "FUT" ? `${ord.symbol} FUT` : `${ord.symbol} ${ord.strike} ${ord.optRight}`}</td>
                                                                 <td className="px-3 py-2.5 text-fg-muted">{ord.order_type || "MARKET"}</td>
                                                                 <td className="px-3 py-2.5 font-sans">
                                                                     <span className={`px-2 py-0.5 rounded text-micro font-bold uppercase ${(ord.side || "").toLowerCase() === "buy" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"}`}>

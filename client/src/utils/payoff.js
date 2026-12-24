@@ -377,16 +377,30 @@ export function computeMarginDetails(legs, spot, symbol, options = {}) {
     let premiumPaid = 0;
     let premiumReceived = 0;
     let totalNakedMargin = 0;
+    let futureMargin = 0;
+    let hasFutures = false;
 
     const longPool = { CE: [], PE: [] };
     const shortPool = { CE: [], PE: [] };
 
     for (const leg of legs) {
         const mult = legMultiplier(leg);
+        const isFut = String(leg.type || "").toUpperCase() === "FUT";
         const cost = (leg.premium || 0) * mult;
         const lotSize = leg.lotSize || 1;
         const qty = leg.qty || leg.lots || 1;
-        const legNotional = spot * lotSize * qty;
+        const legRefPrice = isFut ? (Number(leg.premium) || Number(leg.strike) || spot) : spot;
+        const legNotional = legRefPrice * lotSize * qty;
+
+        if (isFut) {
+            // Futures NEVER exchange upfront option premium — both BUY and SELL block margin.
+            hasFutures = true;
+            const futPct = isCrypto ? cryptoImRate : INDEX_SYMBOLS.has(String(symbol || "").toUpperCase()) ? 0.115 : 0.18;
+            const m = legNotional * futPct;
+            futureMargin += m;
+            totalNakedMargin += m;
+            continue;
+        }
 
         if (leg.action === "buy") {
             premiumPaid += cost;
@@ -407,8 +421,8 @@ export function computeMarginDetails(legs, spot, symbol, options = {}) {
         }
     }
 
-    const hasShort = legs.some((l) => l.action === "sell");
-    if (!hasShort) {
+    const hasShortOption = legs.some((l) => String(l.type || "").toUpperCase() !== "FUT" && l.action === "sell");
+    if (!hasShortOption && !hasFutures) {
         const roundPrecision = isCrypto ? 10000 : 100;
         const fundsReq = Math.round(premiumPaid * roundPrecision) / roundPrecision;
         return {
@@ -521,12 +535,14 @@ export function computeMarginDetails(legs, spot, symbol, options = {}) {
     const peTotal = spreadMargins.PE + unhedgedPe;
 
     const crossOverFactor = anyHedgeMatched ? 0.08 : 0.15;
-    const totalEstMargin = anyHedgeMatched
-        ? Math.max(ceTotal, peTotal) + Math.min(ceTotal, peTotal) * crossOverFactor
-        : totalNakedMargin;
+    const optionsMargin =
+        ceTotal > 0 || peTotal > 0
+            ? Math.max(ceTotal, peTotal) + Math.min(ceTotal, peTotal) * crossOverFactor
+            : 0;
+    const totalEstMargin = optionsMargin + futureMargin;
 
     const netPremium = premiumReceived - premiumPaid;
-    const marginBenefit = anyHedgeMatched ? Math.max(0, totalNakedMargin - totalEstMargin) : 0;
+    const marginBenefit = Math.max(0, totalNakedMargin - totalEstMargin);
 
     // Funds Required matches broker & Delta Exchange requirements (Margin blocked for short legs + net debit if applicable)
     const fundsRequired = Math.max(

@@ -9,8 +9,65 @@ const optionChainService = require("../services/optionChainService");
 const marketCache = require("../services/marketCache");
 const instrumentMaster = require("../services/instrumentMaster");
 const lotSizeHistoryService = require("../services/lotSizeHistoryService");
+const upstoxOptionChainService = require("../services/upstoxOptionChainService");
 const { pool } = require("../config/db");
 const { marketHours } = require("../utils/marketUtils");
+
+const futuresQuoteCache = new Map(); // symbol -> { at, byExpiry: Map<expiry, { price, oi, lastDate }> }
+const FUTURES_QUOTE_TTL_MS = 3000;
+
+async function fetchLiveFuturesQuotes(symbol, expiries) {
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token || !symbol || !expiries?.length) return null;
+    const sym = String(symbol).toUpperCase();
+    const cached = futuresQuoteCache.get(sym);
+    if (cached && Date.now() - cached.at < FUTURES_QUOTE_TTL_MS) {
+        return cached.byExpiry;
+    }
+    try {
+        const resolved = await Promise.all(
+            expiries.slice(0, 4).map(async (exp) => {
+                const key = await upstoxOptionChainService.resolveFutureInstrumentKey(sym, exp).catch(() => null);
+                return key ? { exp, key } : null;
+            })
+        );
+        const valid = resolved.filter(Boolean);
+        if (!valid.length) return null;
+
+        const res = await fetch(
+            `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(valid.map((x) => x.key).join(","))}`,
+            {
+                headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(4000),
+            }
+        );
+        if (!res.ok) return cached?.byExpiry || null;
+        const json = await res.json().catch(() => null);
+        const entries = Object.values(json?.data || {});
+        const byToken = new Map();
+        for (const e of entries) {
+            if (e?.instrument_token) byToken.set(e.instrument_token, e);
+        }
+        const byExpiry = new Map();
+        const today = instrumentMaster.todayIst();
+        for (const { exp, key } of valid) {
+            const q = byToken.get(key);
+            if (q && Number(q.last_price) > 0) {
+                byExpiry.set(exp, {
+                    price: Number(Number(q.last_price).toFixed(2)),
+                    oi: q.oi != null && Number(q.oi) > 0 ? Number(q.oi) : null,
+                    lastDate: today,
+                });
+            }
+        }
+        if (byExpiry.size > 0) {
+            futuresQuoteCache.set(sym, { at: Date.now(), byExpiry });
+        }
+        return byExpiry;
+    } catch {
+        return cached?.byExpiry || null;
+    }
+}
 
 // Attaches data that's independent of whether the option ROWS came back live
 // or historical: VIX, the nearest future's price, lot size (all read from
@@ -282,6 +339,31 @@ async function withMarketExtras(payload, displaySymbol) {
         futures.sort((a, b) => a.expiry.localeCompare(b.expiry));
     } catch (err) {
         console.error("[optionChain] instrument-master futures merge failed:", err.message);
+    }
+
+    // Enrich ALL active future contracts (Near, Next, Far) with real live Upstox
+    // LTP + OI so the header FUT button and dropdown always match exactly and
+    // Buy/Sell works for every listed contract (not just the near month).
+    try {
+        const expList = futures.map((f) => f.expiry).filter(Boolean);
+        const liveFutMap = await fetchLiveFuturesQuotes(displaySymbol, expList);
+        if (liveFutMap && liveFutMap.size > 0) {
+            for (const f of futures) {
+                const lq = liveFutMap.get(f.expiry);
+                if (lq) {
+                    f.price = lq.price;
+                    if (lq.oi != null) f.oi = lq.oi;
+                    f.lastDate = lq.lastDate;
+                }
+            }
+            const firstWithPrice = futures.find((f) => f.price != null);
+            if (firstWithPrice) {
+                futurePrice = firstWithPrice.price;
+                futureExpiry = firstWithPrice.expiry;
+            }
+        }
+    } catch (err) {
+        console.error("[optionChain] Upstox live futures enrichment failed:", err.message);
     }
 
     return {

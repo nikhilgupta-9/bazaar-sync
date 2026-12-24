@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 // Responsive across Mobile, Tablet, and Desktop with a
 // product catalog, market analytics links, dynamic admin-managed social links, and clean emerald branding.
 
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
     FaWhatsapp,
     FaTelegram,
@@ -26,7 +26,8 @@ const PRODUCTS = [
     { to: "/strategy-builder", label: "Strategy Builder", badge: "Live" },
     { to: "/simulator", label: "Option Backtesting Engine", badge: "Tick Replay" },
     { to: "/option-chain", label: "Live Option Chain Matrix", badge: "Realtime" },
-    { to: "/paper-trade", label: "Virtual Paper Trading", badge: "₹50k Virtual" },
+    { to: "/paper-trade", label: "Virtual Paper Trading", badge: "₹1L Free Trial" },
+    { to: "/algo-trading", label: "ORB Ratio Algo Trading", badge: "New" },
     { to: "/historical-chart", label: "Historical Contract Charts", badge: "1-Min" },
     { to: "/expected-move", label: "Expected Premium Move", badge: "IV-Based" },
 ];
@@ -80,6 +81,8 @@ const DEFAULT_SOCIAL_LINKS = [
 ];
 
 export default function Footer() {
+    const location = useLocation();
+    const hasMobileBottomNav = location.pathname.startsWith("/paper-trade");
     const [socialLinks, setSocialLinks] = useState(DEFAULT_SOCIAL_LINKS);
     const [copyrightText, setCopyrightText] = useState(null);
 
@@ -107,87 +110,87 @@ export default function Footer() {
     }, []);
 
     return (
-        <footer className="border-t border-gray-300 bg-white text-gray-800 dark:border-gray-700 dark:bg-[#070c14] dark:text-gray-100 transition-colors">
+        <footer className="border-t border-line bg-surface text-fg transition-colors">
             {/* Top Value Proposition Highlights Bar */}
-            <div className="w-full border-b border-gray-300 bg-gray-50 py-6 px-4 sm:px-8 lg:px-12 dark:border-gray-700/80 dark:bg-[#0c1422]">
-                <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-                    <div className="flex items-center gap-3.5">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/50 dark:border-emerald-700/50 dark:text-emerald-400 shadow-xs">
-                            <FiTrendingUp size={22} />
+            <div className="w-full border-b border-line bg-surface-muted py-4 px-4 sm:px-6 lg:px-10">
+                <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+                    <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-up border border-emerald-500/25">
+                            <FiTrendingUp size={17} />
                         </div>
-                        <div>
-                            <div className="text-sm sm:text-base font-bold text-gray-950 dark:text-white">Real-Time NSE Stream</div>
-                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-100">Live ticks &amp; option Greeks</div>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-3.5">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/50 dark:border-emerald-700/50 dark:text-emerald-400 shadow-xs">
-                            <FiCpu size={22} />
-                        </div>
-                        <div>
-                            <div className="text-sm sm:text-base font-bold text-gray-950 dark:text-white">0-Latency Backtesting</div>
-                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-100">Historical minute replay</div>
+                        <div className="min-w-0">
+                            <div className="text-xs font-bold text-fg leading-snug">Real-Time NSE Stream</div>
+                            <div className="text-[11px] text-fg-muted leading-snug">Live ticks &amp; option Greeks</div>
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-3.5">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/50 dark:border-emerald-700/50 dark:text-emerald-400 shadow-xs">
-                            <FiShield size={22} />
+                    <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-up border border-emerald-500/25">
+                            <FiCpu size={17} />
                         </div>
-                        <div>
-                            <div className="text-sm sm:text-base font-bold text-gray-950 dark:text-white">Risk-Free Paper Trading</div>
-                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-100">Live forward execution</div>
+                        <div className="min-w-0">
+                            <div className="text-xs font-bold text-fg leading-snug">0-Latency Backtesting</div>
+                            <div className="text-[11px] text-fg-muted leading-snug">Historical minute replay</div>
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-3.5">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 dark:bg-emerald-950/50 dark:border-emerald-700/50 dark:text-emerald-400 shadow-xs">
-                            <FiCheckCircle size={22} />
+                    <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-up border border-emerald-500/25">
+                            <FiShield size={17} />
                         </div>
-                        <div>
-                            <div className="text-sm sm:text-base font-bold text-gray-950 dark:text-white">Indian Market Focus</div>
-                            <div className="text-sm sm:text-base font-medium text-gray-700 dark:text-gray-100">NIFTY, BANKNIFTY &amp; 200+ F&amp;O</div>
+                        <div className="min-w-0">
+                            <div className="text-xs font-bold text-fg leading-snug">Risk-Free Paper Trading</div>
+                            <div className="text-[11px] text-fg-muted leading-snug">Live forward execution</div>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-up border border-emerald-500/25">
+                            <FiCheckCircle size={17} />
+                        </div>
+                        <div className="min-w-0">
+                            <div className="text-xs font-bold text-fg leading-snug">Indian Market Focus</div>
+                            <div className="text-[11px] text-fg-muted leading-snug">NIFTY, BANKNIFTY &amp; 200+ F&amp;O</div>
                         </div>
                     </div>
                 </div>
             </div>
 
             {/* Main Navigation Matrix */}
-            <div className="w-full px-4 pt-12 pb-5 sm:px-8 lg:px-12">
-                <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-5">
+            <div className={`w-full px-4 pt-8 sm:px-6 lg:px-10 ${hasMobileBottomNav ? "pb-[calc(5rem+env(safe-area-inset-bottom))] xl:pb-5" : "pb-5"}`}>
+                <div className="grid grid-cols-2 gap-x-6 gap-y-7 sm:grid-cols-2 lg:grid-cols-5 lg:gap-8">
                     {/* Brand & Mission Column */}
-                    <div className="lg:col-span-2 space-y-4">
+                    <div className="col-span-2 space-y-3">
                         <Logo showTagline />
-                        <p className="text-sm sm:text-base leading-relaxed text-gray-800 dark:text-gray-100 max-w-md font-normal">
+                        <p className="text-xs leading-relaxed text-fg-muted max-w-sm">
                             Bazaar Sync is India&apos;s premier options analytics, strategy building, and tick-by-tick backtesting platform. Designed for retail and institutional traders to simulate, analyze, and master derivatives markets with precision.
                         </p>
 
-                        <div className="pt-2 flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
-                            <span className="flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 font-bold text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-700/50 dark:text-emerald-300 shadow-xs">
+                        <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 font-semibold text-up">
                                 <span>🇮🇳</span> Made with precision in India
                             </span>
-                            <span className="rounded-full bg-gray-100 border border-gray-200 dark:border-gray-700 dark:bg-gray-800/90 px-3.5 py-1.5 text-xs font-bold text-gray-700 dark:text-gray-200 shadow-xs">
+                            <span className="rounded-full bg-surface-raised border border-line px-2.5 py-1 font-semibold text-fg-muted">
                                 Real-Time Market Feed
                             </span>
                         </div>
                     </div>
 
                     {/* Column 2: Products */}
-                    <div>
-                        <h3 className="text-sm font-bold uppercase tracking-wider text-gray-900 dark:text-white mb-4">
+                    <div className="col-span-2 sm:col-span-1">
+                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-fg mb-3">
                             Derivatives Tools
                         </h3>
-                        <ul className="space-y-3 text-sm sm:text-base">
+                        <ul className="space-y-2 text-xs">
                             {PRODUCTS.map((p) => (
                                 <li key={p.to}>
                                     <Link
                                         to={p.to}
-                                        className="group flex items-center justify-between text-gray-800 hover:text-emerald-600 dark:text-gray-100 dark:hover:text-emerald-400 font-medium transition"
+                                        className="group flex items-center justify-between gap-2 text-fg-muted hover:text-up font-medium transition"
                                     >
-                                        <span>{p.label}</span>
+                                        <span className="leading-snug">{p.label}</span>
                                         {p.badge && (
-                                            <span className="ml-2 shrink-0 whitespace-nowrap rounded-md bg-emerald-50 px-2 py-0.5 text-[0.7rem] font-bold text-emerald-700 border border-emerald-300 dark:bg-emerald-950/90 dark:border-emerald-600/60 dark:text-emerald-300 group-hover:bg-emerald-600 group-hover:text-white transition">
+                                            <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-up border border-emerald-500/25 group-hover:bg-emerald-600 group-hover:text-white transition">
                                                 {p.badge}
                                             </span>
                                         )}
@@ -198,16 +201,16 @@ export default function Footer() {
                     </div>
 
                     {/* Column 3: Equity Analytics */}
-                    <div>
-                        <h3 className="text-sm font-bold uppercase tracking-wider text-gray-900 dark:text-white mb-4">
+                    <div className="col-span-1">
+                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-fg mb-3">
                             Market Analytics
                         </h3>
-                        <ul className="space-y-3 text-sm sm:text-base">
+                        <ul className="space-y-2 text-xs">
                             {EQUITY_ANALYTICS.map((item) => (
                                 <li key={item.to}>
                                     <Link
                                         to={item.to}
-                                        className="text-gray-800 hover:text-emerald-600 dark:text-gray-100 dark:hover:text-emerald-400 font-medium transition block"
+                                        className="text-fg-muted hover:text-up font-medium transition block leading-snug"
                                     >
                                         {item.label}
                                     </Link>
@@ -217,16 +220,16 @@ export default function Footer() {
                     </div>
 
                     {/* Column 4: Platform & Legal */}
-                    <div>
-                        <h3 className="text-sm font-bold uppercase tracking-wider text-gray-900 dark:text-white mb-4">
+                    <div className="col-span-1">
+                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-fg mb-3">
                             Platform &amp; Legal
                         </h3>
-                        <ul className="space-y-3 text-sm sm:text-base">
+                        <ul className="space-y-2 text-xs">
                             {COMPANY_LINKS.map((item) => (
                                 <li key={item.to}>
                                     <Link
                                         to={item.to}
-                                        className="text-gray-800 hover:text-emerald-600 dark:text-gray-100 dark:hover:text-emerald-400 font-medium transition block"
+                                        className="text-fg-muted hover:text-up font-medium transition block leading-snug"
                                     >
                                         {item.label}
                                     </Link>
@@ -237,19 +240,19 @@ export default function Footer() {
                 </div>
 
                 {/* Bottom Bar with Copyright, Creator Credits and Social Connect */}
-                <div className="mt-8 flex flex-col items-center justify-between gap-3 border-t border-gray-300 pt-5 text-sm sm:text-base text-gray-800 dark:border-gray-700 dark:text-gray-100 sm:flex-row">
-                    <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 text-center sm:text-left font-medium">
-                        <span className="text-gray-800 dark:text-gray-100">
+                <div className="mt-7 flex flex-col items-center justify-between gap-3 border-t border-line pt-4 text-[11px] text-fg-muted sm:flex-row">
+                    <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2.5 text-center sm:text-left font-medium">
+                        <span>
                             {copyrightText || `© ${new Date().getFullYear()} Bazaar Sync Technologies. All rights reserved.`}
                         </span>
-                        <span className="hidden sm:inline text-gray-400 dark:text-gray-500">•</span>
-                        <span className="text-gray-800 dark:text-gray-100">
+                        <span className="hidden sm:inline text-fg-subtle">•</span>
+                        <span>
                             Designed &amp; Developed by{" "}
                             <a
                                 href="https://nikhilworks.com"
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-semibold transition-colors"
+                                className="text-up hover:underline font-semibold transition-colors"
                             >
                                 Nikhil Works
                             </a>
@@ -257,7 +260,7 @@ export default function Footer() {
                     </div>
 
                     {/* Dynamic Social Media Link Icons */}
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                         {socialLinks
                             .filter((s) => s.active !== false && s.href && s.href.trim() !== "")
                             .map((s) => {
@@ -269,9 +272,9 @@ export default function Footer() {
                                         target="_blank"
                                         rel="noreferrer"
                                         title={s.label}
-                                        className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-300 bg-gray-50 text-gray-700 hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:border-emerald-400 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-300 transition-all shadow-xs"
+                                        className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface-raised text-fg-muted hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-up transition-all"
                                     >
-                                        <Icon size={15} />
+                                        <Icon size={13} />
                                     </a>
                                 );
                             })}

@@ -149,7 +149,7 @@ function SymbolOption({ sym, active, isFav, onPick, onToggleFav, disabled = fals
                 </div>
             </div>
             {disabled ? (
-                <span className="px-1.5 py-0.5 text-[0.5625rem] font-bold uppercase text-gray-400 border border-gray-300 dark:border-white/10 rounded shrink-0">
+                <span className="px-1.5 py-0.5 text-[0.5625rem] font-bold uppercase text-gray-400 border border-line rounded shrink-0">
                     Soon
                 </span>
             ) : (
@@ -193,8 +193,8 @@ function SymbolTab({ icon: Icon, label, count, active, onClick }) {
 /** Labelled group header used only while a search query is active (spans every category at once, so tabs don't apply). */
 function SymbolCategoryGroup({ icon: Icon, label, children }) {
     return (
-        <div className="border-b border-gray-100 dark:border-white/5 last:border-b-0">
-            <div className="flex items-center gap-2 px-3 py-1.5 text-[0.6875rem] font-extrabold text-gray-500 dark:text-gray-400">
+        <div className="border-b border-line/70 last:border-b-0">
+            <div className="flex items-center gap-2 px-3 py-1.5 text-[0.6875rem] font-extrabold text-fg-muted">
                 <Icon size={12} className="shrink-0" />
                 <span>{label}</span>
             </div>
@@ -225,9 +225,9 @@ function legFromRow(row, right, action, expiry, lotSize) {
 
 function Stat({ label, value, tone, hint }) {
     return (
-        <div title={hint} className="border-b border-gray-100 dark:border-white/5 pb-2 last:border-0 last:pb-0">
+        <div title={hint} className="border-b border-line/70 pb-2 last:border-0 last:pb-0">
             <div className="text-xs font-medium text-gray-400 dark:text-gray-400 uppercase tracking-wider">{label}</div>
-            <div className={`text-sm font-bold tabular-nums mt-0.5 ${tone === "positive" ? "text-emerald-600 dark:text-emerald-400" : tone === "negative" ? "text-rose-600 dark:text-rose-400" : "text-gray-800 dark:text-gray-100"}`}>
+            <div className={`text-sm font-bold tabular-nums mt-0.5 ${tone === "positive" ? "text-emerald-600 dark:text-emerald-400" : tone === "negative" ? "text-rose-600 dark:text-rose-400" : "text-fg"}`}>
                 {value}
             </div>
         </div>
@@ -256,8 +256,8 @@ function IconTip({ label, children }) {
 
 function OptionChainSkeleton({ columns }) {
     return (
-        <div className="rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-xs overflow-hidden animate-pulse">
-            <div className="p-2 border-b border-gray-100 dark:border-white/10 flex items-center justify-between bg-gray-50/50 dark:bg-surface-muted/50">
+        <div className="rounded-[5px] border border-line bg-surface shadow-xs overflow-hidden animate-pulse">
+            <div className="p-2 border-b border-line flex items-center justify-between bg-gray-50/50 dark:bg-surface-muted/50">
                 <div className="flex gap-1.5">
                     <div className="h-5 w-9 bg-gray-200 dark:bg-gray-800 rounded-[5px]" />
                     <div className="h-5 w-9 bg-gray-200 dark:bg-gray-800 rounded-[5px]" />
@@ -267,18 +267,18 @@ function OptionChainSkeleton({ columns }) {
                 <div className="h-3.5 w-16 bg-gray-200 dark:bg-gray-800 rounded-[5px]" />
             </div>
             <table className="w-full border-collapse text-xs">
-                <thead className="bg-gray-50 dark:bg-surface-muted border-b border-gray-200 dark:border-white/10">
+                <thead className="bg-gray-50 dark:bg-surface-muted border-b border-line">
                     <tr>
                         {columns.callDelta && <th className="px-1.5 py-2 text-center text-gray-400 w-[13%]">CallΔ</th>}
                         <th className="px-1.5 py-2 text-right text-gray-400 w-[15%]">LTP</th>
                         {columns.oi && <th className="px-1.5 py-2 text-right text-gray-400 w-[18%]">OI</th>}
-                        <th className="py-2 text-center text-gray-700 dark:text-gray-200 bg-gray-100/80 dark:bg-surface-muted w-[16%] border-x border-gray-200 dark:border-white/10">Strike</th>
+                        <th className="py-2 text-center text-fg bg-gray-100/80 dark:bg-surface-muted w-[16%] border-x border-line">Strike</th>
                         {columns.oi && <th className="px-1.5 py-2 text-left text-gray-400 w-[18%]">OI</th>}
                         <th className="px-1.5 py-2 text-left text-gray-400 w-[18%]">LTP</th>
                         {columns.putDelta && <th className="px-1.5 py-2 text-center text-gray-400 w-[10%]">PutΔ</th>}
                     </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-white/5">
+                <tbody className="divide-y divide-line/70">
                     {Array.from({ length: 14 }).map((_, i) => {
                         const isAtm = i === 6 || i === 7;
                         return (
@@ -296,7 +296,7 @@ function OptionChainSkeleton({ columns }) {
                                         <div className="h-2.5 bg-gray-200 dark:bg-gray-800 rounded-[5px] ml-auto" style={{ width: `${30 + (i * 9) % 60}%` }} />
                                     </td>
                                 )}
-                                <td className="py-2 text-center border-x border-gray-100 dark:border-white/10 bg-gray-50/50 dark:bg-surface-muted/80">
+                                <td className="py-2 text-center border-x border-line bg-gray-50/50 dark:bg-surface-muted/80">
                                     <div className={`h-3.5 w-12 rounded-[5px] mx-auto ${isAtm ? "bg-emerald-300 dark:bg-emerald-800/80" : "bg-gray-300 dark:bg-gray-700"}`} />
                                 </td>
                                 {columns.oi && (
@@ -1121,10 +1121,10 @@ export default function StrategyBuilder() {
     return (
         <div
             ref={containerRef}
-            className={`w-full max-w-[1920px] mx-auto px-2 sm:px-3 lg:px-4 pt-1.5 pb-3 text-gray-900 dark:text-gray-100 transition-colors flex-1 flex flex-col overflow-x-hidden ${
+            className={`w-full max-w-[1920px] mx-auto px-2 sm:px-3 lg:px-4 pt-1.5 pb-3 text-fg transition-colors flex-1 flex flex-col overflow-x-hidden ${
                 isFullscreen
-                    ? "fixed inset-0 z-50 bg-[#f8fafc] dark:bg-[#070a11] overflow-y-auto p-2 sm:p-3"
-                    : "bg-gray-50/40 dark:bg-[#070a11] min-h-screen"
+                    ? "fixed inset-0 z-50 bg-page overflow-y-auto p-2 sm:p-3"
+                    : "bg-page min-h-screen"
             }`}
         >
             {/* Minimal & Compact Top Control Bar — a 3-column grid on sm+ so
@@ -1135,7 +1135,7 @@ export default function StrategyBuilder() {
                 {/* Left: Symbol Picker + Expiry */}
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 justify-self-start">
                     {/* Unified Symbol Pill Container (StockMojo style) */}
-                    <div className="flex items-center h-8 rounded-[5px] border border-gray-300 dark:border-white/10 bg-white dark:bg-surface px-1.5 shadow-xs relative">
+                    <div className="flex items-center h-8 rounded-[5px] border border-line bg-surface px-1.5 shadow-xs relative">
                         <span className="w-5 h-5 rounded-full bg-gray-800 text-white flex items-center justify-center text-micro font-bold mr-1.5 shadow-xs shrink-0">
                             {data?.lotSize || 50}
                         </span>
@@ -1156,13 +1156,13 @@ export default function StrategyBuilder() {
                                     return opening;
                                 });
                             }}
-                            className="font-bold text-xs text-gray-900 dark:text-white flex items-center gap-1.5 cursor-pointer pr-1 transition hover:text-blue-600"
+                            className="font-bold text-xs text-fg flex items-center gap-1.5 cursor-pointer pr-1 transition hover:text-blue-600"
                         >
                             <SymbolLogo symbol={symbol} size="xs" />
                             <span>{symbol}</span>
                             <span className="text-micro text-gray-400">▾</span>
                         </button>
-                        <div className="flex items-center border-l border-gray-200 dark:border-white/10 ml-0.5 pl-0.5">
+                        <div className="flex items-center border-l border-line ml-0.5 pl-0.5">
                             <button
                                 onClick={() => cycleSymbol(-1)}
                                 disabled={favorites.length < 2}
@@ -1184,14 +1184,14 @@ export default function StrategyBuilder() {
                         {pickerOpen && (
                             <>
                                 <div className="fixed inset-0 z-40" onClick={() => setPickerOpen(false)} />
-                                <div className="absolute left-0 top-full z-50 mt-1 w-96 max-h-96 overflow-y-auto rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-2xl text-xs text-gray-800 dark:text-gray-100">
-                                    <div className="sticky top-0 z-20 border-b border-gray-100 dark:border-white/10 bg-white dark:bg-surface p-2">
+                                <div className="absolute left-0 top-full z-50 mt-1 w-[min(24rem,calc(100vw-1rem))] max-h-96 overflow-y-auto rounded-[5px] border border-line bg-surface shadow-2xl text-xs text-fg">
+                                    <div className="sticky top-0 z-20 border-b border-line bg-surface p-2">
                                         <input
                                             autoFocus
                                             value={pickerQuery}
                                             onChange={(e) => setPickerQuery(e.target.value)}
                                             placeholder="Search symbol…"
-                                            className="w-full rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface-muted text-gray-900 dark:text-white px-2.5 py-1 text-xs outline-none focus:border-emerald-500"
+                                            className="w-full rounded-[5px] border border-line bg-surface-muted text-fg px-2.5 py-1 text-xs outline-none focus:border-emerald-500"
                                         />
                                     </div>
                                     {pickerQuery ? (
@@ -1223,7 +1223,7 @@ export default function StrategyBuilder() {
                                         </>
                                     ) : (
                                         <>
-                                            <div className="sticky top-[41px] z-10 flex border-b border-gray-100 dark:border-white/10 bg-white dark:bg-surface">
+                                            <div className="sticky top-[41px] z-10 flex border-b border-line bg-surface">
                                                 <SymbolTab icon={FiTrendingUp} label="Index" count={symbolList.indices.length} active={expandedCategory === "index"} onClick={() => toggleCategory("index")} />
                                                 <SymbolTab icon={FiDroplet} label="MCX" count={(symbolList.mcx?.length ? symbolList.mcx : MCX_SYMBOLS).length} active={expandedCategory === "mcx"} onClick={() => toggleCategory("mcx")} />
                                                 <SymbolTab icon={FiBriefcase} label="Stocks" count={symbolList.stocks.length} active={expandedCategory === "stocks"} onClick={() => toggleCategory("stocks")} />
@@ -1280,7 +1280,7 @@ export default function StrategyBuilder() {
                         {/* Saved Button (White pill with folder) */}
                         <button
                             onClick={() => setSavedOpen(true)}
-                            className="flex items-center h-8 px-3 text-xs gap-1.5 whitespace-nowrap transition-colors bg-white dark:bg-surface text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 border border-gray-300 dark:border-white/10 font-bold rounded-[5px] shadow-xs cursor-pointer"
+                            className="flex items-center h-8 px-3 text-xs gap-1.5 whitespace-nowrap transition-colors bg-surface text-fg hover:bg-surface-hover border border-line font-bold rounded-[5px] shadow-xs cursor-pointer"
                         >
                             <FiFolder size={13} className="text-gray-400" />
                             <span>Saved</span>
@@ -1299,8 +1299,8 @@ export default function StrategyBuilder() {
                 </div>
 
                 {/* Right: Clock, feed status & Full Screen (SPOT / VIX / FUT live in the chain panel) */}
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 justify-end sm:justify-self-end">
-                    <div className="flex items-center gap-1.5 h-8 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface px-2.5 text-xs font-semibold text-gray-700 dark:text-gray-200 shadow-xs">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 justify-between sm:justify-end sm:justify-self-end">
+                    <div className="flex items-center gap-1.5 h-8 rounded-[5px] border border-line bg-surface px-2.5 text-xs font-semibold text-fg shadow-xs">
                         <FiClock className="text-gray-400" size={13} />
                         <span className="tabular-nums font-mono text-label">
                             {formatStockMojoDateTime(currentTime)}
@@ -1314,7 +1314,7 @@ export default function StrategyBuilder() {
                                 LIVE
                             </span>
                         ) : (
-                            <span className="flex items-center gap-1 h-8 rounded-[5px] bg-gray-100 dark:bg-white/5 border border-gray-200 dark:border-white/10 px-2 text-label font-semibold text-gray-600 dark:text-gray-400">
+                            <span className="flex items-center gap-1 h-8 rounded-[5px] bg-surface-raised border border-line px-2 text-label font-semibold text-fg-muted">
                                 <span>◈</span>
                                 <span>SNAPSHOT</span>
                             </span>
@@ -1347,7 +1347,7 @@ export default function StrategyBuilder() {
                             className={`shrink-0 rounded-[5px] px-3 py-1.5 text-xs font-bold transition-all ${
                                 mobileView === key
                                     ? "bg-emerald-600 text-white shadow-xs"
-                                    : "bg-white dark:bg-surface border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
+                                    : "bg-surface border border-line text-fg-muted hover:bg-surface-hover"
                             }`}
                         >
                             {label}
@@ -1366,14 +1366,14 @@ export default function StrategyBuilder() {
                         to do nothing. Rounded corners instead come from the
                         border-radius on this div plus rounded-b-[5px] on the
                         last row below. */}
-                    <div className="mb-2 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-xs flex flex-col">
+                    <div className="mb-2 rounded-[5px] border border-line bg-surface shadow-xs flex flex-col">
                         {/* Row 1: SPOT / VIX / FUT + Hide Chain */}
-                        <div className="flex items-center justify-between gap-2 rounded-t-[5px] px-3 py-2 border-b border-gray-100 dark:border-white/5 text-xs">
+                        <div className="flex items-center justify-between gap-2 rounded-t-[5px] px-3 py-2 border-b border-line/70 text-xs">
                             {data ? (
                                 <div className="flex flex-wrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1">
                                     <div>
-                                        <span className="text-gray-600 dark:text-gray-400 font-semibold text-label">SPOT: </span>
-                                        <span className="font-mono font-bold text-gray-900 dark:text-white tabular-nums">{formatPrice(data.spotPrice)}</span>
+                                        <span className="text-fg-muted font-semibold text-label">SPOT: </span>
+                                        <span className="font-mono font-bold text-fg tabular-nums">{formatPrice(data.spotPrice)}</span>
                                         {data.spotChangePercent != null && (
                                             <span className={`ml-1 font-mono font-extrabold tabular-nums text-label ${data.spotChangePercent >= 0 ? "text-up" : "text-down"}`}>
                                                 {formatPercent(data.spotChangePercent)}
@@ -1382,8 +1382,8 @@ export default function StrategyBuilder() {
                                     </div>
                                     <div className="h-3 w-px bg-gray-200 dark:bg-white/10" />
                                     <div>
-                                        <span className="text-gray-600 dark:text-gray-400 font-semibold text-label">VIX: </span>
-                                        <span className="font-mono font-bold text-gray-900 dark:text-white tabular-nums">
+                                        <span className="text-fg-muted font-semibold text-label">VIX: </span>
+                                        <span className="font-mono font-bold text-fg tabular-nums">
                                             {data.vix != null ? Number(data.vix).toFixed(2) : "—"}
                                         </span>
                                         {data.vixChangePercent != null && (
@@ -1397,17 +1397,11 @@ export default function StrategyBuilder() {
                                     </div>
                                     {data.futurePrice != null && (
                                         <>
-                                            <div className="h-3 w-px bg-gray-200 dark:bg-white/10" />
+                                            <div className="hidden sm:block h-3 w-px bg-gray-200 dark:bg-white/10" />
                                             <div
                                                 className="relative"
                                                 ref={futureDropdownRef}
-                                                onMouseLeave={() => setFutureDropdownOpen(false)}
                                             >
-                                                {/* No inline Buy/Sell/Chart here for the nearest contract —
-                                                    those live only inside the dropdown below (marked "Near"),
-                                                    per 2026-11-09 request: click to open the dropdown, every
-                                                    contract's actions (including the nearest) only there. Also
-                                                    closes on mouse-leave (2026-11-09), not just outside-click. */}
                                                 <button
                                                     type="button"
                                                     onClick={() => setFutureDropdownOpen((prev) => !prev)}
@@ -1418,11 +1412,11 @@ export default function StrategyBuilder() {
                                                     }`}
                                                     title="Click to view all Future contracts"
                                                 >
-                                                    <span className="text-gray-900 font-semibold text-label">
+                                                    <span className="text-fg-muted font-semibold text-label">
                                                         FUT {data.futureExpiry || data.selectedExpiry ? `(${formatExpiryShort(data.futureExpiry || data.selectedExpiry)})` : ""}{" "}
                                                     </span>
-                                                    <span className="font-mono font-bold text-gray-900 dark:text-white tabular-nums">
-                                                        {formatPrice(data.futurePrice)}
+                                                    <span className="font-mono font-bold text-fg tabular-nums">
+                                                        {formatPrice(futuresList[0]?.price ?? data.futurePrice)}
                                                     </span>
                                                     <FiChevronDown
                                                         size={13}
@@ -1430,16 +1424,12 @@ export default function StrategyBuilder() {
                                                     />
                                                 </button>
 
-                                                {/* Futures Dropdown Popover — `pt-1.5` (not `mt-1.5`) on the
-                                                    outer wrapper so the hoverable hit-area bridges the visual
-                                                    gap with no dead zone; a mouse moving straight down from the
-                                                    button to the card no longer crosses empty space and
-                                                    triggers the wrapper's onMouseLeave prematurely. */}
+                                                {/* Futures Dropdown Popover — right-aligned on desktop so it stays inside the option chain panel */}
                                                 {futureDropdownOpen && (
-                                                    <div className="absolute top-full left-0 pt-1.5 z-50 w-72 sm:w-80">
-                                                    <div className="rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-xl p-2.5">
-                                                        <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-gray-100 dark:border-white/5">
-                                                            <span className="text-micro font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+                                                    <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-auto sm:top-full mt-1.5 sm:mt-0 sm:pt-1.5 z-50 sm:w-80">
+                                                    <div className="rounded-[5px] border border-line bg-surface shadow-xl p-2.5">
+                                                        <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-line/70">
+                                                            <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
                                                                 {symbol} Futures Contracts
                                                             </span>
                                                             <span className="text-micro font-semibold text-gray-400">
@@ -1460,12 +1450,12 @@ export default function StrategyBuilder() {
                                                                         className={`group/futitem flex items-center justify-between p-1.5 rounded-[5px] transition border ${
                                                                             futLeg
                                                                                 ? "bg-blue-50 dark:bg-blue-950/40 border-blue-100 dark:border-blue-900/40 font-semibold"
-                                                                                : "border-transparent hover:bg-gray-50 dark:hover:bg-white/[0.04] hover:border-gray-100 dark:hover:border-white/5"
+                                                                                : "border-transparent hover:bg-surface-hover hover:border-gray-100 dark:hover:border-white/5"
                                                                         }`}
                                                                     >
                                                                         <div className="flex flex-col min-w-0">
                                                                             <div className="flex items-center gap-1.5">
-                                                                                <span className="text-xs font-bold text-gray-900 dark:text-white">
+                                                                                <span className="text-xs font-bold text-fg">
                                                                                     {fut.expiry ? formatExpiryShort(fut.expiry) : `Contract ${idx + 1}`}
                                                                                 </span>
                                                                                 {fut.expiry && (
@@ -1489,10 +1479,10 @@ export default function StrategyBuilder() {
                                                                         {futLeg ? (
                                                                             <div className="flex flex-col items-end gap-0.5">
                                                                                 <div className="flex items-center gap-1">
-                                                                                    <span className={`text-micro font-bold px-1 rounded-full border bg-white dark:bg-surface-muted leading-tight ${futLeg.action === "buy" ? "border-emerald-600 text-emerald-600" : "border-rose-600 text-rose-600"}`}>
+                                                                                    <span className={`text-micro font-bold px-1 rounded-full border bg-surface-muted leading-tight ${futLeg.action === "buy" ? "border-emerald-600 text-emerald-600" : "border-rose-600 text-rose-600"}`}>
                                                                                         {futLeg.action === "buy" ? `+${futLeg.qty}` : `-${futLeg.qty}`}
                                                                                     </span>
-                                                                                    <span className="font-mono font-bold text-xs tabular-nums text-gray-900 dark:text-white">
+                                                                                    <span className="font-mono font-bold text-xs tabular-nums text-fg">
                                                                                         {formatPrice(fut.price)}
                                                                                     </span>
                                                                                     <button
@@ -1527,10 +1517,10 @@ export default function StrategyBuilder() {
                                                                             </div>
                                                                         ) : (
                                                                             <div className="flex items-center gap-2">
-                                                                                <span className="font-mono font-bold text-xs tabular-nums text-gray-900 dark:text-white">
+                                                                                <span className="font-mono font-bold text-xs tabular-nums text-fg">
                                                                                     {formatPrice(fut.price)}
                                                                                 </span>
-                                                                                <div className="invisible group-hover/futitem:visible flex items-center gap-1">
+                                                                                <div className="flex items-center gap-1">
                                                                                     <button
                                                                                         disabled={fut.price == null}
                                                                                         onClick={() => {
@@ -1563,7 +1553,7 @@ export default function StrategyBuilder() {
                                                                                             });
                                                                                             setFutureDropdownOpen(false);
                                                                                         }}
-                                                                                        className="rounded-[4px] border border-gray-300 dark:border-white/10 hover:border-blue-500 text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 px-1 py-0.5 text-micro font-extrabold transition-colors cursor-pointer flex items-center justify-center"
+                                                                                        className="rounded-[4px] border border-line hover:border-blue-500 text-fg-muted hover:text-blue-600 dark:hover:text-blue-400 px-1 py-0.5 text-micro font-extrabold transition-colors cursor-pointer flex items-center justify-center"
                                                                                         title={`View ${fut.expiry} Future Chart in TradingView`}
                                                                                     >
                                                                                         <FiBarChart2 size={11} />
@@ -1611,7 +1601,7 @@ export default function StrategyBuilder() {
                                                 className={`shrink-0 rounded-[5px] px-2.5 py-1 text-label font-semibold transition cursor-pointer ${
                                                     exp === data.selectedExpiry
                                                         ? "bg-blue-600 dark:bg-blue-500 text-white shadow-xs font-bold"
-                                                        : "bg-white dark:bg-surface border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10"
+                                                        : "bg-surface border border-line text-fg-muted hover:bg-surface-hover"
                                                 }`}
                                             >
                                                 {formatExpiryShort(exp)} ({daysUntilExpiry(exp)}d)
@@ -1625,7 +1615,7 @@ export default function StrategyBuilder() {
                                                 className={`flex items-center gap-1 rounded-[5px] px-2.5 py-1 text-label font-semibold transition cursor-pointer ${
                                                     remainingExpiries.includes(data.selectedExpiry)
                                                         ? "bg-blue-600 dark:bg-blue-500 text-white shadow-xs font-bold"
-                                                        : "bg-white dark:bg-surface border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10"
+                                                        : "bg-surface border border-line text-fg-muted hover:bg-surface-hover"
                                                 }`}
                                             >
                                                 <span>
@@ -1639,7 +1629,7 @@ export default function StrategyBuilder() {
                                             {expiryDropdownOpen && (
                                                 <>
                                                     <div className="fixed inset-0 z-40" onClick={() => setExpiryDropdownOpen(false)} />
-                                                    <div className="absolute left-0 top-full z-50 mt-1 max-h-72 w-48 overflow-y-auto rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-2xl p-1">
+                                                    <div className="absolute left-0 top-full z-50 mt-1 max-h-72 w-48 overflow-y-auto rounded-[5px] border border-line bg-surface shadow-2xl p-1">
                                                         {remainingExpiries.map((exp) => {
                                                             const active = exp === data.selectedExpiry;
                                                             return (
@@ -1652,7 +1642,7 @@ export default function StrategyBuilder() {
                                                                     className={`flex w-full items-center justify-between rounded-[5px] px-2.5 py-1.5 text-left text-xs font-semibold transition cursor-pointer ${
                                                                         active
                                                                             ? "bg-blue-600 dark:bg-blue-500 text-white"
-                                                                            : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10"
+                                                                            : "text-fg-muted hover:bg-surface-hover"
                                                                     }`}
                                                                 >
                                                                     <span>{formatExpiryShort(exp)}</span>
@@ -1667,7 +1657,7 @@ export default function StrategyBuilder() {
                                     )}
                                 </div>
                             ) : (
-                                <div className="text-xs font-bold text-gray-700 dark:text-gray-300">Option Chain</div>
+                                <div className="text-xs font-bold text-fg-muted">Option Chain</div>
                             )}
 
                             {/* ATM jump button removed from beside Settings per user request — strikes-around-ATM count already lives in the Settings popup. */}
@@ -1693,14 +1683,14 @@ export default function StrategyBuilder() {
                                 {settingsOpen && (
                                     <>
                                         <div className="fixed inset-0 z-10" onClick={() => setSettingsOpen(false)} />
-                                        <div className="absolute right-0 top-full z-20 mt-1 w-72 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface text-gray-800 dark:text-gray-100 p-3 shadow-xl text-xs">
+                                        <div className="absolute right-0 top-full z-20 mt-1 w-72 rounded-[5px] border border-line bg-surface text-fg p-3 shadow-xl text-xs">
                                             <div className="mb-3 flex items-center justify-between">
-                                                <span className="font-bold text-gray-800 dark:text-gray-100">Chain Settings</span>
+                                                <span className="font-bold text-fg">Chain Settings</span>
                                                 <span className="text-label text-gray-400">{enabledColumnCount}/{totalColumnCount} columns</span>
                                             </div>
 
                                             <div className="mb-3">
-                                                <div className="mb-1.5 font-semibold text-gray-600 dark:text-gray-400">Strikes Around ATM</div>
+                                                <div className="mb-1.5 font-semibold text-fg-muted">Strikes Around ATM</div>
                                                 <div className="flex flex-wrap gap-1.5">
                                                     {STRIKE_RANGES.map((rng) => (
                                                         <button
@@ -1709,7 +1699,7 @@ export default function StrategyBuilder() {
                                                             className={`rounded-[5px] px-2 py-1 text-label font-bold transition-all cursor-pointer ${
                                                                 strikesAroundAtm === rng.value
                                                                     ? "bg-blue-600 dark:bg-blue-500 text-white shadow-xs"
-                                                                    : "bg-gray-100 dark:bg-white/5 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10"
+                                                                    : "bg-surface-raised text-fg-muted hover:bg-gray-200 dark:hover:bg-white/10"
                                                             }`}
                                                         >
                                                             {rng.label}
@@ -1719,10 +1709,10 @@ export default function StrategyBuilder() {
                                             </div>
 
                                             <div className="mb-3">
-                                                <div className="mb-1.5 font-semibold text-gray-600 dark:text-gray-400">ATM Based On</div>
+                                                <div className="mb-1.5 font-semibold text-fg-muted">ATM Based On</div>
                                                 <div className="flex gap-3">
                                                     {[["spot", "Spot"], ["future", "Future"], ["synth", "Synth Future"]].map(([key, label]) => (
-                                                        <label key={key} className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                        <label key={key} className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                             <input type="radio" name="atmBasis" checked={atmBasis === key} onChange={() => setAtmBasis(key)} />
                                                             {label}
                                                         </label>
@@ -1731,47 +1721,47 @@ export default function StrategyBuilder() {
                                             </div>
 
                                             <label className="mb-3 flex items-center justify-between cursor-pointer">
-                                                <span className="font-semibold text-gray-600 dark:text-gray-400">ATM Distance</span>
+                                                <span className="font-semibold text-fg-muted">ATM Distance</span>
                                                 <input type="checkbox" checked={showAtmDistance} onChange={() => setShowAtmDistance((v) => !v)} />
                                             </label>
 
                                             <div className="mb-3">
-                                                <div className="mb-1.5 font-semibold text-gray-600 dark:text-gray-400">Open Interest</div>
+                                                <div className="mb-1.5 font-semibold text-fg-muted">Open Interest</div>
                                                 <div className="flex gap-3">
-                                                    <label className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                    <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                         <input type="checkbox" checked={columns.oi} onChange={() => toggleColumn("oi")} /> OI
                                                     </label>
-                                                    <label className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                    <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                         <input type="checkbox" checked={columns.lot} onChange={() => toggleColumn("lot")} /> Lot
                                                     </label>
                                                 </div>
                                             </div>
 
                                             <div className="mb-3">
-                                                <div className="mb-1.5 font-semibold text-gray-600 dark:text-gray-400">Delta & IV</div>
+                                                <div className="mb-1.5 font-semibold text-fg-muted">Delta & IV</div>
                                                 <div className="flex gap-3">
-                                                    <label className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                    <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                         <input type="checkbox" checked={columns.callDelta} onChange={() => toggleColumn("callDelta")} /> Call Delta
                                                     </label>
-                                                    <label className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                    <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                         <input type="checkbox" checked={columns.putDelta} onChange={() => toggleColumn("putDelta")} /> Put Delta
                                                     </label>
-                                                    <label className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                    <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                         <input type="checkbox" checked={columns.iv} onChange={() => toggleColumn("iv")} /> IV
                                                     </label>
                                                 </div>
                                             </div>
 
                                             <div className="mb-3">
-                                                <div className="mb-1.5 font-semibold text-gray-600 dark:text-gray-400">Greeks</div>
+                                                <div className="mb-1.5 font-semibold text-fg-muted">Greeks</div>
                                                 <div className="flex gap-3">
-                                                    <label className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                    <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                         <input type="checkbox" checked={columns.theta} onChange={() => toggleColumn("theta")} /> Theta
                                                     </label>
-                                                    <label className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                    <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                         <input type="checkbox" checked={columns.vega} onChange={() => toggleColumn("vega")} /> Vega
                                                     </label>
-                                                    <label className="flex items-center gap-1 text-gray-700 dark:text-gray-300 cursor-pointer">
+                                                    <label className="flex items-center gap-1 text-fg-muted cursor-pointer">
                                                         <input type="checkbox" checked={columns.gamma} onChange={() => toggleColumn("gamma")} /> Gamma
                                                     </label>
                                                 </div>
@@ -1795,9 +1785,9 @@ export default function StrategyBuilder() {
 
                     {data && data.rows && (
                         <div className="relative">
-                        <div ref={chainScrollRef} className="max-h-[82vh] overflow-x-auto overflow-y-auto rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-sm custom-scrollbar">
+                        <div ref={chainScrollRef} className="max-h-[82vh] overflow-x-auto overflow-y-auto rounded-[5px] border border-line bg-surface shadow-sm custom-scrollbar">
                             <table className="w-full min-w-[420px] border-collapse text-xs">
-                                <thead className="sticky top-0 bg-gray-50 dark:bg-surface-muted border-b border-gray-200 dark:border-white/10 z-10 shadow-[0_1px_0_0_rgba(229,231,235,1)] dark:shadow-[0_1px_0_0_rgba(255,255,255,0.05)]">
+                                <thead className="sticky top-0 bg-gray-50 dark:bg-surface-muted border-b border-line z-10 shadow-[0_1px_0_0_rgba(229,231,235,1)] dark:shadow-[0_1px_0_0_rgba(255,255,255,0.05)]">
                                     <tr>
                                         {columns.theta && <th className="px-1.5 py-2 text-center font-semibold text-gray-400 w-[10%]">Theta</th>}
                                         {columns.vega && <th className="px-1.5 py-2 text-center font-semibold text-gray-400 w-[10%]">Vega</th>}
@@ -1807,7 +1797,7 @@ export default function StrategyBuilder() {
                                         <th className="px-1.5 py-2 text-right font-semibold text-gray-400 w-[15%]">LTP</th>
                                         {columns.oi && <th className="px-1.5 py-2 text-right font-semibold text-gray-400 w-[18%]">OI{columns.lot ? " / Lot" : ""}</th>}
                                         <th
-                                            className="py-2 text-center font-bold text-gray-700 dark:text-gray-200 bg-gray-100/80 dark:bg-surface-muted w-[16%] border-x border-gray-200 dark:border-white/10 cursor-pointer select-none"
+                                            className="py-2 text-center font-bold text-fg bg-gray-100/80 dark:bg-surface-muted w-[16%] border-x border-line cursor-pointer select-none"
                                             onClick={() => setStrikeAsc((v) => !v)}
                                             title="Sort strikes"
                                         >
@@ -1887,10 +1877,10 @@ export default function StrategyBuilder() {
                                                     {ceLeg ? (
                                                         <div className="flex flex-col items-end justify-center py-0.5">
                                                             <div className="flex items-center gap-1">
-                                                                <span className={`text-micro font-bold px-1 rounded-full border bg-white dark:bg-surface-muted leading-tight ${ceLeg.action === "buy" ? "border-emerald-600 text-emerald-600" : "border-rose-600 text-rose-600"}`}>
+                                                                <span className={`text-micro font-bold px-1 rounded-full border bg-surface-muted leading-tight ${ceLeg.action === "buy" ? "border-emerald-600 text-emerald-600" : "border-rose-600 text-rose-600"}`}>
                                                                     {ceLeg.action === "buy" ? `+${ceLeg.qty}` : `-${ceLeg.qty}`}
                                                                 </span>
-                                                                <span className="font-bold text-gray-900 dark:text-white tabular-nums text-xs">
+                                                                <span className="font-bold text-fg tabular-nums text-xs">
                                                                     {formatPrice(row.ce?.ltp)}
                                                                 </span>
                                                                 <div className="flex items-center gap-0.5 ml-1">
@@ -1930,18 +1920,18 @@ export default function StrategyBuilder() {
                                                     ) : (
                                                         <>
                                                             {ceNet !== 0 && (
-                                                                <span className={`absolute -top-0.5 right-0.5 z-[1] rounded-full border bg-white dark:bg-surface-muted px-1.5 text-micro font-bold leading-tight ${ceNet > 0 ? "border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400" : "border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400"}`}>
+                                                                <span className={`absolute -top-0.5 right-0.5 z-[1] rounded-full border bg-surface-muted px-1.5 text-micro font-bold leading-tight ${ceNet > 0 ? "border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400" : "border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400"}`}>
                                                                     {ceNet > 0 ? `+${ceNet}` : ceNet}
                                                                 </span>
                                                             )}
-                                                            <span className="text-gray-700 dark:text-gray-200 group-hover/row:invisible">
+                                                            <span className="text-fg group-hover/row:invisible">
                                                                 {formatPrice(row.ce?.ltp)}
                                                                 <StaleBadge stale={ceStale.priceStale} ageMs={ceAge} />
                                                             </span>
-                                                            <div className="invisible group-hover/row:visible absolute inset-0 flex items-center justify-center gap-1 bg-white dark:bg-surface-muted">
+                                                            <div className="invisible group-hover/row:visible absolute inset-0 flex items-center justify-center gap-1 bg-surface-muted">
                                                                 <button onClick={() => addLeg(row, "CE", "buy")} className="rounded-[5px] border border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer">B</button>
                                                                 <button onClick={() => addLeg(row, "CE", "sell")} className="rounded-[5px] border border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer">S</button>
-                                                                <button onClick={() => setChartModal({ strike: row.strike, right: "CE" })} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1 py-0.5 text-micro leading-none text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer" title="View contract chart">📈</button>
+                                                                <button onClick={() => setChartModal({ strike: row.strike, right: "CE" })} className="rounded-[5px] border border-line px-1 py-0.5 text-micro leading-none text-fg-muted hover:bg-surface-hover cursor-pointer" title="View contract chart">📈</button>
                                                             </div>
                                                         </>
                                                     )}
@@ -1960,7 +1950,7 @@ export default function StrategyBuilder() {
                                                     (no pill/badge, no border) — stockmojo's own chain keeps the
                                                     strike cell a simple bordered box at every row, ATM included,
                                                     so only the background wash changes, nothing else. */}
-                                                <td className={`py-1.5 text-center font-bold text-gray-900 dark:text-white border-x border-gray-100 dark:border-white/10 text-sm tabular-nums ${
+                                                <td className={`py-1.5 text-center font-bold text-fg border-x border-line text-sm tabular-nums ${
                                                     hasActiveLeg
                                                         ? "bg-gray-50/40 dark:bg-surface-muted/80"
                                                         : isAtm
@@ -1968,7 +1958,7 @@ export default function StrategyBuilder() {
                                                         : "bg-gray-50/40 dark:bg-surface-muted/80"
                                                 }`}>
                                                     {hasActiveLeg ? (
-                                                        <span className="inline-block px-2.5 py-0.5 rounded-full font-extrabold bg-white dark:bg-surface-muted border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-100 shadow-xs">
+                                                        <span className="inline-block px-2.5 py-0.5 rounded-full font-extrabold bg-surface-muted border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-100 shadow-xs">
                                                             {row.strike}
                                                         </span>
                                                     ) : (
@@ -2024,10 +2014,10 @@ export default function StrategyBuilder() {
                                                                         S
                                                                     </button>
                                                                 </div>
-                                                                <span className="font-bold text-gray-900 dark:text-white tabular-nums text-xs">
+                                                                <span className="font-bold text-fg tabular-nums text-xs">
                                                                     {formatPrice(row.pe?.ltp)}
                                                                 </span>
-                                                                <span className={`text-micro font-bold px-1 rounded-full border bg-white dark:bg-surface-muted leading-tight ${peLeg.action === "buy" ? "border-emerald-600 text-emerald-600" : "border-rose-600 text-rose-600"}`}>
+                                                                <span className={`text-micro font-bold px-1 rounded-full border bg-surface-muted leading-tight ${peLeg.action === "buy" ? "border-emerald-600 text-emerald-600" : "border-rose-600 text-rose-600"}`}>
                                                                     {peLeg.action === "buy" ? `+${peLeg.qty}` : `-${peLeg.qty}`}
                                                                 </span>
                                                             </div>
@@ -2043,18 +2033,18 @@ export default function StrategyBuilder() {
                                                     ) : (
                                                         <>
                                                             {peNet !== 0 && (
-                                                                <span className={`absolute -top-0.5 left-0.5 z-[1] rounded-full border bg-white dark:bg-surface-muted px-1.5 text-micro font-bold leading-tight ${peNet > 0 ? "border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400" : "border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400"}`}>
+                                                                <span className={`absolute -top-0.5 left-0.5 z-[1] rounded-full border bg-surface-muted px-1.5 text-micro font-bold leading-tight ${peNet > 0 ? "border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400" : "border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400"}`}>
                                                                     {peNet > 0 ? `+${peNet}` : peNet}
                                                                 </span>
                                                             )}
-                                                            <span className="text-gray-700 dark:text-gray-200 group-hover/row:invisible">
+                                                            <span className="text-fg group-hover/row:invisible">
                                                                 {formatPrice(row.pe?.ltp)}
                                                                 <StaleBadge stale={peStale.priceStale} ageMs={peAge} />
                                                             </span>
-                                                            <div className="invisible group-hover/row:visible absolute inset-0 flex items-center justify-center gap-1 bg-white dark:bg-surface-muted">
+                                                            <div className="invisible group-hover/row:visible absolute inset-0 flex items-center justify-center gap-1 bg-surface-muted">
                                                                 <button onClick={() => addLeg(row, "PE", "buy")} className="rounded-[5px] border border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer">B</button>
                                                                 <button onClick={() => addLeg(row, "PE", "sell")} className="rounded-[5px] border border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer">S</button>
-                                                                <button onClick={() => setChartModal({ strike: row.strike, right: "PE" })} className="rounded-[5px] border border-gray-300 dark:border-white/10 px-1 py-0.5 text-micro leading-none text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer" title="View contract chart">📈</button>
+                                                                <button onClick={() => setChartModal({ strike: row.strike, right: "PE" })} className="rounded-[5px] border border-line px-1 py-0.5 text-micro leading-none text-fg-muted hover:bg-surface-hover cursor-pointer" title="View contract chart">📈</button>
                                                             </div>
                                                         </>
                                                     )}
@@ -2091,7 +2081,7 @@ export default function StrategyBuilder() {
             {hideChain && (
                 <button
                     onClick={() => setHideChain(false)}
-                    className="fixed left-3 top-20 z-30 flex items-center gap-1.5 rounded-full border border-emerald-600 dark:border-emerald-400/40 bg-white dark:bg-surface px-3 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 shadow-md hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                    className="fixed left-3 top-20 z-30 flex items-center gap-1.5 rounded-full border border-emerald-600 dark:border-emerald-400/40 bg-surface px-3 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 shadow-md hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
                 >
                     <FiEye size={13} />
                     <span>Show Option Chain</span>
@@ -2121,16 +2111,16 @@ export default function StrategyBuilder() {
 
                 {/* If NO strategy legs are added: Directly render Ready-Made Strategies catalog */}
                 {legs.length === 0 ? (
-                    <div className="flex flex-col min-h-[82vh] rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-sm overflow-hidden transition-colors">
+                    <div className="flex flex-col min-h-[82vh] rounded-[5px] border border-line bg-surface shadow-sm overflow-hidden transition-colors">
                         <PresetStrategies data={data} onApply={applyPreset} fetchExpiryRows={fetchExpiryRows} bare />
                     </div>
                 ) : (
                     /* When strategy legs ARE present: Open Payoff Chart and Active Positions */
                     <>
                         {/* Unified Strategy Analysis & Chart Card */}
-                        <div className={`mb-3 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-sm overflow-hidden flex flex-col transition-colors ${mobileView === "positions" || mobileView === "presets" ? "hidden lg:flex" : "flex"}`}>
+                        <div className={`mb-3 rounded-[5px] border border-line bg-surface shadow-sm overflow-hidden flex flex-col transition-colors ${mobileView === "positions" || mobileView === "presets" ? "hidden lg:flex" : "flex"}`}>
                             {/* Card Top Tab Bar (StockMojo style) */}
-                            <div className="flex items-center justify-between gap-1 border-b border-gray-100 dark:border-white/10 bg-gray-50/50 dark:bg-surface-muted/50 px-3 py-1.5">
+                            <div className="flex items-center justify-between gap-1 border-b border-line bg-gray-50/50 dark:bg-surface-muted/50 px-3 py-1.5">
                                 <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
                                     {[
                                         { key: "payoff", label: "Payoff", showLogo: false },
@@ -2144,7 +2134,7 @@ export default function StrategyBuilder() {
                                             className={`shrink-0 inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-xs font-bold transition cursor-pointer ${
                                                 chartTab === key
                                                     ? "bg-blue-50 text-blue-600 dark:text-blue-400 dark:bg-blue-950/60 dark:text-blue-300 shadow-xs"
-                                                    : "text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+                                                    : "text-fg-muted hover:text-gray-800 dark:hover:text-gray-200"
                                             }`}
                                         >
                                             {showLogo && <SymbolLogo symbol={symbol} size="xs" />}
@@ -2159,7 +2149,7 @@ export default function StrategyBuilder() {
                                         className={`flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-label font-semibold transition-all shadow-2xs ${
                                             payoffSettingsOpen
                                                 ? "border-blue-500 bg-blue-50/80 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 ring-1 ring-blue-500/20"
-                                                : "border-gray-200 dark:border-white/10 bg-white dark:bg-surface text-gray-600 dark:text-gray-300 hover:border-gray-300 dark:hover:border-white/20"
+                                                : "border-line bg-surface text-fg-muted hover:border-gray-300 dark:hover:border-white/20"
                                         }`}
                                         title="Toggle what-if simulation sliders for Underlying spot, Date/Time, and IV"
                                     >
@@ -2218,14 +2208,14 @@ export default function StrategyBuilder() {
 
                             {/* Card Body: Side-By-Side Layout (StockMojo style) */}
                             {chartTab === "payoff" ? (
-                                <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-gray-200 dark:divide-white/10 bg-white dark:bg-surface">
+                                <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-line bg-surface">
                                     {/* Left Column: 6 Summary Metrics Stacked Vertically — kept narrow so the
                                         payoff chart (the thing people actually look at) gets most of the width,
                                         matching stockmojo's proportions. */}
-                                    <div className="w-full md:w-[172px] lg:w-[180px] shrink-0 p-2.5 space-y-2.5 bg-white dark:bg-surface text-xs">
+                                    <div className="w-full md:w-[172px] lg:w-[180px] shrink-0 p-2.5 space-y-2.5 bg-surface text-xs">
                                         {/* Box 1: P&L */}
-                                        <div className="pb-2.5 border-b border-gray-100 dark:border-white/10">
-                                            <div className="text-label font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">P&L</div>
+                                        <div className="pb-2.5 border-b border-line">
+                                            <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">P&L</div>
                                             <div className={`w-full text-center py-1 px-2 rounded-[5px] text-xs font-bold tabular-nums ${
                                                 totalLivePnl != null && totalLivePnl < 0
                                                     ? "bg-[#fff1f0] text-[#ff4d4f] border border-[#ffa39e] dark:bg-rose-950/40 dark:border-rose-800"
@@ -2233,26 +2223,47 @@ export default function StrategyBuilder() {
                                             }`}>
                                                 {totalLivePnl == null || Math.round(totalLivePnl) === 0
                                                     ? "0 (0.00%)"
-                                                    : `${totalLivePnl > 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")} (${estMargin > 0 ? ((totalLivePnl / estMargin) * 100).toFixed(2) : "0.00"}%)`}
+                                                    : `${totalLivePnl > 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")} (${(estMargin > 0 ? estMargin : fundsRequired) > 0 ? ((totalLivePnl / (estMargin > 0 ? estMargin : fundsRequired)) * 100).toFixed(2) : "0.00"}%)`}
                                             </div>
                                         </div>
 
-                                        {/* Box 2: Est. Margin */}
-                                        <div className="pb-2.5 border-b border-gray-100 dark:border-white/10">
-                                            <div className="text-label font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-0.5">Est. Margin</div>
-                                            <div
-                                                className="text-sm font-bold text-gray-900 dark:text-white tabular-nums"
-                                                title={span ? `SPAN ${formatPrice(span.scanRisk + span.calendarCharge)} + Exposure ${formatPrice(span.exposure)}` : undefined}
-                                            >
-                                                {estMargin == null ? "—" : estMargin === 0 ? "Not required" : estMargin >= 100000 ? `${(estMargin / 100000).toFixed(2)}L` : formatPrice(estMargin)}
+                                        {/* Box 2: Est. Margin / Funds Required */}
+                                        <div className="pb-2.5 border-b border-line">
+                                            <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-0.5">
+                                                {estMargin === 0 && fundsRequired > 0 ? "Funds Needed" : "Est. Margin"}
                                             </div>
+                                            <div
+                                                className="text-sm font-bold text-fg tabular-nums"
+                                                title={
+                                                    span
+                                                        ? `SPAN ${formatPrice(span.scanRisk + span.calendarCharge)} + Exposure ${formatPrice(span.exposure)}${span.expiryDayExposure > 0 ? ` + Expiry ELM ${formatPrice(span.expiryDayExposure)}` : ""} (${spanSourceLabel(span)})`
+                                                        : undefined
+                                                }
+                                            >
+                                                {(() => {
+                                                    const shown = estMargin > 0 ? estMargin : fundsRequired;
+                                                    if (shown == null) return "—";
+                                                    if (shown === 0) return "Not required";
+                                                    return shown >= 100000 ? `${(shown / 100000).toFixed(2)}L` : formatPrice(shown);
+                                                })()}
+                                            </div>
+                                            {estMargin > 0 && fundsRequired > estMargin + 1 && (
+                                                <div className="mt-0.5 text-micro text-fg-subtle tabular-nums">
+                                                    Funds: {fundsRequired >= 100000 ? `${(fundsRequired / 100000).toFixed(2)}L` : formatPrice(fundsRequired)}
+                                                </div>
+                                            )}
+                                            {marginBenefit > 500 && (
+                                                <div className="mt-0.5 text-micro font-semibold text-up tabular-nums">
+                                                    Hedge Benefit: {marginBenefit >= 100000 ? `${(marginBenefit / 100000).toFixed(2)}L` : formatPrice(marginBenefit)}
+                                                </div>
+                                            )}
                                         </div>
 
                                         {/* Box 3: POP & Reward : Risk */}
-                                        <div className="pb-2.5 border-b border-gray-100 dark:border-white/10 flex items-start justify-between gap-2">
+                                        <div className="pb-2.5 border-b border-line flex items-start justify-between gap-2">
                                             <div>
-                                                <div className="text-label font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">POP</div>
-                                                <div className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
+                                                <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">POP</div>
+                                                <div className="text-sm font-bold text-fg tabular-nums">
                                                     {pop != null ? `${pop.toFixed(0)}%` : "—"}
                                                 </div>
                                             </div>
@@ -2266,22 +2277,22 @@ export default function StrategyBuilder() {
                                                     <span>{rewardRiskOrder ? "Reward : Risk" : "Risk : Reward"}</span>
                                                     <span className="text-micro">⇋</span>
                                                 </button>
-                                                <div className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
+                                                <div className="text-sm font-bold text-fg tabular-nums">
                                                     {formatRiskReward(maxProfit, maxLoss, rewardRiskOrder)}
                                                 </div>
                                             </div>
                                         </div>
 
                                         {/* Box 4: Max Profit */}
-                                        <div className="pb-2.5 border-b border-gray-100 dark:border-white/10">
-                                            <div className="text-label font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Max Profit</div>
+                                        <div className="pb-2.5 border-b border-line">
+                                            <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">Max Profit</div>
                                             <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                                 {maxProfit == null ? "—" : typeof maxProfit === "number" ? (
                                                     <>
                                                         {maxProfit >= 0 ? "+" : ""}{Math.round(maxProfit).toLocaleString("en-IN")}
-                                                        {estMargin > 0 && (
+                                                        {(estMargin > 0 ? estMargin : fundsRequired) > 0 && (
                                                             <span className="text-label font-normal text-emerald-600/80 dark:text-emerald-400/80 ml-1">
-                                                                ({((maxProfit / estMargin) * 100).toFixed(2)}%)
+                                                                ({((maxProfit / (estMargin > 0 ? estMargin : fundsRequired)) * 100).toFixed(2)}%)
                                                             </span>
                                                         )}
                                                     </>
@@ -2292,15 +2303,15 @@ export default function StrategyBuilder() {
                                         </div>
 
                                         {/* Box 5: Max Loss */}
-                                        <div className="pb-2.5 border-b border-gray-100 dark:border-white/10">
-                                            <div className="text-label font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Max Loss</div>
+                                        <div className="pb-2.5 border-b border-line">
+                                            <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">Max Loss</div>
                                             <div className="text-sm font-bold text-rose-600 dark:text-rose-400 tabular-nums">
                                                 {maxLoss == null ? "—" : typeof maxLoss === "number" ? (
                                                     <>
                                                         {formatPrice(maxLoss)}
-                                                        {estMargin > 0 && (
+                                                        {(estMargin > 0 ? estMargin : fundsRequired) > 0 && (
                                                             <span className="text-label font-normal text-rose-600/80 dark:text-rose-400/80 ml-1">
-                                                                ({((Math.abs(maxLoss) / estMargin) * 100).toFixed(2)}%)
+                                                                ({((Math.abs(maxLoss) / (estMargin > 0 ? estMargin : fundsRequired)) * 100).toFixed(2)}%)
                                                             </span>
                                                         )}
                                                     </>
@@ -2312,7 +2323,7 @@ export default function StrategyBuilder() {
 
                                         {/* Box 6: Breakevens */}
                                         <div>
-                                            <div className="text-label font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">Breakevens</div>
+                                            <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">Breakevens</div>
                                             <div className="text-xs font-bold text-gray-800 dark:text-gray-200 space-y-0.5">
                                                 {breakevens && breakevens.length > 0 ? (
                                                     breakevens.map((be, idx) => {
@@ -2322,7 +2333,7 @@ export default function StrategyBuilder() {
                                                                 {idx > 0 && <span className="text-gray-400 font-normal">-</span>}
                                                                 <span>{Math.round(be).toLocaleString("en-IN")}</span>
                                                                 {pct != null && (
-                                                                    <span className="text-label font-normal text-gray-500 dark:text-gray-400">
+                                                                    <span className="text-label font-normal text-fg-muted">
                                                                         ({pct >= 0 ? "" : ""}{pct.toFixed(pct < 0 ? 1 : 2)}%)
                                                                     </span>
                                                                 )}
@@ -2357,16 +2368,16 @@ export default function StrategyBuilder() {
                                         switch, exposed here since the terminal itself has no persistent
                                         on-screen toggle for it. */}
                                     <div className="flex items-center justify-end gap-1 px-2 pt-2">
-                                        <div className="flex items-center rounded-[5px] border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-surface-muted p-0.5 text-micro font-bold">
+                                        <div className="flex items-center rounded-[5px] border border-line bg-gray-50 dark:bg-surface-muted p-0.5 text-micro font-bold">
                                             <button
                                                 onClick={() => setTvChartStyle("1")}
-                                                className={`rounded-[5px] px-2 py-1 transition cursor-pointer ${tvChartStyle === "1" ? "bg-blue-600 dark:bg-blue-500 text-white shadow-xs" : "text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"}`}
+                                                className={`rounded-[5px] px-2 py-1 transition cursor-pointer ${tvChartStyle === "1" ? "bg-blue-600 dark:bg-blue-500 text-white shadow-xs" : "text-fg-muted hover:text-gray-800 dark:hover:text-gray-200"}`}
                                             >
                                                 Candles
                                             </button>
                                             <button
                                                 onClick={() => setTvChartStyle("2")}
-                                                className={`rounded-[5px] px-2 py-1 transition cursor-pointer ${tvChartStyle === "2" ? "bg-blue-600 dark:bg-blue-500 text-white shadow-xs" : "text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"}`}
+                                                className={`rounded-[5px] px-2 py-1 transition cursor-pointer ${tvChartStyle === "2" ? "bg-blue-600 dark:bg-blue-500 text-white shadow-xs" : "text-fg-muted hover:text-gray-800 dark:hover:text-gray-200"}`}
                                             >
                                                 Line
                                             </button>
@@ -2389,9 +2400,9 @@ export default function StrategyBuilder() {
                             below (same bug class as the chain's settings/expiry popovers earlier).
                             Rounded corners instead come from rounded-t-[5px]/rounded-b-[5px] on the
                             first/last inner sections. */}
-                        <div className={`rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface shadow-sm transition-colors ${mobileView === "payoff" ? "hidden lg:block" : "block"}`}>
+                        <div className={`rounded-[5px] border border-line bg-surface shadow-sm transition-colors ${mobileView === "payoff" ? "hidden lg:block" : "block"}`}>
                             {/* Card Top Tabs */}
-                            <div className="flex items-center justify-between rounded-t-[5px] border-b border-gray-200 dark:border-white/10 bg-white dark:bg-surface px-4 pt-1">
+                            <div className="flex items-center justify-between rounded-t-[5px] border-b border-line bg-surface px-4 pt-1">
                                 <div className="flex gap-4">
                                     <button
                                         onClick={() => setTab("positions")}
@@ -2445,8 +2456,8 @@ export default function StrategyBuilder() {
                                     {positionsSettingsOpen && (
                                         <>
                                             <div className="fixed inset-0 z-40" onClick={() => setPositionsSettingsOpen(false)} />
-                                            <div className={`absolute right-0 z-50 w-64 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface text-gray-800 dark:text-gray-100 p-3 shadow-xl text-xs ${positionsSettingsOpenUp ? "bottom-full mb-1" : "top-full mt-1"}`}>
-                                                <div className="mb-2.5 font-bold text-sm text-gray-900 dark:text-white">Display Settings</div>
+                                            <div className={`absolute right-0 z-50 w-64 rounded-[5px] border border-line bg-surface text-fg p-3 shadow-xl text-xs ${positionsSettingsOpenUp ? "bottom-full mb-1" : "top-full mt-1"}`}>
+                                                <div className="mb-2.5 font-bold text-sm text-fg">Display Settings</div>
                                                 {[
                                                     ["fullPnl", "Full P&L"],
                                                     ["delta", "Delta"],
@@ -2456,7 +2467,7 @@ export default function StrategyBuilder() {
                                                     ["oneClickDelete", "One Click Delete"],
                                                 ].map(([key, label]) => (
                                                     <label key={key} className="flex items-center justify-between py-1.5 cursor-pointer">
-                                                        <span className="text-gray-700 dark:text-gray-300 font-medium">{label}</span>
+                                                        <span className="text-fg-muted font-medium">{label}</span>
                                                         <span
                                                             role="switch"
                                                             aria-checked={positionsDisplay[key]}
@@ -2484,7 +2495,7 @@ export default function StrategyBuilder() {
                             {tab === "positions" && (
                                 <>
                                     {/* StockMojo Sub-Toolbar Strip */}
-                                    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-gray-100 dark:border-white/10 bg-gray-50/50 dark:bg-surface-muted/50 px-4 py-2 text-xs">
+                                    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line bg-gray-50/50 dark:bg-surface-muted/50 px-4 py-2 text-xs">
                                         <div className="flex items-center gap-3">
                                             <input
                                                 type="checkbox"
@@ -2500,42 +2511,42 @@ export default function StrategyBuilder() {
                                                 <span>Top</span>
                                                 <span className="w-2.5 h-2.5 rounded-full bg-white inline-block" />
                                             </button>
-                                            <div className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
+                                            <div className="flex items-center gap-1.5 text-fg-muted">
                                                 <span className="font-medium text-label">Multiplier:</span>
-                                                <div className={commonLots ? "flex items-center" : "flex items-center rounded-[5px] border border-gray-300 dark:border-white/10 bg-white dark:bg-surface-muted overflow-hidden"}>
+                                                <div className={commonLots ? "flex items-center" : "flex items-center rounded-[5px] border border-line bg-surface-muted overflow-hidden"}>
                                                     {commonLots ? (
                                                         <LotsInput value={commonLots} onChange={setAllLots} title="Lots for every leg" />
                                                     ) : (
                                                         // Legs have different lot counts — typing one number would
                                                         // flatten them, so only the relative ± step is offered.
                                                         <>
-                                                            <button onClick={() => bulkAdjustLots(-1)} className="px-1.5 py-0.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10 font-bold cursor-pointer" title="−1 lot on every leg">−</button>
+                                                            <button onClick={() => bulkAdjustLots(-1)} className="px-1.5 py-0.5 text-gray-500 hover:bg-surface-hover font-bold cursor-pointer" title="−1 lot on every leg">−</button>
                                                             <span className="px-1 text-center font-bold text-label text-fg-subtle" title="Legs have different lot counts">mixed</span>
-                                                            <button onClick={() => bulkAdjustLots(1)} className="px-1.5 py-0.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10 font-bold cursor-pointer" title="+1 lot on every leg">+</button>
+                                                            <button onClick={() => bulkAdjustLots(1)} className="px-1.5 py-0.5 text-gray-500 hover:bg-surface-hover font-bold cursor-pointer" title="+1 lot on every leg">+</button>
                                                         </>
                                                     )}
                                                 </div>
                                             </div>
-                                            <div className="text-label font-semibold text-gray-700 dark:text-gray-300">
-                                                Qty: <span className="font-bold tabular-nums text-gray-900 dark:text-white">{totalLots * (data?.lotSize || 50)}</span>
+                                            <div className="text-label font-semibold text-fg-muted">
+                                                Qty: <span className="font-bold tabular-nums text-fg">{totalLots * (data?.lotSize || 50)}</span>
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-1.5 text-xs">
                                             <IconTip label={overallSlTg.sl || overallSlTg.tg ? "Edit overall SL/Target" : "Set SL/Target for the whole strategy"}>
                                                 <button
                                                     onClick={() => setOverallSlTgOpen(true)}
-                                                    className={`p-0.5 rounded-[5px] transition cursor-pointer ${overallSlTg.sl || overallSlTg.tg ? "text-blue-600 dark:text-blue-400" : "text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400"}`}
+                                                    className={`p-0.5 rounded-[5px] transition cursor-pointer ${overallSlTg.sl || overallSlTg.tg ? "text-blue-600 dark:text-blue-400" : "text-fg-muted hover:text-blue-600 dark:hover:text-blue-400"}`}
                                                     title="Set an overall Stop Loss / Target for the whole strategy (watched against Total P&L)"
                                                 >
                                                     <FiTarget size={13} />
                                                 </button>
                                             </IconTip>
-                                            <span className="font-semibold text-gray-600 dark:text-gray-400">Total P&L: </span>
+                                            <span className="font-semibold text-fg-muted">Total P&L: </span>
                                             <span className={`font-bold tabular-nums ${totalLivePnl != null && totalLivePnl < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
-                                                {totalLivePnl != null ? `${totalLivePnl >= 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")}(${estMargin > 0 ? ((totalLivePnl / estMargin) * 100).toFixed(2) : "0.00"}%)` : "+0(0.00%)"}
+                                                {totalLivePnl != null ? `${totalLivePnl >= 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")}(${(estMargin > 0 ? estMargin : fundsRequired) > 0 ? ((totalLivePnl / (estMargin > 0 ? estMargin : fundsRequired)) * 100).toFixed(2) : "0.00"}%)` : "+0(0.00%)"}
                                             </span>
                                             {(overallSlTg.sl || overallSlTg.tg) && (
-                                                <span className="text-micro text-gray-400 dark:text-gray-500">
+                                                <span className="text-micro text-fg-subtle">
                                                     (SL {overallSlTg.sl || "—"} / TG {overallSlTg.tg || "—"})
                                                 </span>
                                             )}
@@ -2545,7 +2556,7 @@ export default function StrategyBuilder() {
                                     <div className="w-full overflow-x-auto scrollbar-thin">
                                         <table className="w-full border-collapse text-xs sm:text-xs">
                                             <thead>
-                                                <tr className="text-gray-400 dark:text-gray-400 bg-gray-50/40 dark:bg-surface-muted/40 border-b border-gray-100 dark:border-white/10 divide-x divide-gray-100 dark:divide-white/5 whitespace-nowrap">
+                                                <tr className="text-gray-400 dark:text-gray-400 bg-surface-muted/60 border-b border-line divide-x divide-line/70 whitespace-nowrap">
                                                     <th className="px-2 py-2.5 w-8"></th>
                                                     <th className="px-1.5 py-2.5 w-8"></th>
                                                     <th className="px-0.5 sm:px-1 py-2.5 text-center font-medium w-12">Lots</th>
@@ -2556,16 +2567,16 @@ export default function StrategyBuilder() {
                                                     <th className="px-1.5 sm:px-2 py-2.5 text-right font-medium">LTP/Exit</th>
                                                     <th className="px-1.5 sm:px-2 py-2.5 text-right font-medium">P&L</th>
                                                     <th className="px-1.5 sm:px-2 py-2.5 text-center font-medium">SL/TG</th>
-                                                    <th className="px-2 sm:px-3 py-2.5 text-center font-medium min-w-[120px]">Exit</th>
+                                                    <th className="px-2 sm:px-3 py-2.5 text-center font-medium min-w-[100px] sm:min-w-[120px]">Exit</th>
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y divide-gray-100 dark:divide-white/5 whitespace-nowrap">
+                                            <tbody className="divide-y divide-line/70 whitespace-nowrap">
                                                 {orderedLegs.map((leg) => {
                                                     const currentLtp = legLiveLtp(leg);
                                                     const livePnl = legLivePnl(leg);
                                                     const included = leg.active !== false;
                                                     return (
-                                                        <tr key={leg.id} className={`group divide-x divide-gray-100 dark:divide-white/5 hover:bg-gray-50/40 dark:hover:bg-white/[0.03] transition-colors ${included ? "" : "opacity-50"}`}>
+                                                        <tr key={leg.id} className={`group divide-x divide-line/70 hover:bg-surface-hover/50 transition-colors ${included ? "" : "opacity-50"}`}>
                                                             <td className="px-2 py-1.5 sm:py-2 text-center">
                                                                 <input
                                                                     type="checkbox"
@@ -2584,8 +2595,8 @@ export default function StrategyBuilder() {
                                                                         title="Click to flip Buy/Sell"
                                                                         className={`w-6 h-6 rounded-[5px] flex items-center justify-center text-xs font-bold shadow-xs cursor-pointer border ${
                                                                             leg.action === "buy"
-                                                                                ? "bg-white dark:bg-surface border-[#52c41a] text-[#52c41a]"
-                                                                                : "bg-white dark:bg-surface border-[#ff4d4f] text-[#ff4d4f]"
+                                                                                ? "bg-surface border-[#52c41a] text-[#52c41a]"
+                                                                                : "bg-surface border-[#ff4d4f] text-[#ff4d4f]"
                                                                         }`}
                                                                     >
                                                                         {leg.action === "buy" ? "B" : "S"}
@@ -2599,7 +2610,7 @@ export default function StrategyBuilder() {
                                                                 <div className="inline-flex items-center justify-center gap-0.5">
                                                                     <button
                                                                         onClick={() => updateQty(leg.id, Math.max(1, leg.qty - 1))}
-                                                                        className="hidden sm:group-hover:inline-flex w-4 h-4 shrink-0 items-center justify-center rounded-[5px] border border-gray-200 dark:border-white/10 text-micro font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
+                                                                        className="hidden sm:group-hover:inline-flex w-4 h-4 shrink-0 items-center justify-center rounded-[5px] border border-line text-micro font-bold text-fg-muted hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
                                                                         title="Decrease lots"
                                                                     >
                                                                         −
@@ -2615,11 +2626,11 @@ export default function StrategyBuilder() {
                                                                             if (Number.isFinite(n) && n >= 1) updateQty(leg.id, Math.min(MAX_LOTS, n));
                                                                         }}
                                                                         title="Lots"
-                                                                        className="w-6 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface-muted px-0.5 py-0.5 text-center tabular-nums text-gray-900 dark:text-white outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                                        className="w-6 rounded-[5px] border border-line bg-surface-muted px-0.5 py-0.5 text-center tabular-nums text-fg outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                                     />
                                                                     <button
                                                                         onClick={() => updateQty(leg.id, Math.min(MAX_LOTS, leg.qty + 1))}
-                                                                        className="hidden sm:group-hover:inline-flex w-4 h-4 shrink-0 items-center justify-center rounded-[5px] border border-gray-200 dark:border-white/10 text-micro font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
+                                                                        className="hidden sm:group-hover:inline-flex w-4 h-4 shrink-0 items-center justify-center rounded-[5px] border border-line text-micro font-bold text-fg-muted hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
                                                                         title="Increase lots"
                                                                     >
                                                                         +
@@ -2641,25 +2652,25 @@ export default function StrategyBuilder() {
                                                             </td>
                                                             <td className="px-1 sm:px-1.5 py-1.5 sm:py-2 text-center">
                                                                 {leg.type === "FUT" ? (
-                                                                    <span className="font-semibold text-gray-400 dark:text-gray-500 text-xs">—</span>
+                                                                    <span className="font-semibold text-fg-subtle text-xs">—</span>
                                                                 ) : (
                                                                     <div className="flex items-center justify-center gap-1">
                                                                         <IconTip label="Roll to lower strike">
                                                                             <button
                                                                                 onClick={() => rollLegStrike(leg.id, -1)}
-                                                                                className="w-5 h-5 flex items-center justify-center rounded-[4px] border border-gray-300 dark:border-white/10 text-xs font-bold text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
+                                                                                className="w-5 h-5 flex items-center justify-center rounded-[4px] border border-line text-xs font-bold text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
                                                                                 title="Roll to lower strike"
                                                                             >
                                                                                 −
                                                                             </button>
                                                                         </IconTip>
-                                                                        <span className="rounded-[4px] border border-gray-300 dark:border-white/15 bg-white dark:bg-surface-muted px-2 py-0.5 text-center font-bold tabular-nums text-gray-900 dark:text-white min-w-[58px] text-xs shadow-2xs">
+                                                                        <span className="rounded-[4px] border border-gray-300 dark:border-white/15 bg-surface-muted px-2 py-0.5 text-center font-bold tabular-nums text-fg min-w-[58px] text-xs shadow-2xs">
                                                                             {leg.strike}
                                                                         </span>
                                                                         <IconTip label="Roll to higher strike">
                                                                             <button
                                                                                 onClick={() => rollLegStrike(leg.id, 1)}
-                                                                                className="w-5 h-5 flex items-center justify-center rounded-[4px] border border-gray-300 dark:border-white/10 text-xs font-bold text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
+                                                                                className="w-5 h-5 flex items-center justify-center rounded-[4px] border border-line text-xs font-bold text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/5 transition cursor-pointer"
                                                                                 title="Roll to higher strike"
                                                                             >
                                                                                 +
@@ -2703,7 +2714,7 @@ export default function StrategyBuilder() {
                                                                     value={leg.premium}
                                                                     onChange={(e) => updateLeg(leg.id, { premium: Math.max(0, Number(e.target.value) || 0) })}
                                                                     title="Entry price — editable"
-                                                                    className="w-14 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface-muted px-1.5 py-1 text-right tabular-nums text-gray-800 dark:text-gray-200 focus:border-blue-600 dark:border-blue-400 outline-none text-xs font-semibold"
+                                                                    className="w-14 rounded-[5px] border border-line bg-surface-muted px-1.5 py-1 text-right tabular-nums text-gray-800 dark:text-gray-200 focus:border-blue-600 dark:border-blue-400 outline-none text-xs font-semibold"
                                                                 />
                                                             </td>
                                                             <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-right">
@@ -2714,7 +2725,7 @@ export default function StrategyBuilder() {
                                                                     value={currentLtp ?? ""}
                                                                     onChange={(e) => updateLeg(leg.id, { ltpOverride: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0) })}
                                                                     title="LTP — editable"
-                                                                    className={`w-14 rounded-[5px] border px-1.5 py-1 text-right tabular-nums outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-semibold ${leg.ltpOverride != null ? "border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-gray-900 dark:text-white" : "border-gray-200 dark:border-white/10 bg-white dark:bg-surface-muted text-gray-900 dark:text-white"}`}
+                                                                    className={`w-14 rounded-[5px] border px-1.5 py-1 text-right tabular-nums outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-semibold ${leg.ltpOverride != null ? "border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-fg" : "border-line bg-surface-muted text-fg"}`}
                                                                 />
                                                             </td>
                                                             <td className={`px-1.5 sm:px-2 py-1.5 sm:py-2 text-right font-bold tabular-nums text-xs ${livePnl != null && livePnl < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
@@ -2744,7 +2755,7 @@ export default function StrategyBuilder() {
                                                                     <IconTip label="Configure SL/TG">
                                                                         <button
                                                                             onClick={() => openSlTgModal(leg)}
-                                                                            className="p-1 text-gray-500 dark:text-gray-400 hover:text-emerald-600 dark:text-emerald-400 transition cursor-pointer"
+                                                                            className="p-1 text-fg-muted hover:text-emerald-600 dark:text-emerald-400 transition cursor-pointer"
                                                                             title="Configure SL/TG"
                                                                         >
                                                                             <FiTarget size={14} />
@@ -2819,14 +2830,14 @@ export default function StrategyBuilder() {
                 tools row (confirmed from a real fetch of their page). Numbers
                 reflect our actual product (up to 6 legs, not their 4). */}
             {!isFullscreen && (
-                <div className="mt-4 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface px-4 py-3.5 shadow-xs">
-                    <h2 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-2.5">
+                <div className="mt-4 rounded-[5px] border border-line bg-surface px-4 py-3.5 shadow-xs">
+                    <h2 className="text-xs font-bold uppercase tracking-wide text-fg-subtle mb-2.5">
                         How to Build an Option Strategy
                     </h2>
-                    <p className="text-label text-gray-500 dark:text-gray-400 mb-3 leading-relaxed">
+                    <p className="text-label text-fg-muted mb-3 leading-relaxed">
                         The payoff diagram above plots profit/loss across underlying prices at expiry, with max profit/loss zones shaded and breakeven points marked. Est. Margin is an approximation of what a broker would block, based on NSE's SPAN risk file where available.
                     </p>
-                    <ol className="space-y-1.5 text-label text-gray-600 dark:text-gray-300 list-decimal list-inside">
+                    <ol className="space-y-1.5 text-label text-fg-muted list-decimal list-inside">
                         <li>Select a symbol and expiry from the picker above.</li>
                         <li>Add your first leg — click Buy or Sell on a Call or Put at any strike in the chain.</li>
                         <li>Build up to 6 legs to construct a multi-leg strategy, or start from a Ready-Made template.</li>
@@ -2845,7 +2856,7 @@ export default function StrategyBuilder() {
                 already follows via data/tools.js. Hidden in fullscreen mode. */}
             {!isFullscreen && (
                 <div className="mt-4">
-                    <h2 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-2">
+                    <h2 className="text-xs font-bold uppercase tracking-wide text-fg-subtle mb-2">
                         Related Tools
                     </h2>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -2858,16 +2869,16 @@ export default function StrategyBuilder() {
                             <Link
                                 key={to}
                                 to={to}
-                                className="group flex items-start gap-2.5 rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-surface px-3 py-2.5 shadow-xs hover:border-blue-600 dark:hover:border-blue-400 hover:shadow-sm transition"
+                                className="group flex items-start gap-2.5 rounded-[5px] border border-line bg-surface px-3 py-2.5 shadow-xs hover:border-blue-600 dark:hover:border-blue-400 hover:shadow-sm transition"
                             >
                                 <span className="shrink-0 w-7 h-7 rounded-[5px] bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 dark:text-blue-300 flex items-center justify-center">
                                     <Icon size={14} />
                                 </span>
                                 <span className="flex flex-col min-w-0">
-                                    <span className="text-xs font-bold text-gray-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
+                                    <span className="text-xs font-bold text-fg group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
                                         {label}
                                     </span>
-                                    <span className="text-label text-gray-500 dark:text-gray-400 truncate">
+                                    <span className="text-label text-fg-muted truncate">
                                         {desc}
                                     </span>
                                 </span>
@@ -2894,35 +2905,35 @@ export default function StrategyBuilder() {
                 anchored dropdown it used to be. */}
             {overallSlTgOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-xs" onClick={() => setOverallSlTgOpen(false)}>
-                    <div className="w-full max-w-sm rounded-[5px] border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0b1420] p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                    <div className="w-full max-w-sm rounded-[5px] border border-line bg-surface p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
                         <div className="mb-1 flex items-center justify-between">
                             <h3 className="text-sm font-black text-gray-900 dark:text-gray-100">Overall Stop Loss / Target</h3>
                             <button onClick={() => setOverallSlTgOpen(false)} className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer" aria-label="Close">
                                 <FiX size={18} />
                             </button>
                         </div>
-                        <div className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+                        <div className="mb-4 text-xs text-fg-muted">
                             Applies to the whole strategy's combined Total P&L, not any single leg — a square-off alert appears when it's crossed. Nothing is closed automatically.
                         </div>
 
-                        <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">Stop Loss (₹ loss)</label>
+                        <label className="mb-1 block text-xs font-semibold text-fg-muted">Stop Loss (₹ loss)</label>
                         <input
                             type="number"
                             min="0"
                             value={overallSlTg.sl}
                             onChange={(e) => setOverallSlTg((d) => ({ ...d, sl: e.target.value }))}
                             placeholder="e.g. 5000"
-                            className="mb-4 w-full rounded-[5px] border border-gray-300 dark:border-white/10 bg-white dark:bg-[#070e17] px-3 py-2 text-sm font-semibold text-gray-900 dark:text-white outline-none focus:border-rose-500 transition"
+                            className="mb-4 w-full rounded-[5px] border border-line bg-surface-muted px-3 py-2 text-sm font-semibold text-fg outline-none focus:border-rose-500 transition"
                         />
 
-                        <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">Target (₹ profit)</label>
+                        <label className="mb-1 block text-xs font-semibold text-fg-muted">Target (₹ profit)</label>
                         <input
                             type="number"
                             min="0"
                             value={overallSlTg.tg}
                             onChange={(e) => setOverallSlTg((d) => ({ ...d, tg: e.target.value }))}
                             placeholder="e.g. 10000"
-                            className="mb-4 w-full rounded-[5px] border border-gray-300 dark:border-white/10 bg-white dark:bg-[#070e17] px-3 py-2 text-sm font-semibold text-gray-900 dark:text-white outline-none focus:border-emerald-500 transition"
+                            className="mb-4 w-full rounded-[5px] border border-line bg-surface-muted px-3 py-2 text-sm font-semibold text-fg outline-none focus:border-emerald-500 transition"
                         />
 
                         <div className="flex justify-end gap-2">

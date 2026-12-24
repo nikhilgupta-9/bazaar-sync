@@ -11,7 +11,7 @@ const instrumentMaster = require("./instrumentMaster");
 const paperWalletService = require("./paperWalletService");
 const socketBroadcast = require("./socketBroadcast");
 const { marketHours } = require("../utils/marketUtils");
-const { MAX_LOTS_PER_ORDER, MARGIN_PERCENT_OF_NOTIONAL } = require("../config/paperTradeConfig");
+const { MAX_LOTS_PER_ORDER, MARGIN_PERCENT_OF_NOTIONAL, TRIAL_BALANCE } = require("../config/paperTradeConfig");
 const spanMarginService = require("./spanMarginService");
 const fxRateService = require("./fxRateService");
 
@@ -433,8 +433,15 @@ async function openPosition(userId, {
     const { ltp, lotSize, spot, source: priceSource } = await getLiveContractPrice(displaySymbol, normExpiry, right, strikeForStorage, price);
     const label = isFuture ? `${displaySymbol} FUT x${lots}` : `${displaySymbol} ${strike}${right} x${lots}`;
     assertTrustedPriceSource(priceSource, label);
-    const spanMargin = (posSide === "short" && !isFuture)
-        ? await spanMarginOrNull(displaySymbol, spot, [{ expiry: normExpiry, strike, type: right, action: "sell", lots, lotSize }])
+    const spanMargin = (posSide === "short" || isFuture)
+        ? await spanMarginOrNull(displaySymbol, spot, [{
+              expiry: normExpiry,
+              strike: strikeForStorage,
+              type: right,
+              action: posSide === "short" ? "sell" : "buy",
+              lots,
+              lotSize,
+          }])
         : null;
 
     const conn = await pool.getConnection();
@@ -447,7 +454,7 @@ async function openPosition(userId, {
             const spotRef = spot || ltp;
             const isCryptoSym = ["BTC", "ETH", "SOL"].includes(String(displaySymbol).toUpperCase());
             const marginRate = isCryptoSym ? 0.05 : MARGIN_PERCENT_OF_NOTIONAL;
-            marginBlocked = Math.round(spotRef * lotSize * lots * marginRate * 100) / 100;
+            marginBlocked = Math.round((spanMargin ?? (spotRef * lotSize * lots * marginRate)) * 100) / 100;
             await paperWalletService.debit(conn, userId, marginBlocked, `${posSide === "long" ? "Buy" : "Sell"} ${label} — margin blocked`);
         } else if (posSide === "long") {
             const cost = ltp * lots * lotSize;
@@ -593,7 +600,9 @@ async function placeOrder(userId, {
                 ?? (priceData.spot || strike) * lotSize * lots * marginRate;
 
     if (balance < requiredFunds) {
-        throw badRequest(`Insufficient virtual balance (${isCryptoSym ? "$" : "₹"}${balance.toLocaleString()}) for order requirement (${isCryptoSym ? "$" : "₹"}${requiredFunds.toLocaleString()})`);
+        throw badRequest(
+            `Insufficient virtual balance (₹${Math.round(balance).toLocaleString("en-IN")}) for order requirement (₹${Math.round(requiredFunds).toLocaleString("en-IN")})`
+        );
     }
 
     // Insert as PENDING order
@@ -1087,7 +1096,7 @@ async function getLeaderboard(currentUserId = null) {
             u.avatar_url,
             u.trading_style,
             u.role,
-            COALESCE(w.balance, 500000) AS current_balance,
+            COALESCE(w.balance, ${Number(TRIAL_BALANCE) || 100000}) AS current_balance,
             COUNT(CASE WHEN p.status = 'closed' THEN 1 END) AS total_closed_trades,
             COUNT(CASE WHEN p.status = 'open' THEN 1 END) AS total_open_trades,
             COALESCE(SUM(CASE WHEN p.status = 'closed' THEN p.realized_pnl ELSE 0 END), 0) AS total_realized_pnl,
@@ -1267,19 +1276,34 @@ async function executePendingOrderFill(orderId, fillPrice) {
         const lots = ord.lots;
         const lotSize = ord.lot_size;
         const posSide = ord.side === "buy" ? "long" : "short";
-        const label = `${ord.symbol} ${ord.strike}${ord.opt_right} x${lots}`;
+        const isFuture = String(ord.opt_right || "").toUpperCase() === "FUT";
+        const label = isFuture ? `${ord.symbol} FUT x${lots}` : `${ord.symbol} ${ord.strike}${ord.opt_right} x${lots}`;
 
         let marginBlocked = null;
-        if (posSide === "long") {
+        if (isFuture) {
+            const isCryptoSym = ["BTC", "ETH", "SOL"].includes(String(ord.symbol).toUpperCase());
+            const marginRate = isCryptoSym ? 0.05 : MARGIN_PERCENT_OF_NOTIONAL;
+            const spanFut = await spanMarginOrNull(ord.symbol, fillPrice, [{
+                expiry: String(ord.expiry).slice(0, 10),
+                strike: 0,
+                type: "FUT",
+                action: posSide === "short" ? "sell" : "buy",
+                lots,
+                lotSize,
+            }]);
+            marginBlocked = Math.round((spanFut ?? (fillPrice * lotSize * lots * marginRate)) * 100) / 100;
+            await paperWalletService.debit(conn, userId, marginBlocked, `Limit Fill: ${posSide === "long" ? "Buy" : "Sell"} ${label} — margin`);
+        } else if (posSide === "long") {
             const cost = fillPrice * lots * lotSize;
+            marginBlocked = Math.round(cost * 100) / 100;
             await paperWalletService.debit(conn, userId, cost, `Limit Fill: Buy ${label}`);
         } else {
             const premium = fillPrice * lots * lotSize;
             const isCryptoSym = ["BTC", "ETH", "SOL"].includes(String(ord.symbol).toUpperCase());
             const marginRate = isCryptoSym ? 0.05 : MARGIN_PERCENT_OF_NOTIONAL;
             const strikeInr = isCryptoSym ? Number(ord.strike) * (await fxRateService.getUsdInrRate()) : Number(ord.strike);
-            marginBlocked = (await spanMarginOrNull(ord.symbol, null, [{ expiry: String(ord.expiry).slice(0, 10), strike: Number(ord.strike), type: ord.opt_right, action: "sell", lots, lotSize }]))
-                ?? strikeInr * lotSize * lots * marginRate;
+            marginBlocked = Math.round(((await spanMarginOrNull(ord.symbol, null, [{ expiry: String(ord.expiry).slice(0, 10), strike: Number(ord.strike), type: ord.opt_right, action: "sell", lots, lotSize }]))
+                ?? strikeInr * lotSize * lots * marginRate) * 100) / 100;
             await paperWalletService.credit(conn, userId, premium, `Limit Fill: Sell ${label} — premium`);
             await paperWalletService.debit(conn, userId, marginBlocked, `Limit Fill: Sell ${label} — margin`);
         }
