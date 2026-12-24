@@ -1636,7 +1636,7 @@ export default function TradingViewChart({
         <div
             ref={wrapperRef}
             className={`flex flex-col flex-1 w-full bg-surface ${
-                isCssFullscreen ? "fixed inset-0 z-[9999] !h-dvh !w-screen" : `relative h-full ${className}`
+                isCssFullscreen ? "fixed inset-0 z-[9999] !h-dvh !w-screen" : `relative z-0 isolate h-full ${className}`
             }`}
             style={{
                 height: isCssFullscreen ? "100dvh" : height || "100%",

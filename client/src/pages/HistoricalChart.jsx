@@ -305,7 +305,7 @@ export default function HistoricalChart() {
 
             {/* CHART WORKSTATION BODY — CSS-grid multi-chart layout powered strictly by local /charting_library/ */}
             <div
-                className={`relative grid w-full bg-surface ${fullscreenPaneId ? "" : "overflow-hidden"} ${gridClass} ${extraPaneKeys.length ? "gap-px bg-line" : ""}`}
+                className={`relative grid w-full bg-surface ${fullscreenPaneId ? "z-[9999]" : "z-0 isolate overflow-hidden"} ${gridClass} ${extraPaneKeys.length ? "gap-px bg-line" : ""}`}
                 style={{ height: chartHeight }}
             >
                 <div
