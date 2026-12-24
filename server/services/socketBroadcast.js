@@ -13,6 +13,7 @@
 
 const marketCache = require("./marketCache");
 const workerManager = require("./workerManager");
+const upstoxLiveFeed = require("./upstoxLiveFeedService");
 const { marketHours } = require("../utils/marketUtils");
 const { socketLogger } = require("../config/logger");
 
@@ -31,7 +32,9 @@ let ioInstance = null;
 
 function attach(io) {
     ioInstance = io;
+    upstoxLiveFeed.attach(io);
     io.on("connection", (socket) => {
+        const tvSubs = new Set();
         socketLogger.info(`Client connected: ${socket.id}`);
 
         socket.emit("marketStatus", {
@@ -68,7 +71,38 @@ function attach(io) {
             socket.leave(roomFor(symbol));
         });
 
+        // Per-second live candle stream for Historical Chart (Upstox WS V3 during market hours;
+        // clients automatically serve historical minute candles when marketOpen is false).
+        socket.on("tv:subscribe", async (payload) => {
+            const symbol = String((payload && payload.symbol) || "").toUpperCase().replace(/^(NSE|BSE|NFO|BFO|MCX):/, "").trim();
+            if (!symbol) return;
+            const room = `tv:${symbol}`;
+            socket.join(room);
+            if (!tvSubs.has(symbol)) {
+                tvSubs.add(symbol);
+                const status = await upstoxLiveFeed.subscribe(symbol).catch(() => ({ live: false, marketOpen: false }));
+                socket.emit("tv:status", { symbol, live: !!status.live, marketOpen: !!status.marketOpen });
+                if (status.latest && status.live) {
+                    socket.emit("tv:tick", status.latest);
+                }
+            }
+        });
+
+        socket.on("tv:unsubscribe", (payload) => {
+            const symbol = String((payload && payload.symbol) || "").toUpperCase().replace(/^(NSE|BSE|NFO|BFO|MCX):/, "").trim();
+            if (!symbol) return;
+            socket.leave(`tv:${symbol}`);
+            if (tvSubs.has(symbol)) {
+                tvSubs.delete(symbol);
+                upstoxLiveFeed.unsubscribe(symbol);
+            }
+        });
+
         socket.on("disconnect", (reason) => {
+            for (const sym of tvSubs) {
+                upstoxLiveFeed.unsubscribe(sym);
+            }
+            tvSubs.clear();
             socketLogger.debug(`Client disconnected: ${socket.id} (${reason})`);
         });
     });
@@ -110,6 +144,7 @@ function detach() {
         clearInterval(interval);
         interval = null;
     }
+    upstoxLiveFeed.detach();
     ioInstance = null;
 }
 

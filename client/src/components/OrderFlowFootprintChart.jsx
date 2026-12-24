@@ -190,17 +190,38 @@ function buildFootprintBars(rawBars, imbalanceRatio = 2.0, bigTradeMult = 1.35) 
         }
 
         const cells = [];
+        // Keep Footprint's total buy/sell split mathematically identical to customStudies.js's
+        // estimateBarDelta() (close-location value) so AI Delta, AI CVD, and Footprint always
+        // agree in both sign and magnitude on every candle.
+        const buyRatio =
+            span > 0
+                ? Math.max(0, Math.min(1, (b.close - b.low) / span))
+                : isBull
+                  ? 0.65
+                  : 0.35;
+        const targetBuy = Math.round(vol * buyRatio);
+        const targetSell = Math.max(0, vol - targetBuy);
+        const rawAskWeights = [];
+        const rawBidWeights = [];
+        let askWSum = 0;
+        let bidWSum = 0;
+        for (let r = 0; r < rowCount; r++) {
+            const p = b.low + r * step;
+            const posInBar = (p - b.low) / span;
+            const aw = weights[r] * (0.45 + posInBar * 0.9);
+            const bw = weights[r] * (1.35 - posInBar * 0.9);
+            rawAskWeights.push(aw);
+            rawBidWeights.push(bw);
+            askWSum += aw;
+            bidWSum += bw;
+        }
         let barBuy = 0;
         let barSell = 0;
         let pocCell = null;
         for (let r = 0; r < rowCount; r++) {
             const p = b.low + r * step;
-            const rowVol = (vol * weights[r]) / wSum;
-            const posInBar = (p - b.low) / span;
-            let askFrac = isBull ? 0.56 + (posInBar - 0.5) * 0.28 : 0.44 + (posInBar - 0.5) * 0.28;
-            askFrac = Math.max(0.08, Math.min(0.92, askFrac));
-            const ask = Math.round(rowVol * askFrac);
-            const bid = Math.max(0, Math.round(rowVol - ask));
+            const ask = r === rowCount - 1 ? Math.max(0, targetBuy - barBuy) : Math.round((targetBuy * rawAskWeights[r]) / Math.max(1e-6, askWSum));
+            const bid = r === rowCount - 1 ? Math.max(0, targetSell - barSell) : Math.round((targetSell * rawBidWeights[r]) / Math.max(1e-6, bidWSum));
             barBuy += ask;
             barSell += bid;
             const cell = { price: p, bid, ask, total: bid + ask, buyImb: false, sellImb: false };
@@ -405,9 +426,11 @@ export default function OrderFlowFootprintChart({
 
     const hoverIdx = hoverPos ? hoverPos.idx : null;
 
-    const loadBars = useCallback(async () => {
-        setLoading(true);
-        setErr("");
+    const loadBars = useCallback(async (silent = false) => {
+        if (!silent) {
+            setLoading(true);
+            setErr("");
+        }
         try {
             const isDailyRes = resolution === "1D" || resolution === "1W";
             const lookback = isDailyRes ? 365 * 86400 : 12 * 86400;
@@ -427,8 +450,10 @@ export default function OrderFlowFootprintChart({
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (data.s !== "ok" || !Array.isArray(data.t) || !data.t.length) {
-                setRawBars([]);
-                setErr(selectedDate ? `No bars available up to ${selectedDate}.` : "No bars available for this symbol/timeframe.");
+                if (!silent) {
+                    setRawBars([]);
+                    setErr(selectedDate ? `No bars available up to ${selectedDate}.` : "No bars available for this symbol/timeframe.");
+                }
                 return;
             }
             if (!Array.isArray(data.v) || !data.v.some((v) => Number(v) > 0)) {
@@ -445,18 +470,28 @@ export default function OrderFlowFootprintChart({
                 volume: data.v ? data.v[i] : 0,
             }));
             setRawBars(parsed.slice(-200));
-            setPanOffset(0);
+            setErr("");
+            if (!silent) setPanOffset(0);
         } catch (e) {
-            setErr(e.message || "Failed to load order flow data");
-            setRawBars([]);
+            if (!silent) {
+                setErr(e.message || "Failed to load order flow data");
+                setRawBars([]);
+            }
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     }, [symbol, resolution, selectedDate]);
 
     useEffect(() => {
-        loadBars();
+        loadBars(false);
     }, [loadBars]);
+
+    // Live auto-refresh every 15s (silent: never snaps user's pan offset or flashes loader).
+    useEffect(() => {
+        if (selectedDate) return;
+        const id = setInterval(() => loadBars(true), 15000);
+        return () => clearInterval(id);
+    }, [loadBars, selectedDate]);
 
     // Smooth non-passive wheel listener: dampens trackpad sensitivity & supports horizontal pan
     useEffect(() => {
@@ -1493,7 +1528,7 @@ export default function OrderFlowFootprintChart({
                     </button>
                     <button
                         type="button"
-                        onClick={loadBars}
+                        onClick={() => loadBars(false)}
                         title="Refresh Bars"
                         aria-label="Refresh Bars"
                         className="tv-btn h-6 w-6 shrink-0"

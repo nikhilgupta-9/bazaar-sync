@@ -17,7 +17,7 @@ const MCX_MASTER_URL =
 const MCX_MASTER_CACHE_FILE = path.join(__dirname, "..", "data", "upstox-mcx-instruments.csv");
 const MASTER_TTL_MS = 12 * 60 * 60 * 1000;
 const CHAIN_CACHE_TTL_MS = 4 * 1000; // 4s micro-cache so rapid polls don't spam Upstox
-const CANDLE_CACHE_TTL_MS = 30 * 1000;
+const CANDLE_CACHE_TTL_MS = 10 * 1000;
 const DAILY_SNAP_CACHE_TTL_MS = 10 * 60 * 1000; // 10m cache for previous-day EOD closing candles
 
 let parsedMaster = null; // { loadedAt, bySymbol: Map }

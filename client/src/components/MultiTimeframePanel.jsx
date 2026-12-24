@@ -144,9 +144,14 @@ export default function MultiTimeframePanel({
     const panelRef = useRef(null);
     const dragRef = useRef(null);
 
-    const loadAll = useCallback(async () => {
+    const abortRef = useRef(null);
+
+    const loadAll = useCallback(async (silent = false) => {
         if (!symbol) return;
-        setFetching(true);
+        abortRef.current?.abort();
+        const ctrl = new AbortController();
+        abortRef.current = ctrl;
+        if (!silent) setFetching(true);
         const nowSec = Math.floor(Date.now() / 1000);
 
         const results = await Promise.all(
@@ -157,26 +162,33 @@ export default function MultiTimeframePanel({
                         symbol: String(symbol).toUpperCase(),
                         resolution: spec.tv,
                         from: String(fromSec),
-                        to: String(nowSec),
+                        to: String(nowSec + 60),
                     });
-                    const res = await fetch(`${API_URL}/api/tv/history?${qs.toString()}`);
+                    const res = await fetch(`${API_URL}/api/tv/history?${qs.toString()}`, { signal: ctrl.signal });
                     if (!res.ok) throw new Error(`HTTP ${res.status}`);
                     const data = await res.json();
                     const closes = data?.s === "ok" && Array.isArray(data.c) ? data.c.map(Number).filter(Number.isFinite) : [];
                     return { ...spec, ...analyzeCloses(closes), loading: false };
-                } catch {
+                } catch (err) {
+                    if (err?.name === "AbortError") return null;
                     return { ...spec, ema: null, rsiVal: null, rsiDir: null, macd: null, signal: null, loading: false };
                 }
             })
         );
 
-        setRows(results);
-        setFetching(false);
+        if (ctrl.signal.aborted) return;
+        setRows(results.filter(Boolean));
+        if (!silent) setFetching(false);
     }, [symbol]);
 
     useEffect(() => {
         if (!open) return;
-        loadAll();
+        loadAll(false);
+        const id = setInterval(() => loadAll(true), 20000);
+        return () => {
+            clearInterval(id);
+            abortRef.current?.abort();
+        };
     }, [open, symbol, loadAll]);
 
     useEffect(() => {

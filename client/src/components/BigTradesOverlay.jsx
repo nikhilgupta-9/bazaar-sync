@@ -3,7 +3,7 @@
 // TradingView chart, keeping ALL TradingView tools, left drawing toolbar,
 // bottom range bar, trendlines, crosshair, and exact candle data intact.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 function fmtVol(v) {
     const n = Number(v) || 0;
@@ -131,19 +131,25 @@ export default function BigTradesOverlay({
 }) {
     const canvasRef = useRef(null);
     const sigRef = useRef("");
+    const [noVolume, setNoVolume] = useState(false);
 
     useEffect(() => {
         sigRef.current = "";
+        setNoVolume(false);
     }, [symbol, resolution, isDark, theme, multiplier, open]);
 
     useEffect(() => {
         if (!open) return;
         let rafId = 0;
         let active = true;
+        let lastCheckAt = 0;
 
-        const draw = () => {
+        const draw = (nowTs = 0) => {
             if (!active) return;
             rafId = requestAnimationFrame(draw);
+            // Throttle idle iframe DOM/canvas polling to ~8fps instead of 60fps.
+            if (nowTs - lastCheckAt < 120) return;
+            lastCheckAt = nowTs;
 
             const canvas = canvasRef.current;
             const hostEl = hostRef?.current;
@@ -221,7 +227,13 @@ export default function BigTradesOverlay({
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, plotW, plotH);
 
-            if (!bars.length) return;
+            if (!bars.length) {
+                setNoVolume(false);
+                return;
+            }
+            const hasRealVol = bars.some((b) => Number(b.volume) > 0);
+            setNoVolume(!hasRealVol);
+            if (!hasRealVol) return;
 
             // Map every visible pixel column -> bar timestamp using TradingView's exact coordinateToTime()
             const xAgg = new Map(); // unixSec -> { sum, count }
@@ -393,10 +405,17 @@ export default function BigTradesOverlay({
     if (!open) return null;
 
     return (
-        <canvas
-            ref={canvasRef}
-            aria-hidden="true"
-            className="pointer-events-none absolute z-[5]"
-        />
+        <>
+            <canvas
+                ref={canvasRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute z-[5]"
+            />
+            {noVolume && (
+                <div className="tv-popup pointer-events-none absolute left-1/2 top-12 z-[6] -translate-x-1/2 rounded-md px-3 py-1.5 text-xs font-medium text-fg-muted shadow-md">
+                    Big Trades requires traded volume — spot index reports 0. Switch to its Future, Option, or Stock.
+                </div>
+            )}
+        </>
     );
 }

@@ -560,6 +560,7 @@ export default function TradingViewChart({
     // Bar Replay & Big Trades exact-bar cache (strictly scoped to active symbol + resolution)
     const loadedBarsRef = useRef([]);
     const loadedBarsKeyRef = useRef("");
+    const datafeedRef = useRef(null);
     const replayCutoffSecRef = useRef(null);
     const [replayActive, setReplayActive] = useState(false);
     const [replayPlaying, setReplayPlaying] = useState(false);
@@ -1128,6 +1129,7 @@ export default function TradingViewChart({
             setReplayTotal(bars.length);
             replayCutoffSecRef.current = Math.floor(bars[clamped].time / 1000);
             try {
+                datafeedRef.current?.resetCache?.();
                 getActiveChart()?.resetData?.();
             } catch {
                 /* safe */
@@ -1142,6 +1144,7 @@ export default function TradingViewChart({
             setReplayPlaying(false);
             setReplayActive(false);
             try {
+                datafeedRef.current?.resetCache?.();
                 getActiveChart()?.resetData?.();
             } catch {
                 /* safe */
@@ -1169,6 +1172,7 @@ export default function TradingViewChart({
                 const next = prev + 1;
                 replayCutoffSecRef.current = Math.floor(loadedBarsRef.current[next].time / 1000);
                 try {
+                    datafeedRef.current?.resetCache?.();
                     getActiveChart()?.resetData?.();
                 } catch {
                     /* safe */
@@ -1324,6 +1328,7 @@ export default function TradingViewChart({
                         setReplayTotal(loadedBarsRef.current.length);
                     },
                 });
+                datafeedRef.current = datafeed;
 
                 const savedLayout = restoreSavedLayout ? readSavedTvLayout(contextKey) : null;
                 lastAppliedSymbolRef.current = cleanSymbol;
@@ -2364,7 +2369,10 @@ export default function TradingViewChart({
                                 showCvd: activeStudies.of_cvd != null,
                                 showAbsorption: activeStudies.of_absorption != null,
                             }}
-                            onClose={() => setFootprintViewOpen(false)}
+                            onClose={() => {
+                                setFootprintViewOpen(false);
+                                handleRemoveIndicator("of_footprint");
+                            }}
                         />
                     </div>
                 )}

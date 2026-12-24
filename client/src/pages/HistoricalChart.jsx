@@ -56,6 +56,19 @@ export default function HistoricalChart() {
     const [showShortcutsModal, setShowShortcutsModal] = useState(false);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
 
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.key !== "Escape") return;
+            if (showShortcutsModal) {
+                setShowShortcutsModal(false);
+            } else if (isFullscreen) {
+                setIsFullscreen(false);
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [showShortcutsModal, isFullscreen]);
+
     // Sync symbol & market whenever URL query params change (e.g. clicking marquee chart icon)
     const paramMarket = searchParams.get("market");
     const paramSymbol = searchParams.get("symbol");

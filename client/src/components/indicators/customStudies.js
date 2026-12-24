@@ -114,8 +114,10 @@ function makeFvgStudy(PineJS) {
         },
         constructor: function () {
             this._bars = [];
+            this._lastZoneKey = null;
             this.init = function () {
                 this._bars = [];
+                this._lastZoneKey = null;
             };
             this.main = function (context) {
                 this._context = context;
@@ -130,7 +132,18 @@ function makeFvgStudy(PineJS) {
                         break;
                     }
                 }
-                if (!active) return [NaNValue, NaNValue];
+                if (!active) {
+                    this._lastZoneKey = null;
+                    return [NaNValue, NaNValue];
+                }
+                const zoneKey = `${active.startIndex}|${active.endIndex}|${active.type}`;
+                if (this._lastZoneKey && this._lastZoneKey !== zoneKey) {
+                    // Break line plot cleanly when transitioning between disjoint FVG zones
+                    // instead of drawing a diagonal spike connecting them.
+                    this._lastZoneKey = zoneKey;
+                    return [NaNValue, NaNValue];
+                }
+                this._lastZoneKey = zoneKey;
                 return [active.top, active.bottom];
             };
         },
@@ -321,8 +334,10 @@ function makeOrderBlocksStudy(PineJS) {
         },
         constructor: function () {
             this._bars = [];
+            this._lastBlockKey = null;
             this.init = function () {
                 this._bars = [];
+                this._lastBlockKey = null;
             };
             this.main = function (context, inputCallback) {
                 this._context = context;
@@ -338,7 +353,17 @@ function makeOrderBlocksStudy(PineJS) {
                         break;
                     }
                 }
-                if (!active) return [NaNValue, NaNValue];
+                if (!active) {
+                    this._lastBlockKey = null;
+                    return [NaNValue, NaNValue];
+                }
+                const blockKey = `${active.startIndex}|${active.breakIndex}|${active.direction}`;
+                if (this._lastBlockKey && this._lastBlockKey !== blockKey) {
+                    // Break line plot cleanly between disjoint order block zones.
+                    this._lastBlockKey = blockKey;
+                    return [NaNValue, NaNValue];
+                }
+                this._lastBlockKey = blockKey;
                 return [active.top, active.bottom];
             };
         },
@@ -428,18 +453,37 @@ function makePrevDayHLStudy(PineJS) {
             inputs: [],
         },
         constructor: function () {
-            this._bars = [];
+            this._curKey = null;
+            this._curHigh = -Infinity;
+            this._curLow = Infinity;
+            this._prev = null;
+            this._lastBarTime = null;
             this.init = function () {
-                this._bars = [];
+                this._curKey = null;
+                this._curHigh = -Infinity;
+                this._curLow = Infinity;
+                this._prev = null;
+                this._lastBarTime = null;
             };
             this.main = function (context) {
                 this._context = context;
-                upsertBar(this._bars, readBar(context, PineJS));
-                const i = this._bars.length - 1;
-                const series = prevSessionHighLow(this._bars, (b) => istDateKey(b.time));
-                const prev = series[i];
-                if (!prev) return [NaNValue, NaNValue];
-                return [prev.high, prev.low];
+                const bar = readBar(context, PineJS);
+                const tMs = toEpochMs(bar.time);
+                const key = istDateKey(tMs);
+                if (key !== this._curKey) {
+                    if (this._curKey !== null) {
+                        this._prev = { high: this._curHigh, low: this._curLow };
+                    }
+                    this._curKey = key;
+                    this._curHigh = bar.high;
+                    this._curLow = bar.low;
+                } else {
+                    if (bar.high > this._curHigh) this._curHigh = bar.high;
+                    if (bar.low < this._curLow) this._curLow = bar.low;
+                }
+                this._lastBarTime = tMs;
+                if (!this._prev) return [NaNValue, NaNValue];
+                return [this._prev.high, this._prev.low];
             };
         },
     };

@@ -87,15 +87,22 @@ async function getCryptoHistory(symbol, resolution, from, to) {
     const coin = CRYPTO_COINS[symbol];
     if (!coin) return { s: "no_data" };
 
-    const cacheKey = `${symbol}_${resolution}_${from}_${to}`;
+    const deltaRes = mapDeltaResolution(resolution);
+    const nowSec = Math.floor(Date.now() / 1000);
+    // Never request future bars from Delta Exchange — TradingView's getBars often
+    // passes `to = now + 86400`, which previously caused Delta to emit a tomorrow
+    // (UTC+1d) daily candle while live polls asked for `now + 60` and got today's
+    // candle, triggering `putToCacheNewBar: time violation` and freezing BTC 1D.
+    const endSec = Math.min(to > 0 ? to : nowSec, nowSec + 60);
+    const MIN_CRYPTO_START = Math.floor(new Date("2023-10-01").getTime() / 1000);
+
+    // Bucket cache key so 2.5s live polls hit cache instead of busting on every 1s `now` tick.
+    const bucket = endSec >= nowSec - 120 ? 15 : 60;
+    const cacheKey = `${symbol}_${resolution}_${Math.floor((from > 0 ? from : 0) / bucket)}_${Math.floor(endSec / bucket)}`;
     const cached = cryptoHistoryCache.get(cacheKey);
     if (cached && Date.now() - cached.at < CRYPTO_CACHE_TTL_MS) {
         return cached.data;
     }
-
-    const deltaRes = mapDeltaResolution(resolution);
-    const endSec = to > 0 ? to : Math.floor(Date.now() / 1000);
-    const MIN_CRYPTO_START = Math.floor(new Date("2023-10-01").getTime() / 1000);
     
     // Bounds check max window per resolution to avoid Delta API limits
     const maxWindowSec = {
@@ -144,8 +151,8 @@ async function getCryptoHistory(symbol, resolution, from, to) {
         return { s: "no_data" };
     }
 
-    // Delta returns newest-first; sort ascending (oldest-first) for TradingView Charting Library
-    candles.sort((a, b) => a.time - b.time);
+    // Delta returns newest-first; sort ascending (oldest-first) and drop any future candle beyond now.
+    candles = candles.filter((c) => c.time <= nowSec + 60).sort((a, b) => a.time - b.time);
 
     const payload = {
         s: "ok",
@@ -687,10 +694,23 @@ router.get("/search", async (req, res) => {
             ? await searchContractsByQuery(query, type, limit).catch(() => [])
             : [];
 
+        const INDEX_ALIAS_DUPLICATES = {
+            NIFTY_50: "NIFTY",
+            NIFTY_BANK: "BANKNIFTY",
+            NIFTY_FINANCIAL_SERVICES: "FINNIFTY",
+            NIFTY_MIDCAP_SELECT: "MIDCPNIFTY",
+            NIFTY_NEXT_50: "NIFTYNXT50",
+        };
         const universe = await symbolUniverse();
+        const universeSet = new Set(universe.map((u) => u.symbol));
         const stockMatches = (!type || type === "stock" || type === "index")
             ? universe
-                .filter((s) => (!query || s.symbol.includes(query) || String(s.description || "").toUpperCase().includes(query)) && (!type || s.type === type))
+                .filter((s) => {
+                    if (type && s.type !== type) return false;
+                    const canon = INDEX_ALIAS_DUPLICATES[s.symbol];
+                    if (canon && universeSet.has(canon) && !query.includes("_")) return false;
+                    return !query || s.symbol.includes(query) || String(s.description || "").toUpperCase().includes(query);
+                })
                 .slice(0, limit)
                 .map((s) => ({
                     symbol: s.symbol,
@@ -703,10 +723,14 @@ router.get("/search", async (req, res) => {
             : [];
 
         // If query explicitly targets an option/future token (CE/PE/FUT/strike number), put contracts first!
+        // On generic "All" searches, show Indian indices/stocks before Crypto so Indian mode feels native.
         const prefersContracts = type === "option" || type === "future" || /\b(CE|PE|FUT)\b|\d{3,5}/.test(query);
+        const prefersCrypto = type === "crypto" || /^(BTC|ETH|SOL|BITCOIN|ETHEREUM|SOLANA)/.test(query);
         const combined = prefersContracts
             ? [...contractMatches, ...stockMatches, ...cryptoMatches]
-            : [...cryptoMatches, ...stockMatches, ...contractMatches];
+            : prefersCrypto
+              ? [...cryptoMatches, ...stockMatches, ...contractMatches]
+              : [...stockMatches, ...contractMatches, ...cryptoMatches];
 
         res.json(combined.slice(0, limit));
     } catch (e) {
@@ -933,9 +957,13 @@ router.get("/history", async (req, res) => {
             const nowIstWall = Math.floor(Date.now() / 1000) + IST_OFFSET_SEC;
             const istNow = new Date(nowIstWall * 1000);
             const todayIstDay = Math.floor(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) / 1000);
+            const istDow = istNow.getUTCDay();
+            const istMins = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+            const isNseLiveHours = istDow >= 1 && istDow <= 5 && istMins >= 9 * 60 + 15 && istMins <= 15 * 60 + 40;
             const isLiveLagging =
+                isNseLiveHours ||
                 newestDay < todayIstDay ||
-                (intradayMin != null && (minuteBarsInRaw.length === 0 || nowIstWall - newestWall > 90));
+                (intradayMin != null && (minuteBarsInRaw.length === 0 || nowIstWall - newestWall > 60));
             const needsUpstoxFallback =
                 isSectorSlug ||
                 raw.length === 0 ||

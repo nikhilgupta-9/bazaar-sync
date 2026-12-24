@@ -113,7 +113,8 @@ export function detectOrderBlocks(bars, swingLength = 5) {
         const wantBearishCandle = ev.direction === "bullish"; // bullish break needs a prior red candle
         for (let i = ev.index - 1; i >= Math.max(0, ev.index - 20); i--) {
             const isBearishCandle = bars[i].close < bars[i].open;
-            if (wantBearishCandle ? isBearishCandle : !isBearishCandle) {
+            const isBullishCandle = bars[i].close > bars[i].open;
+            if (wantBearishCandle ? isBearishCandle : isBullishCandle) {
                 blocks.push({
                     startIndex: i,
                     breakIndex: ev.index,

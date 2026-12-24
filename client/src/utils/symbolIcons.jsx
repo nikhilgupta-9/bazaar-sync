@@ -88,7 +88,8 @@ function getDynamicBadge(sym) {
 // Dhan CDN hosts PNG icons for NSE/BSE indices, India VIX, MCX, and equities.
 // Indices/MCX don't exist on Groww's stock logo CDN, so skip the Groww fallback
 // for those types to avoid redundant 404s.
-const NO_REAL_LOGO_TYPES = new Set();
+const NO_REAL_LOGO_TYPES = new Set(["Crypto"]);
+const CRYPTO_TICKERS = new Set(["BTC", "ETH", "SOL", "BTCUSDT", "ETHUSDT", "SOLUSDT"]);
 const DHAN_ONLY_TYPES = new Set(["Index", "Volatility", "MCX"]);
 
 // Normalized NSE/Index/MCX symbols where Dhan CDN uses a different slug
@@ -157,7 +158,7 @@ export function SymbolLogo({ symbol, size = "md", className = "" }) {
     const badgeLabel = (config.label || sym).slice(0, 4);
 
     const candidates = React.useMemo(
-        () => (NO_REAL_LOGO_TYPES.has(config.type) ? [] : getLogoCandidates(sym, config.type)),
+        () => (NO_REAL_LOGO_TYPES.has(config.type) || CRYPTO_TICKERS.has(sym) ? [] : getLogoCandidates(sym, config.type)),
         [sym, config.type]
     );
 

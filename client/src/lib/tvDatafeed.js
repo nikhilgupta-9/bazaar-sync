@@ -5,8 +5,28 @@
 // All drawing tools + 100+ technical indicators live inside the standalone
 // TradingView library; this adapter supplies historical & real-time bars.
 
+import { getLiveSocket } from "../services/liveSocket";
+
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 const TV_BASE = `${API_URL}/api/tv`;
+const IST_OFFSET_SEC = 5.5 * 3600;
+
+function computeTickBucketMs(lttMs, resolution, isMcx = false) {
+    const resStr = String(resolution || "1D");
+    const isIntraday = /^\d+$/.test(resStr);
+    const istSec = Math.floor(lttMs / 1000) + IST_OFFSET_SEC;
+    if (!isIntraday) {
+        const d = new Date(istSec * 1000);
+        return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    }
+    const mins = Math.max(1, parseInt(resStr, 10) || 1);
+    const step = mins * 60;
+    const anchorSec = isMcx ? 9 * 3600 : 9 * 3600 + 15 * 60;
+    const dayBase = Math.floor(istSec / 86400) * 86400;
+    const sinceOpen = Math.max(0, istSec - dayBase - anchorSec);
+    const bucketIst = dayBase + anchorSec + Math.floor(sinceOpen / step) * step;
+    return (bucketIst - IST_OFFSET_SEC) * 1000;
+}
 
 async function getJson(path) {
     const res = await fetch(`${TV_BASE}${path}`);
@@ -90,7 +110,7 @@ export function formatReadableContract(rawSymbol) {
 // Option charts poll the stored live ticks for the current bar — the market
 // worker writes them every ~2s, so a 15s poll keeps the last candle moving
 // during market hours without a socket subscription per chart.
-const OPTION_POLL_MS = 15000;
+const OPTION_POLL_MS = 3000;
 const RESOLUTION_SECONDS = {
     1: 60, 2: 120, 3: 180, 4: 240, 5: 300, 10: 600, 15: 900, 20: 1200, 25: 1500, 30: 1800, 45: 2700,
     60: 3600, 75: 4500, 120: 7200, 125: 7500, 180: 10800, 240: 14400,
@@ -189,7 +209,19 @@ const INTRADAY_POLL_RESOLUTIONS = new Set(Object.keys(RESOLUTION_SECONDS));
 export function createBazaarDatafeed(options = {}) {
     const getReplayCutoff = typeof options.getReplayCutoff === "function" ? options.getReplayCutoff : null;
     const notifyBarsLoaded = typeof options.onBarsLoaded === "function" ? options.onBarsLoaded : null;
+    const lastBarTimes = new Map(); // `${ticker}|${resolution}` -> latest emitted bar time (ms)
+    const lastBarCache = new Map(); // `${ticker}|${resolution}` -> latest bar object (for WS tick fusion)
+    const activeSubs = new Map(); // subscriberUID -> sub (for Replay cache reset)
     return {
+        resetCache() {
+            for (const sub of activeSubs.values()) {
+                try {
+                    sub.onResetCache?.();
+                } catch {
+                    /* safe */
+                }
+            }
+        },
         onReady(callback) {
             setTimeout(() => callback(configuration), 0);
         },
@@ -291,12 +323,18 @@ export function createBazaarDatafeed(options = {}) {
             }
 
             // Both Indian Market & Crypto go through our unified, sub-300ms Bazaar Sync UDF (/api/tv/history)
+            const cutoffSecEarly = getReplayCutoff ? getReplayCutoff() : null;
+            if (cutoffSecEarly != null && from > cutoffSecEarly) {
+                setTimeout(() => onResult([], { noData: true }), 0);
+                return;
+            }
             const targetSymbol = getCryptoPair(symbolInfo.ticker || symbolInfo.name) || symbolInfo.ticker || symbolInfo.name;
+            const seriesKey = `${targetSymbol}|${resolution}`;
             const params = new URLSearchParams({
                 symbol: targetSymbol,
                 resolution,
                 from: String(from),
-                to: String(to),
+                to: String(cutoffSecEarly != null ? Math.min(to, cutoffSecEarly) : to),
             });
             getJson(`/history?${params}`)
                 .then((data) => {
@@ -326,6 +364,13 @@ export function createBazaarDatafeed(options = {}) {
                         onResult([], { noData: true, nextTime: cutoffSec });
                         return;
                     }
+                    if (bars.length && cutoffSec == null) {
+                        const newestBar = bars[bars.length - 1];
+                        if (newestBar.time >= (lastBarTimes.get(seriesKey) || 0)) {
+                            lastBarTimes.set(seriesKey, newestBar.time);
+                            lastBarCache.set(seriesKey, { ...newestBar });
+                        }
+                    }
                     onResult(bars, { noData: bars.length === 0 });
                 })
                 .catch((err) => {
@@ -334,8 +379,9 @@ export function createBazaarDatafeed(options = {}) {
                 });
         },
 
-        subscribeBars(symbolInfo, resolution, onRealtimeCallback, subscriberUID) {
-            const tickerName = symbolInfo.ticker || symbolInfo.name;
+        subscribeBars(symbolInfo, resolution, onRealtimeCallback, subscriberUID, onResetCacheNeededCallback) {
+            const tickerName = getCryptoPair(symbolInfo.ticker || symbolInfo.name) || symbolInfo.ticker || symbolInfo.name;
+            const seriesKey = `${tickerName}|${resolution}`;
             const strat = strategyOf(tickerName);
             const isCrypto = !!getCryptoPair(tickerName);
 
@@ -354,23 +400,41 @@ export function createBazaarDatafeed(options = {}) {
                   : isMonthly
                     ? monthSpan * 31 * 86400
                     : 86400;
-            const pollInterval = isCrypto ? 2500 : isIntraday ? OPTION_POLL_MS : 20000;
+            const pollInterval = isCrypto ? 2500 : isIntraday ? OPTION_POLL_MS : 5000;
             const lookbackSec = isCrypto
                 ? Math.max(step * 3, 86400)
                 : isIntraday
                   ? Math.max(step * 3, 4 * 3600)
                   : Math.max(step * 2, 3 * 86400);
-            let lastTime = 0;
-            // One request at a time. The old "drop every response that isn't
-            // the latest-issued" guard starved the chart: whenever /history
-            // took longer than the poll interval, every response was dropped
-            // and the live candle never moved. Serialising polls removes the
-            // out-of-order problem that guard was solving.
-            const sub = { timer: null, active: true, inFlight: false, startedAt: 0 };
-            const poll = () => {
+            const cleanTicker = String(tickerName || "").toUpperCase().replace(/^(NSE|BSE|NFO|BFO|MCX):/, "").trim();
+            const isMcxSym = String(symbolInfo.exchange || "").toUpperCase() === "MCX";
+            let lastTime = lastBarTimes.get(seriesKey) || 0;
+            let liveBar = lastBarCache.get(seriesKey) ? { ...lastBarCache.get(seriesKey) } : null;
+            let prevVtt = null;
+            let lastWsTickAt = 0;
+            let marketOpen = true; // assume open until server says closed via tv:status
+
+            // One REST reconcile at a time. When Upstox WS V3 is actively pushing
+            // per-second ticks, REST runs gently (every 30s) just to reconcile official
+            // completed candle OHLCV. When market is closed or WS drops, REST serves
+            // clean historical minute bars automatically.
+            const sub = {
+                timer: null,
+                active: true,
+                inFlight: false,
+                startedAt: 0,
+                onResetCache: onResetCacheNeededCallback,
+                cleanupWs: null,
+            };
+            activeSubs.set(subscriberUID, sub);
+
+            const poll = (force = false) => {
                 if (!sub.active) return;
                 if (getReplayCutoff && getReplayCutoff() != null) return;
                 if (sub.inFlight && Date.now() - sub.startedAt < 60000) return;
+                const wsHealthy = Date.now() - lastWsTickAt < 5000;
+                // Skip redundant REST fetches while live WS is flowing unless forced reconcile
+                if (!force && wsHealthy && !isCrypto) return;
                 sub.inFlight = true;
                 sub.startedAt = Date.now();
                 const now = Math.floor(Date.now() / 1000);
@@ -379,9 +443,15 @@ export function createBazaarDatafeed(options = {}) {
                 load
                     .then(({ bars }) => {
                         if (!sub.active) return;
+                        if (getReplayCutoff && getReplayCutoff() != null) return;
                         const bar = bars[bars.length - 1];
-                        if (!bar || bar.time < lastTime) return;
+                        if (!bar) return;
+                        const floorTime = Math.max(lastTime, lastBarTimes.get(seriesKey) || 0);
+                        if (bar.time < floorTime) return;
                         lastTime = bar.time;
+                        liveBar = { ...bar };
+                        lastBarTimes.set(seriesKey, bar.time);
+                        lastBarCache.set(seriesKey, { ...bar });
                         onRealtimeCallback(bar);
                     })
                     .catch(() => {})
@@ -389,18 +459,107 @@ export function createBazaarDatafeed(options = {}) {
                         sub.inFlight = false;
                     });
             };
-            // Fire once immediately so a freshly opened chart doesn't wait a full interval.
-            poll();
-            sub.timer = setInterval(poll, pollInterval);
+
+            // Real-time per-second tick streaming via socket.io (Upstox WS V3) for Indian markets.
+            if (!isCrypto && !strat && cleanTicker) {
+                try {
+                    const socket = getLiveSocket();
+                    const handleStatus = (st) => {
+                        if (!sub.active || !st || st.symbol !== cleanTicker) return;
+                        marketOpen = !!st.marketOpen;
+                    };
+                    const handleTick = (tk) => {
+                        if (!sub.active || !tk || tk.symbol !== cleanTicker) return;
+                        if (getReplayCutoff && getReplayCutoff() != null) return;
+                        const ltp = Number(tk.ltp);
+                        if (!(ltp > 0)) return;
+                        lastWsTickAt = Date.now();
+                        marketOpen = true;
+
+                        const lttMs = Number(tk.lttMs) || Date.now();
+                        const bucketMs = computeTickBucketMs(lttMs, resolution, isMcxSym);
+                        const floorTime = Math.max(lastTime, lastBarTimes.get(seriesKey) || 0);
+                        if (bucketMs < floorTime) return;
+
+                        // Compute incremental volume from Upstox cumulative vtt (indices stay 0)
+                        let volDelta = 0;
+                        if (tk.vtt != null && Number(tk.vtt) > 0) {
+                            const vtt = Number(tk.vtt);
+                            if (prevVtt != null && vtt > prevVtt) {
+                                volDelta = vtt - prevVtt;
+                            }
+                            prevVtt = vtt;
+                        }
+
+                        if (!liveBar || bucketMs > liveBar.time) {
+                            liveBar = {
+                                time: bucketMs,
+                                open: liveBar && isIntraday ? liveBar.close : ltp,
+                                high: Math.max(liveBar && isIntraday ? liveBar.close : ltp, ltp),
+                                low: Math.min(liveBar && isIntraday ? liveBar.close : ltp, ltp),
+                                close: ltp,
+                                volume: volDelta,
+                            };
+                        } else {
+                            liveBar = {
+                                ...liveBar,
+                                high: Math.max(liveBar.high, ltp),
+                                low: Math.min(liveBar.low, ltp),
+                                close: ltp,
+                                volume: (Number(liveBar.volume) || 0) + volDelta,
+                            };
+                        }
+
+                        lastTime = liveBar.time;
+                        lastBarTimes.set(seriesKey, liveBar.time);
+                        lastBarCache.set(seriesKey, { ...liveBar });
+                        onRealtimeCallback({ ...liveBar });
+                    };
+                    const join = () => socket.emit("tv:subscribe", { symbol: cleanTicker });
+
+                    socket.on("tv:status", handleStatus);
+                    socket.on("tv:tick", handleTick);
+                    socket.on("connect", join);
+                    if (socket.connected) join();
+
+                    sub.cleanupWs = () => {
+                        socket.emit("tv:unsubscribe", { symbol: cleanTicker });
+                        socket.off("tv:status", handleStatus);
+                        socket.off("tv:tick", handleTick);
+                        socket.off("connect", join);
+                    };
+                } catch {
+                    /* fall back to REST polling seamlessly */
+                }
+            }
+
+            // Fire once immediately so a freshly opened chart shows latest historical/forming bar.
+            poll(true);
+            let tickCount = 0;
+            sub.timer = setInterval(() => {
+                tickCount += 1;
+                // Every ~30s reconcile official completed candle from REST (or show closed-market data).
+                const reconcileNow = tickCount % Math.max(1, Math.round(30000 / pollInterval)) === 0;
+                if (!marketOpen && !reconcileNow) return;
+                poll(reconcileNow);
+            }, pollInterval);
             optionPollers.set(subscriberUID, sub);
         },
 
         unsubscribeBars(subscriberUID) {
-            const sub = optionPollers.get(subscriberUID);
+            const sub = optionPollers.get(subscriberUID) || activeSubs.get(subscriberUID);
             if (sub) {
                 sub.active = false;
-                clearInterval(sub.timer);
+                if (sub.timer) clearInterval(sub.timer);
+                if (typeof sub.cleanupWs === "function") {
+                    try {
+                        sub.cleanupWs();
+                    } catch {
+                        /* safe */
+                    }
+                }
                 optionPollers.delete(subscriberUID);
+                activeSubs.delete(subscriberUID);
             }
         },
 

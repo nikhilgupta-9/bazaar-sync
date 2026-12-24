@@ -383,6 +383,56 @@ const INDEX_QUOTE_LIST = [
     { symbol: "INDIAVIX", name: "INDIA VIX" },
 ];
 
+const INDEX_QUOTE_UPSTOX_KEYS = {
+    NIFTY: "NSE_INDEX|Nifty 50",
+    BANKNIFTY: "NSE_INDEX|Nifty Bank",
+    FINNIFTY: "NSE_INDEX|Nifty Fin Service",
+    MIDCPNIFTY: "NSE_INDEX|NIFTY MID SELECT",
+    NIFTYNXT50: "NSE_INDEX|Nifty Next 50",
+    SENSEX: "BSE_INDEX|SENSEX",
+    BANKEX: "BSE_INDEX|BANKEX",
+    INDIAVIX: "NSE_INDEX|India VIX",
+};
+let upstoxTickerCache = { map: {}, at: 0 };
+
+async function fetchUpstoxIndexQuoteMap() {
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token) return {};
+    if (Date.now() - upstoxTickerCache.at < 2500 && Object.keys(upstoxTickerCache.map).length > 0) {
+        return upstoxTickerCache.map;
+    }
+    try {
+        const keys = Object.values(INDEX_QUOTE_UPSTOX_KEYS);
+        const res = await fetch(
+            `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(keys.join(","))}`,
+            {
+                headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(4000),
+            }
+        );
+        if (!res.ok) return upstoxTickerCache.map;
+        const json = await res.json().catch(() => null);
+        const data = json?.data || {};
+        const map = {};
+        for (const [sym, key] of Object.entries(INDEX_QUOTE_UPSTOX_KEYS)) {
+            const colonKey = key.replace("|", ":");
+            const entry = data[colonKey] || data[key] || null;
+            if (entry && Number(entry.last_price) > 0) {
+                const ltp = Number(entry.last_price);
+                const netChg = entry.net_change != null ? Number(entry.net_change) : null;
+                const prevClose = netChg != null ? Number((ltp - netChg).toFixed(2)) : null;
+                map[sym] = { price: ltp, prevClose };
+            }
+        }
+        if (Object.keys(map).length > 0) {
+            upstoxTickerCache = { map, at: Date.now() };
+        }
+        return map;
+    } catch {
+        return upstoxTickerCache.map;
+    }
+}
+
 async function getIndexQuotes(req, res) {
     try {
         const isVix = (sym) => sym === "INDIAVIX";
@@ -395,8 +445,23 @@ async function getIndexQuotes(req, res) {
             return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
         };
 
+        const upstoxMap = await fetchUpstoxIndexQuoteMap();
+
         const results = await Promise.all(
             INDEX_QUOTE_LIST.map(async ({ symbol, name }) => {
+                const uq = upstoxMap[symbol];
+                if (uq && uq.price != null) {
+                    const price = uq.price;
+                    const prevClose =
+                        uq.prevClose != null
+                            ? uq.prevClose
+                            : await optionChainService.getPreviousDayClose(symbol, today).catch(() => null);
+                    const change = prevClose != null ? Number((price - prevClose).toFixed(2)) : null;
+                    const changePercent =
+                        change != null && prevClose > 0 ? Number(((change / prevClose) * 100).toFixed(2)) : null;
+                    return { symbol, name, price, prevClose, change, changePercent };
+                }
+
                 const live = isVix(symbol) ? marketCache.getVix() : marketCache.getSpot(symbol);
                 const liveDate = live ? toIstDate(live.timestamp) : null;
                 const isTodayLive = live && live.ltp != null && liveDate === today;

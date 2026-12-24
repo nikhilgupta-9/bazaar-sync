@@ -72,12 +72,15 @@ const SECTOR_STOCKS = {
 const DAILY_HISTORY_TTL_MS = 30 * 60 * 1000;
 const SECTOR_CHART_TTL_MS = 3 * 60 * 1000;
 const INTRADAY_HIST_TTL_MS = 15 * 60 * 1000;
-const TODAY_INTRADAY_TTL_MS = 10 * 1000;
+const TODAY_INTRADAY_TTL_MS = 5 * 1000;
+const LIVE_QUOTE_TTL_MS = 2 * 1000;
 
 let dailyCache = { byId: new Map(), at: 0 };
 const stockDailyCache = new Map(); // symbol -> { candles, at }
 const intradayHistCache = new Map(); // `${instKey}|${toDate}|${span}` -> { candles, at }
 const todayIntradayCache = new Map(); // instKey -> { candles, at, day }
+const liveQuoteCache = new Map(); // instKey -> { quote, at }
+const formingMinuteAnchor = new Map(); // `${instKey}|${qDate}|${qTime}` -> { startVol, open }
 const longDailyCache = new Map(); // instKey -> { candles, at, day }
 let inflightDaily = null;
 const chartCache = new Map();
@@ -820,6 +823,46 @@ async function getStockSmcChart(stockSymbol, tf = "15m") {
     });
 }
 
+async function fetchLiveQuoteTick(instKey) {
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token || !instKey) return null;
+    const cached = liveQuoteCache.get(instKey);
+    if (cached && Date.now() - cached.at < LIVE_QUOTE_TTL_MS) {
+        return cached.quote;
+    }
+    try {
+        const res = await fetch(
+            `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(instKey)}`,
+            {
+                headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(4000),
+            }
+        );
+        if (!res.ok) return cached?.quote || null;
+        const json = await res.json().catch(() => null);
+        const data = json?.data || {};
+        const entry = Object.values(data)[0] || null;
+        if (!entry || !(Number(entry.last_price) > 0)) return cached?.quote || null;
+        const tsStr = String(entry.timestamp || "");
+        const qDate = tsStr.length >= 10 ? tsStr.slice(0, 10) : todayIstStr();
+        const qTime = tsStr.length >= 16 ? `${tsStr.slice(11, 16)}:00` : null;
+        const quote = {
+            ltp: Number(entry.last_price),
+            volume: entry.volume != null && Number(entry.volume) >= 0 ? Number(entry.volume) : null,
+            ohlc: entry.ohlc || null,
+            qDate,
+            qTime,
+        };
+        liveQuoteCache.set(instKey, { quote, at: Date.now() });
+        if (liveQuoteCache.size > 300) {
+            liveQuoteCache.delete(liveQuoteCache.keys().next().value);
+        }
+        return quote;
+    } catch {
+        return cached?.quote || null;
+    }
+}
+
 async function getTvRawBars(symbolInput, isIntraday = false) {
     const meta = resolveSectorMeta(symbolInput);
     let instKey = null;
@@ -834,14 +877,88 @@ async function getTvRawBars(symbolInput, isIntraday = false) {
     }
     if (!instKey) return [];
 
+    const today = todayIstStr();
     let rawCandles;
+    let liveQuote = null;
     if (isIntraday) {
-        rawCandles = await getIntraday1mForInstrument(instKey, true);
+        [rawCandles, liveQuote] = await Promise.all([
+            getIntraday1mForInstrument(instKey, true),
+            fetchLiveQuoteTick(instKey),
+        ]);
+        rawCandles = [...rawCandles];
+        if (
+            liveQuote &&
+            liveQuote.ltp > 0 &&
+            liveQuote.qDate === today &&
+            liveQuote.qTime &&
+            liveQuote.qTime >= "09:15:00" &&
+            liveQuote.qTime <= "15:29:59"
+        ) {
+            const qKey = `${liveQuote.qDate}${liveQuote.qTime}`;
+            const last = rawCandles[rawCandles.length - 1];
+            const anchorKey = `${instKey}|${liveQuote.qDate}|${liveQuote.qTime}`;
+            let anchor = formingMinuteAnchor.get(anchorKey);
+            if (!anchor) {
+                const defaultOpen = last && last.trade_date === today ? Number(last.close) || liveQuote.ltp : liveQuote.ltp;
+                anchor = {
+                    open: last && last.trade_date === today && last.trade_time === liveQuote.qTime ? Number(last.open) || liveQuote.ltp : defaultOpen,
+                    startVol: liveQuote.volume != null ? Math.max(0, liveQuote.volume) : null,
+                };
+                formingMinuteAnchor.set(anchorKey, anchor);
+                if (formingMinuteAnchor.size > 400) {
+                    formingMinuteAnchor.delete(formingMinuteAnchor.keys().next().value);
+                }
+            }
+            const priorTodayVol = rawCandles.reduce((sum, r) => {
+                if (r.trade_date === today && r.trade_time < liveQuote.qTime) {
+                    return sum + (Number(r.volume) || 0);
+                }
+                return sum;
+            }, 0);
+            const rawDiffVol =
+                liveQuote.volume != null && liveQuote.volume > 0 ? Math.max(0, liveQuote.volume - priorTodayVol) : 0;
+            const anchorDiffVol =
+                liveQuote.volume != null && anchor.startVol != null
+                    ? Math.max(0, liveQuote.volume - anchor.startVol)
+                    : 0;
+            // When Upstox hasn't emitted the immediately preceding completed 1m bar yet,
+            // fall back to the minute-open volume anchor so forming volume never spikes
+            // with the prior minute's volume then drops back down.
+            const qMins = Number(liveQuote.qTime.slice(0, 2)) * 60 + Number(liveQuote.qTime.slice(3, 5));
+            const lastMins =
+                last && last.trade_date === today
+                    ? Number(last.trade_time.slice(0, 2)) * 60 + Number(last.trade_time.slice(3, 5))
+                    : -999;
+            const hasPrevCompleted = lastMins >= qMins - 1;
+            const formingVol = hasPrevCompleted ? rawDiffVol : anchorDiffVol;
+            if (last && last.trade_date === liveQuote.qDate && last.trade_time === liveQuote.qTime) {
+                rawCandles[rawCandles.length - 1] = {
+                    ...last,
+                    high: Math.max(last.high, liveQuote.ltp),
+                    low: Math.min(last.low, liveQuote.ltp),
+                    close: liveQuote.ltp,
+                    volume: Math.max(Number(last.volume) || 0, formingVol),
+                };
+            } else if (!last || `${last.trade_date}${last.trade_time}` < qKey) {
+                const open = hasPrevCompleted && last && last.trade_date === today ? Number(last.close) || anchor.open : liveQuote.ltp;
+                rawCandles.push({
+                    trade_date: liveQuote.qDate,
+                    trade_time: liveQuote.qTime,
+                    open,
+                    high: Math.max(open, liveQuote.ltp),
+                    low: Math.min(open, liveQuote.ltp),
+                    close: liveQuote.ltp,
+                    volume: formingVol,
+                });
+            }
+        }
     } else {
-        const [dailyCandles, liveCandles] = await Promise.all([
+        const [dailyCandles, liveCandles, q] = await Promise.all([
             getLongDailyForInstrument(instKey).catch(() => []),
             fetchTodayIntraday1m(instKey),
+            fetchLiveQuoteTick(instKey),
         ]);
+        liveQuote = q;
         rawCandles = [...dailyCandles];
         if (liveCandles.length > 0) {
             const liveDay = liveCandles[0].trade_date;
@@ -860,6 +977,21 @@ async function getTvRawBars(symbolInput, isIntraday = false) {
             const idx = rawCandles.findIndex((r) => r.trade_date === liveDay);
             if (idx >= 0) rawCandles[idx] = todayBar;
             else rawCandles.push(todayBar);
+        }
+        if (liveQuote && liveQuote.ltp > 0 && liveQuote.qDate === today) {
+            const idx = rawCandles.findIndex((r) => r.trade_date === today);
+            const prev = idx >= 0 ? rawCandles[idx] : null;
+            const o = Number(liveQuote.ohlc?.open) || prev?.open || liveQuote.ltp;
+            const h = Math.max(prev?.high || liveQuote.ltp, Number(liveQuote.ohlc?.high) || 0, liveQuote.ltp);
+            const l = Math.min(
+                prev?.low && prev.low > 0 ? prev.low : liveQuote.ltp,
+                Number(liveQuote.ohlc?.low) > 0 ? Number(liveQuote.ohlc.low) : liveQuote.ltp,
+                liveQuote.ltp
+            );
+            const v = Math.max(Number(prev?.volume) || 0, liveQuote.volume || 0);
+            const liveDayBar = { trade_date: today, trade_time: "00:00:00", open: o, high: h, low: l, close: liveQuote.ltp, volume: v };
+            if (idx >= 0) rawCandles[idx] = liveDayBar;
+            else rawCandles.push(liveDayBar);
         }
     }
 
