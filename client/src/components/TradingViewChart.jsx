@@ -9,6 +9,7 @@ import {
     FiChevronUp,
     FiPlay,
     FiPause,
+    FiScissors,
     FiSkipBack,
     FiSkipForward,
     FiSliders,
@@ -42,6 +43,7 @@ import OrderBlocksOverlay from "./OrderBlocksOverlay";
 import PdhPdlOverlay from "./PdhPdlOverlay";
 import AutoFibOverlay from "./AutoFibOverlay";
 import AnchoredVwapOverlay from "./AnchoredVwapOverlay";
+import ReplayCutOverlay from "./ReplayCutOverlay";
 import MultiTimeframePanel from "./MultiTimeframePanel";
 import OrderFlowBadge from "./OrderFlowBadge";
 import OptionChainPopup from "./OptionChainPopup";
@@ -576,9 +578,11 @@ export default function TradingViewChart({
     const replayCutoffSecRef = useRef(null);
     const replayBarsRef = useRef([]);
     const replayIdxRef = useRef(0);
+    const replayPrevIdxRef = useRef(null); // remembers prior cut point when re-cutting
     const replaySpeedMenuRef = useRef(null);
     const replayHintTimerRef = useRef(null);
     const [replayActive, setReplayActive] = useState(false);
+    const [replaySelecting, setReplaySelecting] = useState(false);
     const [replayPlaying, setReplayPlaying] = useState(false);
     const [replayIdx, setReplayIdx] = useState(0);
     const [replayTotal, setReplayTotal] = useState(0);
@@ -1124,8 +1128,10 @@ export default function TradingViewChart({
             replayCutoffSecRef.current = null;
             replayBarsRef.current = [];
             replayIdxRef.current = 0;
+            replayPrevIdxRef.current = null;
             setReplayPlaying(false);
             setReplaySpeedMenuOpen(false);
+            setReplaySelecting(false);
             setReplayActive(false);
             if (resetChart) {
                 try {
@@ -1376,30 +1382,80 @@ export default function TradingViewChart({
         applyReplayIndex(replayIdxRef.current - 1, true);
     }, [applyReplayIndex]);
 
+    // Enter TradingView-style Cut Mode: shows full chart + draggable scissors vertical line
+    const enterReplayCutMode = useCallback(
+        (fromActiveReplay = false) => {
+            if (fromActiveReplay && replayBarsRef.current.length >= 6) {
+                replayPrevIdxRef.current = replayIdxRef.current;
+                setReplayPlaying(false);
+                setReplaySpeedMenuOpen(false);
+                setReplaySelecting(true);
+                replayCutoffSecRef.current = null;
+                try {
+                    datafeedRef.current?.resetCache?.();
+                    getActiveChart()?.resetData?.();
+                } catch {
+                    /* safe */
+                }
+                return;
+            }
+            const seriesKey = `${cleanSymbol}|${normalizedInterval}`;
+            const rawBars = barsBySeriesRef.current.get(seriesKey) || loadedBarsRef.current;
+            if (!Array.isArray(rawBars) || rawBars.length < 6) {
+                showReplayHint("Wait for chart bars to load...");
+                return;
+            }
+            replayBarsRef.current = [...rawBars].sort((a, b) => a.time - b.time);
+            replayPrevIdxRef.current = null;
+            setReplayTotal(replayBarsRef.current.length);
+            setReplayPlaying(false);
+            setReplaySpeedMenuOpen(false);
+            setReplaySelecting(true);
+        },
+        [cleanSymbol, normalizedInterval, getActiveChart, showReplayHint]
+    );
+
+    // Commit chosen candle index from Cut Mode overlay -> immediately slice chart & start Replay!
+    const commitReplayCut = useCallback(
+        (idx) => {
+            const bars = replayBarsRef.current;
+            if (!bars.length) return;
+            const clamped = Math.max(5, Math.min(bars.length - 1, idx));
+            replayPrevIdxRef.current = null;
+            setReplaySelecting(false);
+            setReplayActive(true);
+            setReplayPlaying(false);
+            applyReplayIndex(clamped, true);
+        },
+        [applyReplayIndex]
+    );
+
+    const cancelReplayCut = useCallback(() => {
+        if (replayPrevIdxRef.current != null && replayBarsRef.current.length >= 6) {
+            const restoreIdx = replayPrevIdxRef.current;
+            replayPrevIdxRef.current = null;
+            setReplaySelecting(false);
+            applyReplayIndex(restoreIdx, true);
+            return;
+        }
+        exitReplay(false);
+    }, [applyReplayIndex, exitReplay]);
+
     const toggleReplay = useCallback(() => {
+        if (replaySelecting) {
+            cancelReplayCut();
+            return;
+        }
         if (replayActive) {
             exitReplay(true);
             return;
         }
-        const seriesKey = `${cleanSymbol}|${normalizedInterval}`;
-        const rawBars = barsBySeriesRef.current.get(seriesKey) || loadedBarsRef.current;
-        if (!Array.isArray(rawBars) || rawBars.length < 6) {
-            showReplayHint("Wait for chart bars to load...");
-            return;
-        }
-        const snapshot = [...rawBars].sort((a, b) => a.time - b.time);
-        const startIdx = snapshot.length > 40 ? snapshot.length - 30 : Math.max(5, Math.floor(snapshot.length * 0.6));
-        replayBarsRef.current = snapshot;
-        replayIdxRef.current = startIdx;
-        setReplayActive(true);
-        setReplayPlaying(false);
-        setReplaySpeedMenuOpen(false);
-        applyReplayIndex(startIdx, true);
-    }, [replayActive, exitReplay, cleanSymbol, normalizedInterval, applyReplayIndex, showReplayHint]);
+        enterReplayCutMode(false);
+    }, [replaySelecting, replayActive, cancelReplayCut, exitReplay, enterReplayCutMode]);
 
     // Auto-play interval synced to chosen speed multiplier (zero HTTP, zero flicker!)
     useEffect(() => {
-        if (!replayActive || !replayPlaying) return;
+        if (!replayActive || !replayPlaying || replaySelecting) return;
         const speedObj = REPLAY_SPEEDS.find((s) => s.mult === replaySpeed) || REPLAY_SPEEDS[3];
         const id = setInterval(() => {
             const bars = replayBarsRef.current;
@@ -1412,17 +1468,20 @@ export default function TradingViewChart({
             applyReplayIndex(next, false);
         }, speedObj.ms);
         return () => clearInterval(id);
-    }, [replayActive, replayPlaying, replaySpeed, applyReplayIndex, showReplayHint]);
+    }, [replayActive, replayPlaying, replaySelecting, replaySpeed, applyReplayIndex, showReplayHint]);
 
-    // Pro keyboard shortcuts during Replay: Space = Play/Pause, ←/→ = Step, Esc = Exit
+    // Pro keyboard shortcuts during Replay / Cut Mode: Space = Play/Pause, ←/→ = Step, Esc = Cancel/Exit
     useEffect(() => {
-        if (!replayActive) return;
+        if (!replayActive && !replaySelecting) return;
         const onKey = (e) => {
             const tag = e.target?.tagName;
             if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
             if (e.key === "Escape") {
-                if (replaySpeedMenuOpen) setReplaySpeedMenuOpen(false);
+                if (replaySelecting) cancelReplayCut();
+                else if (replaySpeedMenuOpen) setReplaySpeedMenuOpen(false);
                 else exitReplay(true);
+            } else if (replaySelecting) {
+                return;
             } else if (e.key === " ") {
                 e.preventDefault();
                 setReplayPlaying((v) => {
@@ -1443,16 +1502,16 @@ export default function TradingViewChart({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [replayActive, replaySpeedMenuOpen, exitReplay, stepReplayNext, stepReplayPrev, applyReplayIndex]);
+    }, [replayActive, replaySelecting, replaySpeedMenuOpen, cancelReplayCut, exitReplay, stepReplayNext, stepReplayPrev, applyReplayIndex]);
 
     // Single helper giving ALL custom overlays (FVG, OB, PDH/PDL, Auto Fib, AVWAP, Big Trades)
     // zero-future-leak bars during Replay!
     const getVisibleSeriesBars = useCallback(() => {
-        if (replayActive && replayBarsRef.current.length > 0) {
+        if (replayActive && !replaySelecting && replayBarsRef.current.length > 0) {
             return replayBarsRef.current.slice(0, replayIdxRef.current + 1);
         }
         return barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current;
-    }, [replayActive, cleanSymbol, normalizedInterval]);
+    }, [replayActive, replaySelecting, cleanSymbol, normalizedInterval]);
 
     useEffect(() => {
         pendingChartStyleRef.current = chartStyle;
@@ -2411,13 +2470,13 @@ export default function TradingViewChart({
 
                         <span className="tv-sep hidden sm:inline-block" aria-hidden="true" />
 
-                        {/* Bar Replay — transforms inline into StockMojo-style green Replay Mode pill */}
-                        {!replayActive ? (
+                        {/* Bar Replay — transforms inline into Cut Mode selector or StockMojo-style green Replay Mode pill */}
+                        {!replayActive && !replaySelecting ? (
                             <div className="relative flex items-center">
                                 <button
                                     type="button"
                                     onClick={toggleReplay}
-                                    title="Bar Replay"
+                                    title="Bar Replay — Click any candle to cut & replay"
                                     className="tv-btn gap-1 px-2 text-sm font-normal leading-none"
                                 >
                                     <TvReplayIcon size={22} className="shrink-0" />
@@ -2436,6 +2495,37 @@ export default function TradingViewChart({
                                     </span>
                                 )}
                             </div>
+                        ) : replaySelecting ? (
+                            <div
+                                className="relative flex h-[28px] shrink-0 items-center rounded-[5px] border border-emerald-500/80 text-xs select-none"
+                                style={{
+                                    backgroundColor:
+                                        theme === "ocean"
+                                            ? "rgba(6, 78, 59, 0.25)"
+                                            : isDark
+                                              ? "rgba(16, 185, 129, 0.12)"
+                                              : "rgba(16, 185, 129, 0.10)",
+                                    color: isDark ? "#34d399" : "#047857",
+                                }}
+                            >
+                                <div className="flex h-full items-center gap-1.5 px-2 font-semibold whitespace-nowrap">
+                                    <FiScissors size={12} className="shrink-0" />
+                                    <span className="hidden sm:inline">
+                                        Select bar ({formatTvResLabel(normalizedInterval)})
+                                    </span>
+                                    <span className="sm:hidden">Cut</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={cancelReplayCut}
+                                    className="flex h-full items-center gap-1 px-2 font-medium border-l border-emerald-500/40 hover:bg-rose-500/15 hover:text-rose-400 transition-colors cursor-pointer"
+                                    style={{ color: isDark ? "#e2e8f0" : "#0f172a" }}
+                                    title="Cancel Cut Mode (Esc)"
+                                >
+                                    <FiX size={13} />
+                                    <span className="hidden sm:inline">Cancel</span>
+                                </button>
+                            </div>
                         ) : (
                             <div
                                 className="relative flex h-[28px] shrink-0 items-center rounded-[5px] border border-emerald-500/80 text-xs select-none"
@@ -2450,9 +2540,9 @@ export default function TradingViewChart({
                                 }}
                                 title={`Bar ${replayIdx + 1} / ${Math.max(1, replayTotal)} • Space: Play/Pause • ←/→: Step • Esc: Exit`}
                             >
-                                {/* ● Replay Mode (5m) */}
+                                {/* ● Replay Mode (5m) — compact on < 2xl so all right toolbar icons fit inside 1280px */}
                                 <div
-                                    className="flex h-full items-center gap-1.5 px-2 font-semibold whitespace-nowrap border-r border-emerald-500/40"
+                                    className="flex h-full items-center gap-1.5 px-1.5 2xl:px-2 font-semibold whitespace-nowrap border-r border-emerald-500/40"
                                     style={{
                                         backgroundColor: isDark ? "rgba(16, 185, 129, 0.16)" : "rgba(16, 185, 129, 0.14)",
                                         color: isDark ? "#34d399" : "#047857",
@@ -2464,19 +2554,30 @@ export default function TradingViewChart({
                                         }`}
                                     />
                                     <span className="hidden md:inline">
-                                        Replay Mode ({formatTvResLabel(normalizedInterval)})
+                                        Replay<span className="hidden 2xl:inline"> Mode</span> ({formatTvResLabel(normalizedInterval)})
                                     </span>
                                     <span className="md:hidden">
                                         {formatTvResLabel(normalizedInterval)}
                                     </span>
                                 </div>
 
+                                {/* ✂ Re-cut / Jump to bar */}
+                                <button
+                                    type="button"
+                                    onClick={() => enterReplayCutMode(true)}
+                                    className="flex h-full items-center justify-center px-1.5 hover:bg-emerald-500/15 transition-colors cursor-pointer"
+                                    title="Jump to bar / Cut new start point"
+                                    aria-label="Jump to bar"
+                                >
+                                    <FiScissors size={12} />
+                                </button>
+
                                 {/* Speed selector (1x / 2x / 3x / 5x / 10x) */}
                                 <div ref={replaySpeedMenuRef} className="relative h-full">
                                     <button
                                         type="button"
                                         onClick={() => setReplaySpeedMenuOpen((v) => !v)}
-                                        className="flex h-full items-center gap-1 px-2 font-mono font-semibold tabular-nums hover:bg-emerald-500/15 transition-colors cursor-pointer"
+                                        className="flex h-full items-center gap-1 px-1.5 2xl:px-2 font-mono font-semibold tabular-nums hover:bg-emerald-500/15 transition-colors cursor-pointer"
                                         title="Replay Speed"
                                     >
                                         <span>{replaySpeed}x</span>
@@ -2523,7 +2624,7 @@ export default function TradingViewChart({
                                             return !v;
                                         });
                                     }}
-                                    className="flex h-full items-center gap-1 px-2 font-medium hover:bg-emerald-500/15 transition-colors cursor-pointer"
+                                    className="flex h-full items-center gap-1 px-1.5 2xl:px-2 font-medium hover:bg-emerald-500/15 transition-colors cursor-pointer"
                                     title={replayPlaying ? "Pause (Space)" : "Play (Space)"}
                                 >
                                     {replayPlaying ? <FiPause size={12} /> : <FiPlay size={12} />}
@@ -2538,7 +2639,7 @@ export default function TradingViewChart({
                                         stepReplayNext();
                                     }}
                                     disabled={replayIdx >= Math.max(0, replayTotal - 1)}
-                                    className="flex h-full items-center gap-1 px-2 font-medium hover:bg-emerald-500/15 disabled:opacity-40 transition-colors cursor-pointer"
+                                    className="flex h-full items-center gap-1 px-1.5 2xl:px-2 font-medium hover:bg-emerald-500/15 disabled:opacity-40 transition-colors cursor-pointer"
                                     title="Next Candle (→)"
                                 >
                                     <FiSkipForward size={12} />
@@ -2549,7 +2650,7 @@ export default function TradingViewChart({
                                 <button
                                     type="button"
                                     onClick={() => exitReplay(true)}
-                                    className="flex h-full items-center gap-1 px-2 font-medium border-l border-emerald-500/40 hover:bg-rose-500/15 hover:text-rose-400 transition-colors cursor-pointer"
+                                    className="flex h-full items-center gap-1 px-1.5 2xl:px-2 font-medium border-l border-emerald-500/40 hover:bg-rose-500/15 hover:text-rose-400 transition-colors cursor-pointer"
                                     title="Exit Replay Mode (Esc)"
                                 >
                                     <FiX size={13} />
@@ -2721,7 +2822,7 @@ export default function TradingViewChart({
             )}
 
             {/* Razor-thin clickable Replay progress scrubber right on toolbar bottom edge */}
-            {libStatus.isLocal && replayActive && replayTotal > 6 && (
+            {libStatus.isLocal && replayActive && !replaySelecting && replayTotal > 6 && (
                 <div
                     className="relative h-[4px] w-full shrink-0 cursor-pointer group"
                     style={{ backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(16, 185, 129, 0.18)" }}
@@ -2745,6 +2846,17 @@ export default function TradingViewChart({
 
             <div ref={chartHostRef} className="relative flex-1 flex flex-col min-h-0 w-full overflow-hidden">
                 <div id={containerId} ref={containerRef} style={{ height: "100%", width: "100%" }} className="flex-1 h-full w-full" />
+                <ReplayCutOverlay
+                    open={libStatus.isLocal && replaySelecting}
+                    hostRef={chartHostRef}
+                    containerRef={containerRef}
+                    getActiveChart={getActiveChart}
+                    getBars={() => replayBarsRef.current}
+                    resolution={normalizedInterval}
+                    isDark={isDark}
+                    theme={theme}
+                    onSelectIndex={commitReplayCut}
+                />
                 <BigTradesOverlay
                     open={activeStudies.of_big_trades != null && !footprintViewOpen}
                     hostRef={chartHostRef}
