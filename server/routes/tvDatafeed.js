@@ -767,12 +767,12 @@ const INDEX_VOLUME_SYMBOLS = new Set([
     "SENSEX",
     "BANKEX",
 ]);
-const indexFutVolCache = new Map(); // `${sym}|${intraday}` -> { at, map: Map<number, number> }
+const indexFutVolCache = new Map(); // `${sym}|${intraday}|${fromDate}|${toDate}` -> { at, map: Map<number, number> }
 
 async function getIndexFrontFutureVolumeMap(indexSymbol, intraday, fromDate, toDate) {
     const sym = String(indexSymbol || "").toUpperCase();
     if (!INDEX_VOLUME_SYMBOLS.has(sym)) return null;
-    const cacheKey = `${sym}|${intraday ? "1m" : "1d"}`;
+    const cacheKey = `${sym}|${intraday ? "1m" : "1d"}|${fromDate}|${toDate}`;
     const ttlMs = intraday ? 30 * 1000 : 5 * 60 * 1000;
     const cached = indexFutVolCache.get(cacheKey);
     if (cached && Date.now() - cached.at < ttlMs && cached.map.size > 0) {
@@ -794,35 +794,68 @@ async function getIndexFrontFutureVolumeMap(indexSymbol, intraday, fromDate, toD
             ).catch(() => []);
             if (rows?.[0]?.expiry) futExpiry = toYmdStr(rows[0].expiry);
         }
-        if (!futExpiry) return null;
 
-        const futSpec = {
-            underlying: sym,
-            expiry: toYmdStr(futExpiry),
-            right: "FUT",
-            ticker: `${sym}_${toYmdStr(futExpiry).replace(/-/g, "")}_FUT`,
-        };
-        const [upstoxBars, dbBars] = await Promise.all([
-            upstoxOptionChainService.getUpstoxFutureContractBars(futSpec, intraday).catch(() => []),
-            futureMinuteRows(futSpec, fromDate, toDate).catch(() => []),
+        const futSpec = futExpiry
+            ? {
+                  underlying: sym,
+                  expiry: toYmdStr(futExpiry),
+                  right: "FUT",
+                  ticker: `${sym}_${toYmdStr(futExpiry).replace(/-/g, "")}_FUT`,
+              }
+            : null;
+
+        // Pull continuous active front-month futures volumes across contract rolls inside [fromDate, toDate]
+        // (so pre-Dec bars keep their true front-month volume from Nov/Oct/Sep expiries instead of dropping to 0!)
+        const dbVolPromise = intraday
+            ? db.query(
+                  `SELECT trade_date, trade_time, volume
+                   FROM futures_history
+                   WHERE symbol = ? AND trade_date >= ? AND trade_date <= ? AND expiry >= trade_date AND volume > 0
+                   ORDER BY trade_date ASC, trade_time ASC, expiry ASC
+                   LIMIT ${MAX_ROWS}`,
+                  [sym, fromDate, toDate]
+              ).catch(() => [])
+            : db.query(
+                  `SELECT trade_date, expiry, SUM(volume) AS vol
+                   FROM futures_history
+                   WHERE symbol = ? AND trade_date >= ? AND trade_date <= ? AND expiry >= trade_date AND volume > 0
+                   GROUP BY trade_date, expiry
+                   ORDER BY trade_date ASC, expiry ASC`,
+                  [sym, fromDate, toDate]
+              ).catch(() => []);
+
+        const [upstoxBars, dbVolRows] = await Promise.all([
+            futSpec ? upstoxOptionChainService.getUpstoxFutureContractBars(futSpec, intraday).catch(() => []) : [],
+            dbVolPromise,
         ]);
 
         const map = new Map();
         if (intraday) {
-            for (const b of dbBars) {
-                const v = Number(b?.v) || 0;
-                if (v > 0) map.set(b.t, v);
+            // Track highest real volume at each minute across rolled contracts (front-month wins automatically).
+            for (const r of dbVolRows || []) {
+                const v = Number(r?.volume) || 0;
+                if (!(v > 0)) continue;
+                const [y, m, d] = parseDateParts(r.trade_date);
+                const [hh, mm, ss] = String(r.trade_time || "00:00:00").split(":").map(Number);
+                const key = Math.floor(Date.UTC(y, m - 1, d, hh, mm, ss || 0) / 1000);
+                if (v > (map.get(key) || 0)) map.set(key, v);
             }
-            for (const b of upstoxBars) {
+            for (const b of upstoxBars || []) {
                 const v = Number(b?.v) || 0;
                 if (v > 0) map.set(b.t, v);
             }
         } else {
-            for (const b of dbBars) {
-                const v = Number(b?.v) || 0;
-                if (v > 0) map.set(b.tday, (map.get(b.tday) || 0) + v);
+            // Pick highest-volume (active front-month) expiry per trading day — no double-counting!
+            const bestByDay = new Map();
+            for (const r of dbVolRows || []) {
+                const v = Number(r?.vol) || 0;
+                if (!(v > 0)) continue;
+                const [y, m, d] = parseDateParts(r.trade_date);
+                const key = Math.floor(Date.UTC(y, m - 1, d) / 1000);
+                if (v > (bestByDay.get(key) || 0)) bestByDay.set(key, v);
             }
-            if (upstoxBars.length) {
+            for (const [k, v] of bestByDay.entries()) map.set(k, v);
+            if (Array.isArray(upstoxBars) && upstoxBars.length) {
                 const uDay = new Map();
                 for (const b of upstoxBars) {
                     const v = Number(b?.v) || 0;
@@ -833,6 +866,9 @@ async function getIndexFrontFutureVolumeMap(indexSymbol, intraday, fromDate, toD
         }
 
         indexFutVolCache.set(cacheKey, { at: Date.now(), map });
+        if (indexFutVolCache.size > 60) {
+            indexFutVolCache.delete(indexFutVolCache.keys().next().value);
+        }
         return map;
     } catch {
         return null;
@@ -951,6 +987,15 @@ async function lastBarTimeBefore(opt, symbol, beforeDate) {
             [symbol, beforeDate]
         );
         row = rows && rows[0];
+        if (!row?.d) {
+            const liveRows = await db.query(
+                `SELECT tick_date AS d, MAX(tick_time) AS tm FROM live_index_ticks
+                 WHERE symbol = ? AND tick_date < ? AND tick_time BETWEEN ? AND ?
+                 GROUP BY tick_date ORDER BY tick_date DESC LIMIT 1`,
+                [symbol, beforeDate, SESSION_START, SESSION_END]
+            ).catch(() => []);
+            row = liveRows && liveRows[0];
+        }
     }
     if (!row?.d) return null;
     const [y, m, d] = parseDateParts(row.d);

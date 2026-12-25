@@ -577,11 +577,50 @@ async function getUpstoxContractBarsByKey(instrumentKey, isIntraday) {
 
 
 // -- index/stock FUTURES (NSE only: the Upstox master downloaded here is
-// NSE.csv.gz, so BSE futures like SENSEX return null and fall back to DB) --
+// -- Upstox future contract key resolver (supports NSE.csv.gz + BSE.json.gz) --
 const upstoxInstruments = require("./upstoxInstrumentMaster");
 let futureKeyMap = null; // `${SYMBOL}|${YYYY-MM-DD}` -> instrument_key
 let futureKeyMapFrom = null;
 let futureKeyMapAt = 0;
+let bseFutureKeyMap = null; // `${SYMBOL}|${YYYY-MM-DD}` -> instrument_key (BSE_FO: SENSEX, BANKEX)
+let bseFutureKeyMapAt = 0;
+let bseFutureInflight = null;
+
+async function getBseFutureKeyMap() {
+    if (bseFutureKeyMap && Date.now() - bseFutureKeyMapAt < MASTER_TTL_MS) {
+        return bseFutureKeyMap;
+    }
+    if (bseFutureInflight) return bseFutureInflight;
+    bseFutureInflight = (async () => {
+        try {
+            const res = await fetch("https://assets.upstox.com/market-quote/instruments/exchange/BSE.json.gz", {
+                signal: AbortSignal.timeout(15000),
+            });
+            if (!res.ok) return bseFutureKeyMap || new Map();
+            const buf = Buffer.from(await res.arrayBuffer());
+            const list = JSON.parse(zlib.gunzipSync(buf).toString("utf8"));
+            const map = new Map();
+            for (const x of Array.isArray(list) ? list : []) {
+                if (x?.segment !== "BSE_FO" || String(x?.instrument_type || "").toUpperCase() !== "FUT") continue;
+                const key = x.instrument_key;
+                const e = normalizeCsvExpiry(x.expiry);
+                if (!key || !e) continue;
+                for (const raw of [x.name, x.underlying_symbol]) {
+                    const s2 = String(raw || "").toUpperCase().replace(/\s+/g, "");
+                    if (s2) map.set(`${s2}|${e}`, key);
+                }
+            }
+            bseFutureKeyMap = map;
+            bseFutureKeyMapAt = Date.now();
+            return map;
+        } catch {
+            return bseFutureKeyMap || new Map();
+        } finally {
+            bseFutureInflight = null;
+        }
+    })();
+    return bseFutureInflight;
+}
 
 function normalizeCsvExpiry(raw) {
     const v = String(raw || "").trim();
@@ -601,11 +640,19 @@ async function resolveFutureInstrumentKey(underlying, expiry) {
     const exp = String(expiry || "").slice(0, 10);
     if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(exp)) return null;
 
+    // Fast path for BSE index futures (SENSEX / BANKEX) which aren't present in NSE.csv.gz.
+    if (sym === "SENSEX" || sym === "BANKEX") {
+        const bseMap = await getBseFutureKeyMap();
+        const bseHit = bseMap.get(`${sym}|${exp}`);
+        if (bseHit) return bseHit;
+    }
+
     let csvPath;
     try {
         csvPath = await upstoxInstruments.downloadInstruments();
     } catch {
-        return null;
+        const bseMap = await getBseFutureKeyMap();
+        return bseMap.get(`${sym}|${exp}`) || null;
     }
     if (!futureKeyMap || futureKeyMapFrom !== csvPath || Date.now() - futureKeyMapAt > MASTER_TTL_MS) {
         const text = fs.readFileSync(csvPath, "utf8");
@@ -621,7 +668,7 @@ async function resolveFutureInstrumentKey(underlying, expiry) {
         for (let i = 1; i < lines.length; i++) {
             const cells = lines[i].split(",").map((c) => c.trim().replace(/^"(.*)"$/, "$1"));
             const type = String(cells[iType] || "").toUpperCase();
-            if (type !== "FUTIDX" && type !== "FUTSTK") continue;
+            if (type !== "FUTIDX" && type !== "FUTSTK" && type !== "FUT") continue;
             const key = cells[iKey];
             const e = normalizeCsvExpiry(cells[iExp]);
             if (!key || !e) continue;

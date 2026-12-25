@@ -291,6 +291,22 @@ export function createBazaarDatafeed(options = {}) {
                 }
             }
         },
+        // Clean up all active polling timers & WebSocket listeners when chart unmounts/rebuilds.
+        cleanup() {
+            for (const [uid, sub] of activeSubs.entries()) {
+                sub.active = false;
+                if (sub.timer) clearInterval(sub.timer);
+                if (typeof sub.cleanupWs === "function") {
+                    try {
+                        sub.cleanupWs();
+                    } catch {
+                        /* safe */
+                    }
+                }
+                optionPollers.delete(uid);
+            }
+            activeSubs.clear();
+        },
         // Zero-flicker Bar Replay: push the next candle directly into TradingView's active
         // realtime callback without calling resetData() or hitting the network!
         pushReplayBar(bar) {
@@ -430,7 +446,16 @@ export function createBazaarDatafeed(options = {}) {
                 from: String(from),
                 to: String(cutoffSecEarly != null ? Math.min(to, cutoffSecEarly) : to),
             });
-            getJson(`/history?${params}`)
+            const fetchWithRetry = (url, attempt = 0) =>
+                getJson(url).catch((err) => {
+                    if (attempt < 1) {
+                        return new Promise((resolve) => setTimeout(resolve, 350)).then(() =>
+                            fetchWithRetry(url, attempt + 1)
+                        );
+                    }
+                    throw err;
+                });
+            fetchWithRetry(`/history?${params}`)
                 .then((data) => {
                     if (data.s === "no_data") {
                         // nextTime must be in unix seconds, as TradingView Charting Library internally multiplies by 1000
@@ -511,6 +536,7 @@ export function createBazaarDatafeed(options = {}) {
             let lastWsTickAt = 0;
             let lastEmittedSet = new Set(); // tracks bar timestamps seen in REST polls to detect holes
             let lastGapResetAt = 0;
+            let noDataBackoffUntil = 0;
             let marketOpen = true; // assume open until server says closed via tv:status
 
             // One REST reconcile at a time. When Upstox WS V3 is actively pushing
@@ -532,6 +558,7 @@ export function createBazaarDatafeed(options = {}) {
                 if (!sub.active) return;
                 if (getReplayCutoff && getReplayCutoff() != null) return;
                 if (sub.inFlight && Date.now() - sub.startedAt < 60000) return;
+                if (!force && !isCrypto && Date.now() < noDataBackoffUntil) return;
                 const wsHealthy = Date.now() - lastWsTickAt < 5000;
                 if (!force && wsHealthy && !isCrypto) return;
                 sub.inFlight = true;
@@ -544,7 +571,12 @@ export function createBazaarDatafeed(options = {}) {
                     .then(({ bars }) => {
                         if (!sub.active) return;
                         if (getReplayCutoff && getReplayCutoff() != null) return;
-                        if (!bars.length) return;
+                        if (!bars.length) {
+                            // Back off 60s on holidays / closed market instead of hammering /history every 5s!
+                            if (!isCrypto) noDataBackoffUntil = Date.now() + 60000;
+                            return;
+                        }
+                        noDataBackoffUntil = 0;
 
                         // Keep overlay cache (FVG / Order Blocks / Big Trades) synced with live bars.
                         if (notifyBarsLoaded) {

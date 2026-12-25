@@ -1940,6 +1940,11 @@ export default function TradingViewChart({
 
         return () => {
             try {
+                datafeedRef.current?.cleanup?.();
+            } catch {
+                /* safe */
+            }
+            try {
                 if (widgetRef.current && typeof widgetRef.current.remove === "function") {
                     widgetRef.current.remove();
                 }
