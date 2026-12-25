@@ -1,159 +1,157 @@
-# Bazaar Sync — Google Drive → Local Parquet → DuckDB Data Layer (2026)
+# Bazaar Sync — Off-Server Parquet Build & Local `hyparquet` Data Layer (v2)
 
-_Implemented on `2026-12-25` with `DATA_BACKEND=mysql` as the production default so deployments remain zero-risk until explicitly enabled._
+_Replaces the earlier PM2/DuckDB & request-time Drive Range designs. Runs at **\$0 new cost** on **Hostinger Business web hosting** (`api.bazaarsync.com`). Production default stays **`DATA_BACKEND=mysql`** until NIFTY parity passes and env vars are flipped._
 
-## 1. Goal & Hard Requirements
+## 1. Verified Production Facts (`2026-12-25`)
 
-Serve historical market data (`option_chain_history`, `futures_history`, `ohlcv_data`) from **local ZSTD-compressed Parquet partitions queried via DuckDB**, with **Google Drive as cold source of truth** and **automatic MySQL fallback** on every read.
+Verified directly against the repository (`main`) and live `GET https://api.bazaarsync.com/health/data`:
 
-- **No visible delay for users:** Hot set (all 7 indices, 2026) is preloaded locally by a separate PM2 worker; API requests never block on Drive downloads.
-- **Production safety:** `DATA_BACKEND=mysql` by default. Any DuckDB error, corrupt checksum, missing native binary (e.g., older glibc on shared hosting), or cold miss transparently falls back to MySQL.
-- **Disk budget (50 GB total server disk):** Hard Parquet cap `35 GB`, free-space floor `8 GB`, temp cap `5 GB`. LRU eviction removes **only cold** partitions — **hot partitions are never evicted**.
+| Fact | Verified Value |
+|---|---|
+| Hosting | Hostinger Business shared hosting (no PM2 daemon) |
+| `duckdbAvailable` | **`false`** (older host `glibc` cannot load native DuckDB) |
+| `hyparquet.available` | **`true`** (pure JS, zero native binaries) |
+| Previous `catalog.rootDir` | `/home/u950539402/domains/api.bazaarsync.com/hbuilds/versions/<uuid>/nodejs/data/parquet` (**lost on every deploy!**) |
+| Previous `diskFreeMB` | `2,038,534 MB` (~2 TB shared host `statfs`, **not** the 50 GB account quota) |
+| Prod MySQL quota | `u950539402_bazaar_sync` ~`2,970 / 3,072 MB` (`97%`) |
+| Drive source archives | `SYMBOL_YEAR_{option_chain|ohlcv|futures}.csv.gz` with `BazaarSync Cloud Archive - SHA256: <hex>` in description |
+| Duplicate example | `SENSEX_2024_futures.csv.gz` (handled strictly by manifest SHA256; never by size or order) |
 
-## 2. Verified Codebase Facts
-
-- **Drive archive SHA256 format** (`server/services/googleDriveService.js` lines 515 & 645):
-  `BazaarSync Cloud Archive - SHA256: <64-hex-sha256>`
-- **DuckDB dependency** (`server/package.json`): `duckdb ^1.4.4` (already installed). `server/services/duckdbService.js` already guards `require("duckdb")` inside `try/catch` for shared-hosting glibc compatibility.
-- **MySQL tables:** `option_chain_history`, `futures_history`, `ohlcv_data`, `live_*` tick tables, `*_coverage_summary`.
-- **`simulatorController.js`:** `23` total `pool.query` calls — `15` historical reads routed to `historyStore.query()`, `8` live/coverage/`INDIAVIX` reads intentionally left on `pool.query()`.
-- **Note on `feature/clickhouse`:** Remote branch was not fetched locally; `historyStore` implements the exact drop-in `query(sql, params)` + `USE INDEX` stripping + allowlist + fallback contract directly with DuckDB.
-
-## 3. Target Architecture
+## 2. Target Architecture (Zero Drive Calls in Request Path)
 
 ```mermaid
-flowchart TD
-  subgraph Drive["Google Drive (source of truth)"]
-    A1["SYMBOL_2026_option_chain.csv.gz"]
-    A2["SYMBOL_2026_ohlcv.csv.gz"]
-    A3["SYMBOL_2026_futures.csv.gz"]
+flowchart LR
+  subgraph Build["Off-server build (GitHub Actions or Mac, free)"]
+    D1["Drive csv.gz (2026)"] --> B1["Verify SHA256 - refuse if missing/ambiguous"]
+    B1 --> B2["DuckDB: CSV.gz -> ZSTD Parquet, sorted, row_group=75k"]
+    B2 --> B3["Precompute 5m/15m/1h/1d candles + manifest.json"]
+    B3 --> D2["Upload to Drive folder parquet-2026/"]
   end
-
-  subgraph Worker["Ingest worker (PM2: bazaar-sync-parquet-ingest)"]
-    W1["List Drive folder / read fetch-queue.json"] --> W2{"SHA256 changed or missing locally?"}
-    W2 -- no --> W9["skip"]
-    W2 -- yes --> W3["Download to export-tmp/parquet-tmp with backoff"]
-    W3 --> W4["Verify SHA256 against Drive description"]
-    W4 -- bad --> W8["log + recordDriveError, keep old version"]
-    W4 -- ok --> W5["DuckDB: CSV.gz -> ZSTD Parquet, sorted"]
-    W5 --> W6["fsync + atomic rename into server/data/parquet/..."]
-    W6 --> W7["Update catalog.json atomically"]
+  subgraph Server["Hostinger Business"]
+    C1["hPanel Cron 01:30 IST: syncFromDrive.js"] --> C2{"manifest SHA changed?"}
+    C2 -- yes --> C3["Download to ~/bazaar-data/tmp -> verify SHA -> fsync -> atomic rename"]
+    C2 -- no --> C4["skip"]
+    R["API request"] --> H["historyStore.query"]
+    H --> P{"Local Parquet ready in catalog.json?"}
+    P -- yes --> HP["hyparquet local file + 1.5s timeout + 128 MB RAM LRU"]
+    P -- no --> M["MySQL fallback"]
+    HP -- error/timeout --> M
+    L["Today / live"] --> MY["MySQL live tables only"]
   end
-
-  subgraph Server["API server (Express)"]
-    R["Request: symbol, date, expiry, time"] --> H["historyStore.query"]
-    H --> L{"Today / live day or non-compatible SQL?"}
-    L -- yes --> MY["MySQL directly"]
-    L -- no --> C{"Partition ready in catalog.json?"}
-    C -- yes --> D["DuckDB query on exact partition path(s)"]
-    C -- no, cold --> Q["Enqueue async fetch-queue.json"] --> F["MySQL fallback"]
-    D -- error --> F2["MySQL fallback + log"]
-    RAM["Bounded in-memory LRU cache (128 MB default)"] --- D
-  end
-
-  Drive --> Worker
-  Worker --> Disk["Local disk server/data/parquet (cap 35 GB, LRU cold)"]
-  Disk --> D
+  D2 --> C1
 ```
 
-## 4. Partition Layout
+### Hard Rules Enforced in Code
+1. **No Google Drive or HTTP call ever in the API request path.** `localParquetReader.js` reads local files only; `hyparquetDriveReader.js` is now a deprecation shim that **throws immediately** if `fileId` or `url` is passed.
+2. **Persistent storage outside deploy folder:** Set `PARQUET_ROOT=/home/u950539402/bazaar-data/parquet` in Hostinger `.env` (auto-created if missing). `GET /health/data` reports `catalog.insideDeployDir`.
+3. **Budget by catalog sum, never `statfs`:** `PARQUET_MAX_BYTES` defaults to **`20 GB`**. Eviction sums `sizeBytes` in `catalog.json` (`quotaMode: "catalog_sum"`) and **never** evicts the 7 indices (`HOT_INDICES`).
+4. **Integrity:** Missing/malformed SHA256 archives are **refused**; `--year` is restricted to `PARQUET_ALLOWED_YEARS` (default `2026`); duplicate filenames in one folder are **never** picked by size or order (only exact manifest SHA256 match, with all duplicates logged).
+5. **Timeouts & fallback:** Every `local-parquet` query has a `1,500 ms` timeout (`PARQUET_QUERY_TIMEOUT_MS`). Any miss, error, corrupt SHA256, or timeout logs and transparently falls back to MySQL.
+6. **Live pipeline untouched:** `todayIst()` reads always go straight to MySQL live tables.
+
+## 3. Partition Layout
 
 ```
-server/data/parquet/
+$PARQUET_ROOT/
   catalog.json
-  fetch-queue.json
+  sync.lock
   option_chain/symbol=NIFTY/year=2026/expiry=2026-01-06.parquet
   futures/symbol=NIFTY/year=2026/month=01.parquet
   ohlcv_1m/symbol=NIFTY/year=2026.parquet
+  candles/tf=5m|15m|1h|1d/symbol=NIFTY/year=2026.parquet
 ```
 
-- Sorted by `(trade_date, trade_time, strike)` for option chains (row group size `100,000`, `ZSTD` compression).
-- No per-day or per-strike files (avoids Drive quota & DuckDB tiny-file overhead).
-- `catalog.json` stores `status`, `sha256`, `sizeBytes`, `rowCount`, `minDate`, `maxDate`, `sourceDriveSha256`, `tier: "hot"|"cold"`, `lastAccessAt`.
+- Sorted by `(trade_date, trade_time, strike)` for option chains and `(trade_date, trade_time)` for futures/OHLCV.
+- `ZSTD` compression, `ROW_GROUP_SIZE = 75,000` (50–100k target).
 
-## 5. Measured 2026 Google Drive Sizing Report
+## 4. Measured Sizing & `hyparquet` Read Benchmark
 
-Measured live via `npm run parquet:sizing` (`server/scripts/parquet/sizing.js 2026`) on `2026-12-25T03:25:39Z` (read-only Drive scan):
+### 2026 Google Drive Sizing (read-only scan via `npm run parquet:sizing`)
+| Dataset | Files | Hot (7 indices `.csv.gz`) | Cold (~220 stocks `.csv.gz`) |
+|---|---:|---:|---:|
+| `option_chain` | 255 | `1,743.7 MB` | `10,051.7 MB` |
+| `futures` | 226 | `5.5 MB` | `380.7 MB` |
+| `ohlcv_1m` | 223 | `8.5 MB` | `156.9 MB` |
+| **Total `.csv.gz`** | **704** | **`1.72 GB`** | **`10.34 GB`** |
 
-| Dataset | Files | Hot Symbols (7 indices) | Cold Symbols (~220 F&O) | Hot `.csv.gz` | Cold `.csv.gz` |
-|---|---:|---:|---:|---:|---:|
-| `option_chain` | 255 | 7 | 222 | `1,743.7 MB` | `10,051.7 MB` |
-| `futures` | 226 | 7 | 219 | `5.5 MB` | `380.7 MB` |
-| `ohlcv_1m` | 223 | 7 | 216 | `8.5 MB` | `156.9 MB` |
-| **Total 2026 (`.csv.gz`)** | **704** | **7** | **216–222** | **`1.72 GB`** | **`10.34 GB`** |
+Projected ZSTD Parquet: **`6.63 – 10.25 GB`** total (hot 7 indices ≈ **`0.94 – 1.46 GB`**) — fits well inside the **`20 GB`** catalog cap.
 
-**Total 2026 `.csv.gz`: `12.06 GB`**
+### Pure-JS `hyparquet` Benchmark (Single NIFTY 2026 Expiry Partition)
+Measured locally (`node`, `ZSTD`, `ROW_GROUP_SIZE=75,000`, `300,000` synthetic rows = 5 days × 375 mins × 160 strikes, `1.54 MB` on disk):
 
-Projected **ZSTD-sorted Parquet** size (`0.55× – 0.85×` of `.csv.gz` for numeric time-series):
-- **Hot set (7 indices × 2026):** `0.94 – 1.46 GB`
-- **Cold set (~222 stocks × 2026):** `5.69 – 8.79 GB`
-- **Full 2026 universe:** **`6.63 – 10.25 GB`** — **comfortably fits inside the `35 GB` Parquet cap** (`fits35GbCap: true`).
+| Operation | Rows Read | Measured Time |
+|---|---:|---:|
+| DuckDB build (off-server) | 300,000 | `113.9 ms` |
+| `hyparquet` cold full-file read | 300,000 | **`462.1 ms`** |
+| `hyparquet` warm single-day slice | 60,000 | **`77.4 ms`** |
+| `hyparquet` warm 1-min snapshot slice | 200 | **`18.0 ms`** |
 
-## 6. Implemented Modules & Scripts
+_(Measured on local Mac dev machine; re-measure on Hostinger after first NIFTY sync via `/health/data` `latencyMs.p50` / `p95`.)_
 
-| Component | Path |
-|---|---|
-| SQL Adapter | `server/services/parquetSqlAdapter.js` |
-| Catalog & LRU Eviction | `server/services/parquetCatalog.js` |
-| Drop-in Store & RAM LRU | `server/services/historyStore.js` |
-| PM2 Ingest Worker | `server/workers/parquetIngest.js` + `ecosystem.config.cjs` |
-| Health Endpoint | `GET /health/data` (`server/server.js`) |
-| Simulator Integration | `server/controllers/simulatorController.js` (15 historical reads) |
-| Sizing / Ingest / Parity / Evict | `server/scripts/parquet/{sizing,ingestHot,ingestSymbol,parity,evict}.js` |
-| Unit Tests | `server/tests/parquetLayer.test.js` (8/8 passing) |
+## 5. Urgent Task: MySQL Space Report & Safe Prune
 
-### NPM Scripts (`server/`)
-- `npm run parquet:sizing` — Measure live Drive 2026 storage breakdown.
-- `npm run parquet:ingest:hot` — Preload all 7 indices (2026).
-- `npm run parquet:ingest:symbol -- NIFTY 2026` — Ingest a single symbol.
-- `npm run parquet:parity -- --symbol=NIFTY --date=2026-06-11` — Compare MySQL vs DuckDB JSON output.
-- `npm run parquet:evict -- --dry-run` — Preview LRU cold eviction.
+1. **Read-only report (safe to run anytime):**
+   ```bash
+   cd server
+   npm run mysql:space-report -- --quota-mb=3072
+   # Pass --json for machine-readable output, --skip-drive for DB-only scan.
+   ```
+2. **Dry-run prune plan (`--dry-run` is the default!):**
+   ```bash
+   cd server
+   npm run mysql:prune:dry-run -- --keep-days=30 --manifest=/path/to/archive-manifest.json
+   ```
+   Refuses to delete unless **both** `--execute` and `--confirm-prune` are passed **and** the `(symbol, year)` Drive archive has a unique file (or manifest SHA match), valid 64-hex SHA256, and exact matching row count.
 
-## 7. Env Vars & Safe Rollout
+## 6. Off-Server Build (GitHub Actions or Mac)
 
-| Var | Default | Purpose |
-|---|---|---|
-| `DATA_BACKEND` | `mysql` | Flip to `duckdb` only after parity passes |
-| `PARQUET_SYMBOLS` | *(empty)* | Pilot allowlist, e.g. `NIFTY` |
-| `PARQUET_ROOT` | `server/data/parquet` | Local Parquet store root |
-| `PARQUET_MAX_BYTES` | `35 GB` | Hard Parquet cap |
-| `PARQUET_MIN_FREE_BYTES` | `8 GB` | Minimum free disk before evicting/stopping |
-| `PARQUET_MEM_CACHE_MB` | `128` | Bounded RAM LRU cache for repeated queries |
-| `DUCKDB_THREADS` | half CPUs (max 4) | DuckDB worker threads |
-| `DUCKDB_MEMORY_LIMIT_MB` | 25% RAM | DuckDB memory cap |
+- **GitHub Actions workflow:** `.github/workflows/build-parquet.yml`
+  - Schedule: nightly `18:30 UTC` (`00:00 IST`), before Hostinger's `01:30 IST` sync.
+  - Manual trigger: `workflow_dispatch` (`year`, `symbols`, `dry_run`).
+  - Required GitHub Secrets: `GDRIVE_SERVICE_ACCOUNT_JSON`, `GDRIVE_ROOT_FOLDER_ID`.
+- **Local Mac build:**
+  ```bash
+  cd server
+  npm run parquet:build -- --year=2026 --symbol=NIFTY --dry-run
+  npm run parquet:build -- --year=2026 --symbol=NIFTY
+  ```
 
-**Rollout checklist:**
-1. Confirm `duckdbAvailable: true` on the target host via `GET /health/data` (shared hosting glibc may keep DuckDB disabled automatically).
-2. Run `npm run parquet:ingest:hot`.
-3. Run `npm run parquet:parity -- --symbol=NIFTY --date=<pilot-date>` and verify `PASS`.
-4. Set `DATA_BACKEND=duckdb` and `PARQUET_SYMBOLS=NIFTY`, restart API, start PM2 worker `bazaar-sync-parquet-ingest`.
-5. Monitor `GET /health/data` (`fallbacks` should stay `0`, `p95` < 50 ms on cached partitions).
-6. Rollback at any time: set `DATA_BACKEND=mysql` and restart API.
+## 7. Hostinger hPanel Cron Setup (Replaces PM2)
 
-## 8. Limitations / Not Yet Tested Live
-- Full `ingest:hot` conversion & live DuckDB↔MySQL parity test have not been executed against production MySQL rows (local `option_chain_history` is intentionally pruned after Drive archive).
-- Hostinger Business shared-hosting glibc compatibility with native `duckdb` must be verified via `GET /health/data` after deploy (`duckdbAvailable` gracefully degrades to MySQL if unavailable).
-- Optional Drive-side partitioned Parquet + `manifest.json` upload is designed cleanly via `catalog.json` schema and can be added to `archivalPipelineService.js` in a follow-up.
-- Other readers (`optionChainService`, `equityController`, `tvDatafeed`, `backtestEngine`) are not switched yet — start with `simulatorController` pilot first.
+1. Confirm your home path in hPanel SSH/File Manager (e.g. `/home/u950539402`).
+2. Create persistent directories outside the deploy folder:
+   ```bash
+   mkdir -p /home/u950539402/bazaar-data/parquet /home/u950539402/bazaar-data/tmp
+   ```
+3. Add to Hostinger Node.js environment variables (`.env`), keeping `DATA_BACKEND=mysql` until parity passes:
+   ```env
+   DATA_BACKEND=mysql
+   PARQUET_ROOT=/home/u950539402/bazaar-data/parquet
+   PARQUET_TMP_DIR=/home/u950539402/bazaar-data/tmp
+   PARQUET_MAX_BYTES=21474836480
+   PARQUET_ALLOWED_YEARS=2026
+   PARQUET_QUERY_TIMEOUT_MS=1500
+   PARQUET_MEM_CACHE_MB=128
+   PARQUET_SYMBOLS=NIFTY
+   ```
+4. Add Cron Job in **hPanel → Advanced → Cron Jobs** (Custom, nightly `01:30 IST` = `00:00` or server TZ; confirm TZ in hPanel):
+   - Schedule: `30 1 * * *` (adjust for server timezone if UTC → `0 20 * * *`)
+   - Command (adjust Node binary path & app path if hPanel differs):
+     ```bash
+     /usr/bin/node /home/u950539402/domains/api.bazaarsync.com/public_html/server/scripts/parquet/syncFromDrive.js --year=2026 --max-files=40 --max-seconds=240 >> /home/u950539402/bazaar-data/sync.log 2>&1
+     ```
+   - `sync.lock` prevents overlapping runs; `--max-files` / `--max-seconds` ensure clean completion and automatic resume on the next run.
 
-## 9. Hostinger Business Shared-Hosting Solution (`hyparquet`, Zero `glibc`)
+## 8. Safe Rollout Checklist
 
-Live check on `https://api.bazaarsync.com/health/data` (`2026-12-25`) confirmed:
-- **`duckdbAvailable: false`** on Hostinger Business shared hosting (older host `glibc` cannot load native `duckdb` binary).
-- Our `try/catch` guard kept production 100% healthy on `backend: "mysql"` with zero crashes.
-
-### Solution Implemented: `server/services/hyparquetDriveReader.js`
-Pure-JavaScript Parquet reader (`hyparquet` + `hyparquet-compressors`, **zero native binaries, zero `glibc`**, supports `ZSTD`/`SNAPPY`/`GZIP`/`BROTLI`/`LZ4`) reading **directly from Google Drive API v3 via HTTP `Range` (`206 Partial Content`)**:
-
-- **Scope:** 2026 **7 indices only** (`HOT_INDICES` — `1.72 GB` `.csv.gz` total, `OHLCV` charts = `8.5 MB`, `Futures` = `5.5 MB`). Stocks excluded by default (`HYPARQUET_ALLOW_STOCKS=false`).
-- **Performance:** Footer/schema cached in RAM (`cachedAsyncBuffer`), concurrent identical Range slices coalesced, 128 MB bounded RAM LRU cache for normalized query results, `8s` hard timeout.
-- **Safety:** Lazy ESM `import()` inside `try/catch`, dynamic OAuth token via `googleDriveService`, strict simple-SQL allowlist (complex `JOIN`/`GROUP BY`/`BETWEEN`/`IN`/inequality queries fall back cleanly to MySQL so unfiltered rows can never leak), and automatic MySQL fallback on `401`/`403`/`429`/timeout/corrupt footer.
-- **Pro-Trader Edge Cases Verified (`server/tests/hyparquetEdgeCases.test.js`, 6/6 passing):**
-  1. `BigInt` → `Number` conversion (`ce_oi`, `pe_oi`, `volume`).
-  2. `NULL` vs `0` preserved (illiquid strikes never distort IV/Greeks).
-  3. UTC `Date` → `'YYYY-MM-DD'` (no `-1 day` timezone shift).
-  4. `trade_time` normalized to zero-padded `'HH:MM:SS'`.
-  5. Post-normalization filtering so Parquet `Date` objects never mismatch string dates.
-  6. Today's live trading day (`todayIst()`) always bypasses Drive/Parquet → MySQL live tables only.
-  7. Production default stays **`DATA_BACKEND=mysql`**; flip to **`DATA_BACKEND=hyparquet`** only after uploading `drive-manifest.json` + partitioned 2026 index Parquet files to Drive.
-
+1. Build `NIFTY 2026` off-server (`npm run parquet:build -- --year=2026 --symbol=NIFTY`).
+2. Run `syncFromDrive.js` on Hostinger and verify `GET /health/data` (`insideDeployDir: false`, `readerAvailable: true`, `totalPartitions > 0`, `lastSyncAt` set).
+3. Run parity check across multiple 2026 dates:
+   ```bash
+   cd server
+   npm run parquet:parity -- --symbol=NIFTY --dates=2026-06-11,2026-06-12 --backend=local-parquet
+   ```
+   Confirm zero JSON diffs (`exit 0`).
+4. Flip `DATA_BACKEND=local-parquet` and `PARQUET_SYMBOLS=NIFTY`, monitor `/health/data` (`fallbacks`, `timeouts`, `p50`, `p95`).
+5. Expand `PARQUET_SYMBOLS` to the remaining 6 indices, then stocks.
+6. **Instant rollback:** set `DATA_BACKEND=mysql` and restart Node.js app.

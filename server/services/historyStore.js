@@ -1,17 +1,21 @@
 // server/services/historyStore.js
-// Drop-in replacement for `pool.query(sql, params)` returning `[rows]`.
+// Drop-in replacement for `pool.query(sql, params)` returning `[rows, fields]`.
 //
-// Routing priority:
+// Prompt v2 Routing (NO Google Drive calls ever in the API request path!):
 //   1. Live/today reads, non-SELECT, or unsupported SQL -> MySQL directly.
-//   2. DATA_BACKEND !== "duckdb" (default in prod: "mysql") -> MySQL directly.
+//   2. DATA_BACKEND === "mysql" (production default) -> MySQL directly.
 //   3. Symbol not in PARQUET_SYMBOLS allowlist (when set) -> MySQL directly.
-//   4. Partition ready in local Parquet catalog -> DuckDB (with bounded RAM LRU cache).
-//   5. Cold miss -> enqueue async priority fetch for worker + MySQL fallback.
-//   6. ANY DuckDB error -> log + automatic MySQL fallback (never crashes API).
+//   4. DATA_BACKEND === "local-parquet":
+//        Resolve exact local file(s) from catalog.json -> read via pure-JS
+//        `localParquetReader` (hyparquet) with hard per-query timeout (default 1.5s)
+//        and bounded 128 MB RAM LRU cache.
+//   5. DATA_BACKEND === "duckdb" (dev/VPS where native module loads):
+//        Resolve exact local file(s) from catalog.json -> DuckDB + RAM LRU cache.
+//   6. ANY miss, parse error, corrupt SHA, or timeout -> log + transparent MySQL fallback.
 
+const os = require("os");
 const fs = require("fs");
 const path = require("path");
-const os = require("os");
 const { pool } = require("../config/db");
 const {
     TABLE_TO_DATASET,
@@ -20,46 +24,50 @@ const {
     extractPartitionHints,
     toDuckDbQuery,
 } = require("./parquetSqlAdapter");
-const { ParquetCatalog, DEFAULT_ROOT } = require("./parquetCatalog");
-const hyparquetReader = require("./hyparquetDriveReader");
+const { ParquetCatalog, resolveParquetRoot } = require("./parquetCatalog");
+const localReader = require("./localParquetReader");
 
 let duckdb = null;
 try {
     duckdb = require("duckdb");
 } catch {
-    // Expected on hosts without recent glibc (e.g. shared hosting) — MySQL fallback takes over.
+    // Expected on Hostinger shared hosting (older glibc) — local-parquet uses pure-JS hyparquet.
 }
 
 const MEM_CACHE_MAX_BYTES = Number(process.env.PARQUET_MEM_CACHE_MB || 128) * 1024 * 1024;
-const FETCH_QUEUE_PATH = path.join(DEFAULT_ROOT, "fetch-queue.json");
 const MAX_LATENCY_SAMPLES = 500;
 
 let dbInstance = null;
 let dbConn = null;
 let catalogInstance = null;
+let catalogRootUsed = null;
 
 // Bounded in-memory LRU cache (Map preserves insertion order)
 const memCache = new Map();
 let memCacheBytes = 0;
 
 const metrics = {
-    duckdbQueries: 0,
+    parquetQueries: 0,
     mysqlQueries: 0,
     cacheHits: 0,
     cacheMisses: 0,
     coldMisses: 0,
     fallbacks: 0,
+    timeouts: 0,
     lastError: null,
     latenciesMs: [],
 };
 
 function getBackend() {
-    return String(process.env.DATA_BACKEND || "mysql").toLowerCase();
+    const raw = String(process.env.DATA_BACKEND || "mysql").trim().toLowerCase();
+    // Map legacy "hyparquet" flag to local-parquet (Drive reads are permanently disabled in request path).
+    if (raw === "hyparquet") return "local-parquet";
+    return raw;
 }
 
 function getAllowlist() {
     const raw = String(process.env.PARQUET_SYMBOLS || "").trim();
-    if (!raw) return null; // empty = all ready symbols when backend=duckdb
+    if (!raw) return null;
     return new Set(
         raw
             .split(",")
@@ -69,18 +77,23 @@ function getAllowlist() {
 }
 
 function getCatalog() {
-    if (!catalogInstance) catalogInstance = new ParquetCatalog(DEFAULT_ROOT);
+    const root = resolveParquetRoot();
+    if (!catalogInstance || catalogRootUsed !== root) {
+        catalogInstance = new ParquetCatalog(root);
+        catalogRootUsed = root;
+    }
     return catalogInstance;
 }
 
 function getDuckConn() {
     if (!duckdb) return null;
     if (dbConn) return dbConn;
+    const root = resolveParquetRoot();
     dbInstance = new duckdb.Database(":memory:");
     dbConn = dbInstance.connect();
     const threads = Math.max(1, Math.min(4, Number(process.env.DUCKDB_THREADS || Math.floor(os.cpus().length / 2) || 2)));
     const memLimitMb = Math.max(256, Number(process.env.DUCKDB_MEMORY_LIMIT_MB || Math.floor((os.totalmem() * 0.25) / 1048576)));
-    const tmpDir = path.join(DEFAULT_ROOT, "..", "export-tmp", "duckdb");
+    const tmpDir = path.join(root, "..", "tmp", "duckdb");
     fs.mkdirSync(tmpDir, { recursive: true });
     try {
         dbConn.run(`SET threads = ${threads};`);
@@ -121,7 +134,7 @@ function cacheSet(key, rows) {
     } catch {
         return;
     }
-    if (approxBytes > MEM_CACHE_MAX_BYTES * 0.25) return; // Don't let one giant result evict everything.
+    if (approxBytes > MEM_CACHE_MAX_BYTES * 0.25) return;
     while (memCacheBytes + approxBytes > MEM_CACHE_MAX_BYTES && memCache.size > 0) {
         const oldestKey = memCache.keys().next().value;
         const oldest = memCache.get(oldestKey);
@@ -132,48 +145,111 @@ function cacheSet(key, rows) {
     memCacheBytes += approxBytes;
 }
 
-function enqueueColdFetch({ symbol, dataset, year = "2026", expiry = null }) {
-    try {
-        fs.mkdirSync(path.dirname(FETCH_QUEUE_PATH), { recursive: true });
-        let q = [];
-        if (fs.existsSync(FETCH_QUEUE_PATH)) {
-            q = JSON.parse(fs.readFileSync(FETCH_QUEUE_PATH, "utf8")) || [];
-        }
-        const key = `${dataset}:${symbol}:${year}:${expiry || "*"}`;
-        if (!q.some((item) => item.key === key)) {
-            q.push({ key, symbol, dataset, year, expiry, requestedAt: new Date().toISOString() });
-            if (q.length > 200) q = q.slice(-200);
-            const tmp = `${FETCH_QUEUE_PATH}.tmp.${process.pid}`;
-            fs.writeFileSync(tmp, JSON.stringify(q, null, 2));
-            fs.renameSync(tmp, FETCH_QUEUE_PATH);
-        }
-    } catch {
-        // Queueing is best-effort; MySQL fallback serves the request immediately.
-    }
-}
-
 function todayIst() {
     return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-function extractTimeParam(sql, params = []) {
-    const lit = sql.match(/\btrade_time\s*=\s*'(\d{2}:\d{2}(?::\d{2})?)'/i);
-    if (lit) return lit[1].length === 5 ? `${lit[1]}:00` : lit[1];
-    const m = /\btrade_time\s*=\s*\?/i.exec(sql);
-    if (!m) return null;
-    let inQuote = false, idx = 0;
-    for (let i = 0; i < m.index; i++) {
+function paramIndexBefore(sql, pos) {
+    let inQuote = false;
+    let idx = 0;
+    for (let i = 0; i < pos; i++) {
         if (sql[i] === "'" && sql[i - 1] !== "\\") inQuote = !inQuote;
         else if (sql[i] === "?" && !inQuote) idx++;
     }
-    const v = params[idx];
-    return typeof v === "string" ? v : null;
+    return idx;
+}
+
+function parseSimpleFilters(sql, params = []) {
+    const timeFilters = []; // { op, value }
+    const timeRe = /\btrade_time\s*(=|>=|<=|>|<)\s*(?:'(\d{1,2}:\d{2}(?::\d{2})?)'|\?)/gi;
+    let m;
+    while ((m = timeRe.exec(sql)) !== null) {
+        const op = m[1];
+        const raw = m[2] != null ? m[2] : params[paramIndexBefore(sql, m.index)];
+        if (typeof raw === "string") {
+            timeFilters.push({ op, value: localReader.normalizeValue("trade_time", raw) });
+        }
+    }
+
+    let strikeIn = null;
+    const strikeInRe = /\bstrike\s+IN\s*\(\s*\?\s*\)/i;
+    const sm = strikeInRe.exec(sql);
+    if (sm) {
+        const arr = params[paramIndexBefore(sql, sm.index)];
+        if (Array.isArray(arr)) strikeIn = new Set(arr.map(Number));
+    }
+
+    const underlyingNotNull = /\bunderlying_price\s+IS\s+NOT\s+NULL\b/i.test(sql);
+
+    return { timeFilters, strikeIn, underlyingNotNull };
+}
+
+function isSimpleLocalSqlSupported(sql) {
+    // Reject joins, unions, grouping, ORs, BETWEEN, aggregates, arbitrary inequalities.
+    if (/\b(?:JOIN|GROUP\s+BY|HAVING|UNION|BETWEEN|OR)\b|\b(?:MAX|MIN|SUM|COUNT|AVG)\s*\(|!=/i.test(sql)) {
+        return false;
+    }
+    // Allow `IN (?)` ONLY for `strike IN (?)`.
+    const inMatches = sql.match(/\b[a-z0-9_]+\s+IN\s*\(/gi) || [];
+    for (const im of inMatches) {
+        if (!/^strike\s+IN\s*\(/i.test(im)) return false;
+    }
+    // Allow `IS NOT NULL` ONLY for `underlying_price IS NOT NULL`.
+    const isNullMatches = sql.match(/\b[a-z0-9_]+\s+IS\s+(?:NOT\s+)?NULL\b/gi) || [];
+    for (const nm of isNullMatches) {
+        if (!/^underlying_price\s+IS\s+NOT\s+NULL$/i.test(nm)) return false;
+    }
+    // Allow `<`, `<=`, `>`, `>=` ONLY on `trade_time`.
+    const ineqStrip = sql.replace(/\btrade_time\s*[<>]=?\s*(?:'[^']*'|\?)/gi, "");
+    if (/[<>]/.test(ineqStrip)) return false;
+    return true;
+}
+
+function extractSelectColumns(sql) {
+    const m = sql.match(/^\s*SELECT\s+(?:DISTINCT\s+)?([\s\S]+?)\s+FROM\b/i);
+    if (!m) return null;
+    const raw = m[1].trim();
+    if (raw === "*") return null;
+    const cols = raw
+        .split(",")
+        .map((c) => c.trim().replace(/^[a-z0-9_]+\./i, ""))
+        .map((c) => c.split(/\s+AS\s+/i)[0].trim())
+        .filter((c) => /^[a-z0-9_]+$/i.test(c));
+    return cols.length ? cols : null;
+}
+
+function parseOrderBy(sql) {
+    const m = sql.match(/\bORDER\s+BY\s+([\s\S]+?)(?:\bLIMIT\b|$)/i);
+    if (!m) return [];
+    return m[1]
+        .split(",")
+        .map((part) => part.trim())
+        .map((part) => {
+            const pm = part.match(/^([a-z0-9_]+)(?:\s+(ASC|DESC))?$/i);
+            return pm ? { col: pm[1], dir: String(pm[2] || "ASC").toUpperCase() === "DESC" ? -1 : 1 } : null;
+        })
+        .filter(Boolean);
+}
+
+function projectRow(row, selectCols) {
+    if (!selectCols) return row;
+    const out = {};
+    for (const c of selectCols) out[c] = row[c] !== undefined ? row[c] : null;
+    return out;
+}
+
+function compareValues(a, b) {
+    if (a === b) return 0;
+    if (a == null) return -1;
+    if (b == null) return 1;
+    if (typeof a === "number" && typeof b === "number") return a - b;
+    return String(a).localeCompare(String(b));
 }
 
 function usesDuckDbFor(symbol) {
     const backend = getBackend();
     if (backend === "duckdb" && !duckdb) return false;
-    if (backend !== "duckdb" && backend !== "hyparquet") return false;
+    if (backend !== "duckdb" && backend !== "local-parquet") return false;
     const allow = getAllowlist();
     if (!allow) return true;
     return Boolean(symbol && allow.has(String(symbol).toUpperCase()));
@@ -192,16 +268,17 @@ function runDuck(sql, params) {
 }
 
 function normalizeDuckRows(rows) {
-    // DuckDB returns BigInt for INT64 (OI/volume) and Date objects for DATE columns.
-    return rows.map((r) => {
-        const out = {};
-        for (const [k, v] of Object.entries(r)) {
-            if (typeof v === "bigint") out[k] = Number(v);
-            else if (v instanceof Date) out[k] = v.toISOString().slice(0, 10);
-            else out[k] = v;
-        }
-        return out;
-    });
+    return rows.map((r) => localReader.normalizeRow(r));
+}
+
+function matchTimeOp(val, op, target) {
+    if (val == null || target == null) return false;
+    if (op === "=") return val === target;
+    if (op === ">=") return val >= target;
+    if (op === "<=") return val <= target;
+    if (op === ">") return val > target;
+    if (op === "<") return val < target;
+    return false;
 }
 
 /**
@@ -212,9 +289,11 @@ async function query(sql, params = [], opts = {}) {
     const mysqlPool = opts.mysqlPool || pool;
     const catalog = opts.catalog || getCatalog();
     const duckRunner = opts.duckRunner || runDuck;
+    const readerFn = opts.localReaderFn || localReader.readLocalRows;
+    const timeoutMs = Number(opts.timeoutMs || process.env.PARQUET_QUERY_TIMEOUT_MS || localReader.DEFAULT_QUERY_TIMEOUT_MS);
 
     const backend = getBackend();
-    if ((backend !== "duckdb" && backend !== "hyparquet") || !isDuckDbCompatible(sql)) {
+    if ((backend !== "duckdb" && backend !== "local-parquet") || !isDuckDbCompatible(sql)) {
         metrics.mysqlQueries++;
         return mysqlPool.query(sql, params);
     }
@@ -227,64 +306,80 @@ async function query(sql, params = [], opts = {}) {
         return mysqlPool.query(sql, params);
     }
 
-    // Today's live trading day always comes from MySQL.
+    // Today's live trading day always reads MySQL live tables directly.
     const today = todayIst();
     if (hints.tradeDate === today || (hints.dateTo && hints.dateTo >= today)) {
         metrics.mysqlQueries++;
         return mysqlPool.query(sql, params);
     }
 
-    // Support pure-JS `hyparquet` mode (works on shared hosting without glibc/native DuckDB).
-    // Strictly handles single-table point/range reads and falls back to MySQL for complex SQL.
-    if (getBackend() === "hyparquet") {
-        // Strictly allow simple equality/DISTINCT/ORDER BY/LIMIT reads so hyparquet can never return extra unfiltered rows.
-        if (/\b(?:JOIN|GROUP\s+BY|HAVING|UNION|BETWEEN|OR)\b|\bIN\s*\(|\bIS\s+(?:NOT\s+)?NULL\b|\b(?:MAX|MIN|SUM|COUNT|AVG)\s*\(|[<>]=?|!=/i.test(sql)) {
+    // Local-only pure-JS `hyparquet` mode (zero Drive calls in request path!).
+    if (backend === "local-parquet") {
+        if (!isSimpleLocalSqlSupported(sql)) {
             metrics.mysqlQueries++;
             return mysqlPool.query(sql, params);
         }
-        const entries = opts.manifestEntries !== undefined
-            ? hyparquetReader.resolveManifestEntries({ dataset, symbol: hints.symbol, expiry: hints.expiry, tradeDate: hints.tradeDate, year: (hints.tradeDate || hints.expiry || "2026").slice(0, 4), manifestEntries: opts.manifestEntries })
-            : hyparquetReader.resolveManifestEntries({ dataset, symbol: hints.symbol, expiry: hints.expiry, tradeDate: hints.tradeDate, year: (hints.tradeDate || hints.expiry || "2026").slice(0, 4) });
-        if (!entries.length) {
+
+        const resolved = catalog.resolve({
+            dataset,
+            symbol: hints.symbol,
+            expiry: hints.expiry,
+            tradeDate: hints.tradeDate,
+            dateFrom: hints.dateFrom,
+            dateTo: hints.dateTo,
+        });
+        if (!resolved.length) {
             metrics.coldMisses++;
             metrics.mysqlQueries++;
             return mysqlPool.query(sql, params);
         }
-        const hyCacheKey = `hy|${dataset}|${hints.symbol}|${sql}|${JSON.stringify(params)}|${entries.map((e) => e.fileId || e.url || e.localPath).join(",")}`;
-        const hyCached = cacheGet(hyCacheKey);
-        if (hyCached) {
+
+        const cacheKey = `lp|${dataset}|${hints.symbol}|${sql}|${JSON.stringify(params)}|${resolved.map((r) => r.entry.sha256.slice(0, 8)).join(",")}`;
+        const cached = cacheGet(cacheKey);
+        if (cached) {
             metrics.cacheHits++;
             recordLatency(performance.now() - start);
-            return [hyCached, undefined];
+            return [cached, undefined];
         }
         metrics.cacheMisses++;
 
         try {
-            const timeEq = extractTimeParam(sql, params);
+            const filters = parseSimpleFilters(sql, params);
             const distinctMatch = sql.match(/^\s*SELECT\s+DISTINCT\s+([a-z0-9_]+)\s+FROM\b/i);
-            const neededCols = new Set(opts.columns || []);
-            if (distinctMatch) {
-                neededCols.add(distinctMatch[1]);
-                if (hints.tradeDate) neededCols.add("trade_date");
-                if (hints.expiry) neededCols.add("expiry");
-                if (timeEq) neededCols.add("trade_time");
+            const selectCols = distinctMatch ? [distinctMatch[1]] : extractSelectColumns(sql);
+            const needed = new Set(selectCols || []);
+            if (needed.size) {
+                if (hints.tradeDate) needed.add("trade_date");
+                if (hints.expiry) needed.add("expiry");
+                if (filters.timeFilters.length) needed.add("trade_time");
+                if (filters.strikeIn) needed.add("strike");
+                if (filters.underlyingNotNull) needed.add("underlying_price");
             }
-            const columns = neededCols.size ? [...neededCols] : undefined;
+            const columns = needed.size ? [...needed] : undefined;
 
-            // NOTE: Post-filter AFTER normalizeRow() so Parquet Date objects vs
-            // 'YYYY-MM-DD' strings never mismatch inside hyparquet's raw comparator.
             const rawRows = [];
-            for (const entry of entries) {
-                const part = await hyparquetReader.readRows(entry, { columns });
+            const deadline = Date.now() + timeoutMs;
+            for (const item of resolved) {
+                const remainingMs = Math.max(50, deadline - Date.now());
+                const part = await readerFn({ localPath: item.absPath }, { columns, timeoutMs: remainingMs });
                 for (const r of part) {
                     if (hints.tradeDate && r.trade_date !== hints.tradeDate) continue;
                     if (hints.expiry && r.expiry !== hints.expiry) continue;
-                    if (timeEq && r.trade_time !== timeEq) continue;
+                    if (filters.underlyingNotNull && r.underlying_price == null) continue;
+                    if (filters.strikeIn && !filters.strikeIn.has(Number(r.strike))) continue;
+                    let timeOk = true;
+                    for (const tf of filters.timeFilters) {
+                        if (!matchTimeOp(r.trade_time, tf.op, tf.value)) {
+                            timeOk = false;
+                            break;
+                        }
+                    }
+                    if (!timeOk) continue;
                     rawRows.push(r);
                 }
             }
 
-            let rows = rawRows;
+            let rows;
             if (distinctMatch) {
                 const col = distinctMatch[1];
                 const seen = new Set();
@@ -296,37 +391,44 @@ async function query(sql, params = [], opts = {}) {
                         rows.push({ [col]: v });
                     }
                 }
-                rows.sort((a, b) => String(a[col]).localeCompare(String(b[col])));
             } else {
-                const orderCol = sql.match(/\bORDER\s+BY\s+([a-z0-9_]+)\s*(ASC|DESC)?/i);
-                if (orderCol) {
-                    const col = orderCol[1];
-                    const dir = String(orderCol[2] || "ASC").toUpperCase() === "DESC" ? -1 : 1;
-                    rows.sort((a, b) => {
-                        const va = a[col], vb = b[col];
-                        if (typeof va === "number" && typeof vb === "number") return (va - vb) * dir;
-                        return String(va ?? "").localeCompare(String(vb ?? "")) * dir;
-                    });
-                }
+                rows = rawRows;
             }
+
+            const orderSpec = parseOrderBy(sql);
+            if (orderSpec.length) {
+                rows.sort((a, b) => {
+                    for (const { col, dir } of orderSpec) {
+                        const cmp = compareValues(a[col], b[col]);
+                        if (cmp !== 0) return cmp * dir;
+                    }
+                    return 0;
+                });
+            }
+
             const limitMatch = sql.match(/\bLIMIT\s+(\d+)\b/i);
             if (limitMatch) rows = rows.slice(0, Number(limitMatch[1]));
 
-            cacheSet(hyCacheKey, rows);
-            metrics.duckdbQueries++; // tracked under non-MySQL analytics hits
+            if (!distinctMatch && selectCols) {
+                rows = rows.map((r) => projectRow(r, selectCols));
+            }
+
+            cacheSet(cacheKey, rows);
+            metrics.parquetQueries++;
             recordLatency(performance.now() - start);
             return [rows, undefined];
         } catch (err) {
-            hyparquetReader.recordError(err.message);
+            if (err.code === "PARQUET_TIMEOUT") metrics.timeouts++;
+            localReader.recordError(err.message);
             metrics.fallbacks++;
             metrics.lastError = { message: err.message, at: new Date().toISOString() };
-            console.warn(`[historyStore] hyparquet fallback to MySQL (${hints.symbol}/${dataset}): ${err.message}`);
+            console.warn(`[historyStore] local-parquet fallback to MySQL (${hints.symbol}/${dataset}): ${err.message}`);
             metrics.mysqlQueries++;
             return mysqlPool.query(sql, params);
         }
     }
 
-    // Only allow DuckDB when native module is present (or custom test runner injected).
+    // Native DuckDB path (only when available or injected in tests).
     if (!opts.duckRunner && !duckdb) {
         metrics.mysqlQueries++;
         return mysqlPool.query(sql, params);
@@ -343,17 +445,11 @@ async function query(sql, params = [], opts = {}) {
 
     if (!resolved.length) {
         metrics.coldMisses++;
-        enqueueColdFetch({
-            symbol: hints.symbol,
-            dataset,
-            year: (hints.tradeDate || hints.expiry || "2026").slice(0, 4),
-            expiry: hints.expiry,
-        });
         metrics.mysqlQueries++;
         return mysqlPool.query(sql, params);
     }
 
-    const cacheKey = `${dataset}|${hints.symbol}|${sql}|${JSON.stringify(params)}|${resolved.map((r) => r.entry.sha256.slice(0, 8)).join(",")}`;
+    const cacheKey = `dk|${dataset}|${hints.symbol}|${sql}|${JSON.stringify(params)}|${resolved.map((r) => r.entry.sha256.slice(0, 8)).join(",")}`;
     const cached = cacheGet(cacheKey);
     if (cached) {
         metrics.cacheHits++;
@@ -365,13 +461,18 @@ async function query(sql, params = [], opts = {}) {
     try {
         const filePaths = resolved.map((r) => r.absPath);
         const adapted = toDuckDbQuery(sql, params, tableName, filePaths);
-        const rawRows = await duckRunner(adapted.sql, adapted.params);
+        const rawRows = await localReader.withTimeout(
+            duckRunner(adapted.sql, adapted.params),
+            timeoutMs,
+            `duckdb query (${hints.symbol}/${dataset})`
+        );
         const rows = normalizeDuckRows(rawRows);
         cacheSet(cacheKey, rows);
-        metrics.duckdbQueries++;
+        metrics.parquetQueries++;
         recordLatency(performance.now() - start);
         return [rows, undefined];
     } catch (err) {
+        if (err.code === "PARQUET_TIMEOUT") metrics.timeouts++;
         metrics.fallbacks++;
         metrics.lastError = { message: err.message, at: new Date().toISOString() };
         console.warn(`[historyStore] DuckDB fallback to MySQL (${hints.symbol}/${dataset}): ${err.message}`);
@@ -382,15 +483,21 @@ async function query(sql, params = [], opts = {}) {
 
 function getStatus() {
     const totalCacheOps = metrics.cacheHits + metrics.cacheMisses;
+    const catSummary = getCatalog().summary();
+    const backend = getBackend();
+    const readerAvailable = backend === "duckdb" ? Boolean(duckdb) : localReader.isAvailable();
     return {
-        backend: getBackend(),
+        backend,
+        readerAvailable,
         duckdbAvailable: Boolean(duckdb),
-        hyparquet: hyparquetReader.getStatus(),
+        hyparquet: localReader.getStatus(),
         allowlist: getAllowlist() ? [...getAllowlist()] : "ALL",
-        duckdbQueries: metrics.duckdbQueries,
+        parquetQueries: metrics.parquetQueries,
+        duckdbQueries: metrics.parquetQueries, // kept for backward compatibility
         mysqlQueries: metrics.mysqlQueries,
         coldMisses: metrics.coldMisses,
         fallbacks: metrics.fallbacks,
+        timeouts: metrics.timeouts,
         lastError: metrics.lastError,
         cache: {
             entries: memCache.size,
@@ -403,7 +510,8 @@ function getStatus() {
             p95: percentile(metrics.latenciesMs, 95),
             samples: metrics.latenciesMs.length,
         },
-        catalog: getCatalog().summary(),
+        lastSyncAt: catSummary.lastSyncAt,
+        catalog: catSummary,
     };
 }
 
@@ -415,8 +523,9 @@ function clearMemoryCache() {
 module.exports = {
     query,
     usesDuckDbFor,
+    isSimpleLocalSqlSupported,
+    getBackend,
     getStatus,
     getCatalog,
     clearMemoryCache,
-    enqueueColdFetch,
 };

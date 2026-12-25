@@ -1,0 +1,78 @@
+name: Build 2026 Parquet Partitions
+
+on:
+  workflow_dispatch:
+    inputs:
+      year:
+        description: "Archive year (must match PARQUET_ALLOWED_YEARS)"
+        required: false
+        default: "2026"
+      symbols:
+        description: "Comma-separated symbols (default: 7 hot indices)"
+        required: false
+        default: "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY,NIFTYNXT50,SENSEX,BANKEX"
+      dry_run:
+        description: "Dry run (list & verify SHA256 only)"
+        required: false
+        default: "false"
+  schedule:
+    # Nightly 00:00 IST (18:30 UTC), safely before the 01:30 IST Hostinger cron sync.
+    - cron: "30 18 * * *"
+
+concurrency:
+  group: build-parquet-2026
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: server/package.json
+
+      - name: Install server dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Write Google Drive service account credentials
+        env:
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$GDRIVE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "Missing secret GDRIVE_SERVICE_ACCOUNT_JSON" >&2
+            exit 1
+          fi
+          mkdir -p config
+          printf '%s' "$GDRIVE_SERVICE_ACCOUNT_JSON" > config/google_service_account.json
+          chmod 600 config/google_service_account.json
+
+      - name: Build ZSTD Parquet partitions and upload manifest.json to Drive
+        env:
+          GDRIVE_ROOT_FOLDER_ID: ${{ secrets.GDRIVE_ROOT_FOLDER_ID }}
+          PARQUET_ALLOWED_YEARS: "2026"
+          PARQUET_DRIVE_CONCURRENCY: "2"
+          PARQUET_ROW_GROUP_SIZE: "75000"
+        run: |
+          YEAR="${{ github.event.inputs.year || '2026' }}"
+          SYMBOLS="${{ github.event.inputs.symbols || 'NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY,NIFTYNXT50,SENSEX,BANKEX' }}"
+          EXTRA=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            EXTRA="--dry-run"
+          fi
+          node scripts/parquet/buildOffServer.js --year="$YEAR" --symbols="$SYMBOLS" $EXTRA
+
+      - name: Cleanup credentials
+        if: always()
+        run: rm -f config/google_service_account.json

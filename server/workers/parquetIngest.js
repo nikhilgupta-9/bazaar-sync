@@ -18,11 +18,15 @@ const {
     ParquetCatalog,
     HOT_INDICES,
     DEFAULT_ROOT,
-    MIN_FREE_BYTES,
     HARD_CAP_BYTES,
     partitionRelPath,
     sha256File,
 } = require("../services/parquetCatalog");
+const {
+    extractDriveSha256,
+    assertAllowedYear,
+    selectVerifiedDriveFile,
+} = require("../services/driveArchiveIntegrity");
 
 let duckdb = null;
 try {
@@ -45,11 +49,6 @@ const DATASET_FOLDER = {
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function extractDriveSha256(description = "") {
-    const m = String(description || "").match(/SHA256:\s*([a-f0-9]{64})/i);
-    return m ? m[1].toLowerCase() : null;
-}
 
 async function listFolder(drive, parentId) {
     let token = null;
@@ -246,10 +245,11 @@ async function convertCsvGzToPartitions({ csvGzPath, dataset, symbol, year, sour
     return installed;
 }
 
-async function ingestSymbolDataset({ drive, rootId, catalog, symbol, dataset, year = "2026" }) {
+async function ingestSymbolDataset({ drive, rootId, catalog, symbol, dataset, year = "2026", expectedSha256 = null }) {
+    assertAllowedYear(year);
     const sym = String(symbol).toUpperCase();
-    // Enforce free-space & cap guard BEFORE downloading.
-    const ev = catalog.evictCold({ maxBytes: HARD_CAP_BYTES, minFreeBytes: MIN_FREE_BYTES });
+    // Enforce catalog-sum cap guard BEFORE downloading.
+    const ev = catalog.evictCold({ maxBytes: HARD_CAP_BYTES });
     if (ev.shortBytes > 0) {
         const msg = `Disk budget exceeded (short by ${Math.round(ev.shortBytes / 1048576)} MB); stopping ingest safely.`;
         catalog.recordDriveError(msg);
@@ -270,19 +270,20 @@ async function ingestSymbolDataset({ drive, rootId, catalog, symbol, dataset, ye
     const files = (await listFolder(drive, symFolder.id)).filter((f) => f.name.endsWith(".csv.gz"));
     if (!files.length) return { skipped: true, reason: "no_csv_gz" };
 
-    // Prefer largest/most complete file (or upstox-enriched file when overlapping).
-    files.sort((a, b) => {
-        const aUp = /upstox/i.test(a.name) ? 1 : 0;
-        const bUp = /upstox/i.test(b.name) ? 1 : 0;
-        if (bUp !== aUp) return bUp - aUp;
-        return Number(b.size || 0) - Number(a.size || 0);
-    });
-    const best = files[0];
-    const expectedSha = extractDriveSha256(best.description);
+    // Prompt v2 integrity: refuse missing SHA256 & NEVER pick duplicate by size/order.
+    const sel = selectVerifiedDriveFile(files, { expectedSha256 });
+    if (!sel.file || !sel.sha256) {
+        const msg = `Refused ${sym}/${dataset}/${year}: ${sel.reason}`;
+        catalog.recordDriveError(msg);
+        console.warn(`[parquetIngest] ${msg}`);
+        return { skipped: true, reason: sel.reason };
+    }
+    const best = sel.file;
+    const expectedSha = sel.sha256;
 
     // Skip if already ingested with same Drive SHA256.
     const existing = catalog.resolve({ dataset, symbol: sym, year });
-    if (expectedSha && existing.length && existing.every((x) => x.entry.sourceDriveSha256 === expectedSha)) {
+    if (existing.length && existing.every((x) => x.entry.sourceDriveSha256 === expectedSha)) {
         return { skipped: true, reason: "up_to_date", partitions: existing.length };
     }
 
