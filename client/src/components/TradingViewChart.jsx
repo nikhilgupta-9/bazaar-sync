@@ -574,10 +574,17 @@ export default function TradingViewChart({
     const barsBySeriesRef = useRef(new Map());
     const datafeedRef = useRef(null);
     const replayCutoffSecRef = useRef(null);
+    const replayBarsRef = useRef([]);
+    const replayIdxRef = useRef(0);
+    const replaySpeedMenuRef = useRef(null);
+    const replayHintTimerRef = useRef(null);
     const [replayActive, setReplayActive] = useState(false);
     const [replayPlaying, setReplayPlaying] = useState(false);
     const [replayIdx, setReplayIdx] = useState(0);
     const [replayTotal, setReplayTotal] = useState(0);
+    const [replaySpeed, setReplaySpeed] = useState(5);
+    const [replaySpeedMenuOpen, setReplaySpeedMenuOpen] = useState(false);
+    const [replayHint, setReplayHint] = useState("");
 
     const savePersistedNow = useCallback(
         (studiesObj) => {
@@ -1112,9 +1119,30 @@ export default function TradingViewChart({
 
     const pinnedIntervals = favTimeframes.map((tv) => ({ tv, label: formatTvResLabel(tv) }));
 
+    const exitReplay = useCallback(
+        (resetChart = true) => {
+            replayCutoffSecRef.current = null;
+            replayBarsRef.current = [];
+            replayIdxRef.current = 0;
+            setReplayPlaying(false);
+            setReplaySpeedMenuOpen(false);
+            setReplayActive(false);
+            if (resetChart) {
+                try {
+                    datafeedRef.current?.resetCache?.();
+                    getActiveChart()?.resetData?.();
+                } catch {
+                    /* safe */
+                }
+            }
+        },
+        [getActiveChart]
+    );
+
     const applyResolution = useCallback(
         (res) => {
             const normalized = normalizeToTvResolution(res);
+            if (replayCutoffSecRef.current != null) exitReplay(false);
             lastAppliedResRef.current = normalized;
             setActiveRes(normalized);
             setTfOpen(false);
@@ -1127,7 +1155,7 @@ export default function TradingViewChart({
                 }
             }
         },
-        [getActiveChart]
+        [getActiveChart, exitReplay]
     );
 
     useEffect(() => {
@@ -1147,15 +1175,13 @@ export default function TradingViewChart({
         (nextSym) => {
             const up = String(nextSym || "").trim().toUpperCase();
             if (!up) return;
-            replayCutoffSecRef.current = null;
-            setReplayActive(false);
-            setReplayPlaying(false);
+            if (replayCutoffSecRef.current != null) exitReplay(false);
             setLocalSymbol(up);
             if (typeof onSymbolChange === "function") {
                 onSymbolChange(up);
             }
         },
-        [onSymbolChange]
+        [onSymbolChange, exitReplay]
     );
 
     const applyChartStyle = useCallback(
@@ -1270,15 +1296,59 @@ export default function TradingViewChart({
         });
     }, []);
 
-    // Bar Replay controls
+    // Zero-flicker Bar Replay controls (StockMojo-style inline toolbar mode)
+    const REPLAY_SPEEDS = [
+        { mult: 1, ms: 1000, desc: "1 bar/sec" },
+        { mult: 2, ms: 500, desc: "2 bars/sec" },
+        { mult: 3, ms: 330, desc: "3 bars/sec" },
+        { mult: 5, ms: 200, desc: "5 bars/sec" },
+        { mult: 10, ms: 100, desc: "10 bars/sec" },
+    ];
+
+    const showReplayHint = useCallback((msg) => {
+        setReplayHint(msg);
+        if (replayHintTimerRef.current) clearTimeout(replayHintTimerRef.current);
+        replayHintTimerRef.current = setTimeout(() => setReplayHint(""), 2200);
+    }, []);
+
+    useEffect(() => () => {
+        if (replayHintTimerRef.current) clearTimeout(replayHintTimerRef.current);
+    }, []);
+
+    // Close speed dropdown on outside click
+    useEffect(() => {
+        if (!replaySpeedMenuOpen) return;
+        const onDown = (e) => {
+            if (replaySpeedMenuRef.current?.contains(e.target)) return;
+            setReplaySpeedMenuOpen(false);
+        };
+        document.addEventListener("mousedown", onDown);
+        return () => document.removeEventListener("mousedown", onDown);
+    }, [replaySpeedMenuOpen]);
+
+    // Apply replay index: pushes forward bars live with ZERO resetData() flicker;
+    // only resets (from in-memory snapshot!) when jumping backward or entering Replay.
     const applyReplayIndex = useCallback(
-        (idx) => {
-            const bars = loadedBarsRef.current;
+        (idx, forceReset = false) => {
+            const bars = replayBarsRef.current.length ? replayBarsRef.current : loadedBarsRef.current;
             if (!bars.length) return;
+            const prevIdx = replayIdxRef.current;
             const clamped = Math.max(5, Math.min(bars.length - 1, idx));
+            replayIdxRef.current = clamped;
             setReplayIdx(clamped);
             setReplayTotal(bars.length);
             replayCutoffSecRef.current = Math.floor(bars[clamped].time / 1000);
+
+            if (!forceReset && clamped > prevIdx && clamped - prevIdx <= 40 && datafeedRef.current?.pushReplayBar) {
+                let allPushed = true;
+                for (let k = prevIdx + 1; k <= clamped; k++) {
+                    if (!datafeedRef.current.pushReplayBar(bars[k])) {
+                        allPushed = false;
+                        break;
+                    }
+                }
+                if (allPushed) return;
+            }
             try {
                 datafeedRef.current?.resetCache?.();
                 getActiveChart()?.resetData?.();
@@ -1289,50 +1359,100 @@ export default function TradingViewChart({
         [getActiveChart]
     );
 
-    const toggleReplay = useCallback(() => {
-        if (replayActive) {
-            replayCutoffSecRef.current = null;
+    const stepReplayNext = useCallback(() => {
+        const bars = replayBarsRef.current;
+        if (!bars.length) return;
+        if (replayIdxRef.current + 1 >= bars.length) {
             setReplayPlaying(false);
-            setReplayActive(false);
-            try {
-                datafeedRef.current?.resetCache?.();
-                getActiveChart()?.resetData?.();
-            } catch {
-                /* safe */
-            }
+            showReplayHint("End of replay");
             return;
         }
-        const bars = loadedBarsRef.current;
-        const startIdx = bars.length > 25 ? Math.max(5, bars.length - 25) : Math.max(1, Math.floor(bars.length / 2));
+        applyReplayIndex(replayIdxRef.current + 1, false);
+    }, [applyReplayIndex, showReplayHint]);
+
+    const stepReplayPrev = useCallback(() => {
+        if (replayIdxRef.current <= 5) return;
+        setReplayPlaying(false);
+        applyReplayIndex(replayIdxRef.current - 1, true);
+    }, [applyReplayIndex]);
+
+    const toggleReplay = useCallback(() => {
+        if (replayActive) {
+            exitReplay(true);
+            return;
+        }
+        const seriesKey = `${cleanSymbol}|${normalizedInterval}`;
+        const rawBars = barsBySeriesRef.current.get(seriesKey) || loadedBarsRef.current;
+        if (!Array.isArray(rawBars) || rawBars.length < 6) {
+            showReplayHint("Wait for chart bars to load...");
+            return;
+        }
+        const snapshot = [...rawBars].sort((a, b) => a.time - b.time);
+        const startIdx = snapshot.length > 40 ? snapshot.length - 30 : Math.max(5, Math.floor(snapshot.length * 0.6));
+        replayBarsRef.current = snapshot;
+        replayIdxRef.current = startIdx;
         setReplayActive(true);
         setReplayPlaying(false);
-        if (bars.length > 5) {
-            applyReplayIndex(startIdx);
-        }
-    }, [replayActive, applyReplayIndex, getActiveChart]);
+        setReplaySpeedMenuOpen(false);
+        applyReplayIndex(startIdx, true);
+    }, [replayActive, exitReplay, cleanSymbol, normalizedInterval, applyReplayIndex, showReplayHint]);
 
+    // Auto-play interval synced to chosen speed multiplier (zero HTTP, zero flicker!)
     useEffect(() => {
         if (!replayActive || !replayPlaying) return;
+        const speedObj = REPLAY_SPEEDS.find((s) => s.mult === replaySpeed) || REPLAY_SPEEDS[3];
         const id = setInterval(() => {
-            setReplayIdx((prev) => {
-                const total = loadedBarsRef.current.length;
-                if (prev + 1 >= total) {
-                    setReplayPlaying(false);
-                    return prev;
-                }
-                const next = prev + 1;
-                replayCutoffSecRef.current = Math.floor(loadedBarsRef.current[next].time / 1000);
-                try {
-                    datafeedRef.current?.resetCache?.();
-                    getActiveChart()?.resetData?.();
-                } catch {
-                    /* safe */
-                }
-                return next;
-            });
-        }, 700);
+            const bars = replayBarsRef.current;
+            const next = replayIdxRef.current + 1;
+            if (!bars.length || next >= bars.length) {
+                setReplayPlaying(false);
+                showReplayHint("Replay finished");
+                return;
+            }
+            applyReplayIndex(next, false);
+        }, speedObj.ms);
         return () => clearInterval(id);
-    }, [replayActive, replayPlaying, getActiveChart]);
+    }, [replayActive, replayPlaying, replaySpeed, applyReplayIndex, showReplayHint]);
+
+    // Pro keyboard shortcuts during Replay: Space = Play/Pause, ←/→ = Step, Esc = Exit
+    useEffect(() => {
+        if (!replayActive) return;
+        const onKey = (e) => {
+            const tag = e.target?.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+            if (e.key === "Escape") {
+                if (replaySpeedMenuOpen) setReplaySpeedMenuOpen(false);
+                else exitReplay(true);
+            } else if (e.key === " ") {
+                e.preventDefault();
+                setReplayPlaying((v) => {
+                    if (!v && replayIdxRef.current >= replayBarsRef.current.length - 1) {
+                        const startIdx = Math.max(5, replayBarsRef.current.length - 30);
+                        applyReplayIndex(startIdx, true);
+                    }
+                    return !v;
+                });
+            } else if (e.key === "ArrowRight") {
+                e.preventDefault();
+                setReplayPlaying(false);
+                stepReplayNext();
+            } else if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                stepReplayPrev();
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [replayActive, replaySpeedMenuOpen, exitReplay, stepReplayNext, stepReplayPrev, applyReplayIndex]);
+
+    // Single helper giving ALL custom overlays (FVG, OB, PDH/PDL, Auto Fib, AVWAP, Big Trades)
+    // zero-future-leak bars during Replay!
+    const getVisibleSeriesBars = useCallback(() => {
+        if (replayActive && replayBarsRef.current.length > 0) {
+            return replayBarsRef.current.slice(0, replayIdxRef.current + 1);
+        }
+        return barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current;
+    }, [replayActive, cleanSymbol, normalizedInterval]);
 
     useEffect(() => {
         pendingChartStyleRef.current = chartStyle;
@@ -1461,6 +1581,7 @@ export default function TradingViewChart({
             if (isLocal) {
                 const datafeed = createBazaarDatafeed({
                     getReplayCutoff: () => replayCutoffSecRef.current,
+                    getReplayBars: () => replayBarsRef.current,
                     onBarsLoaded: (bars, sym, res) => {
                         if (replayCutoffSecRef.current != null || !Array.isArray(bars) || !bars.length) return;
                         const activeKey = `${pendingSymbolRef.current}|${pendingIntervalRef.current}`;
@@ -2083,7 +2204,7 @@ export default function TradingViewChart({
                                 >
                                     <TvLayersIcon size={13} className="shrink-0" />
                                 </span>
-                                {!compactToolbar && <span>Order flow</span>}
+                                {!compactToolbar && <span className={replayActive ? "hidden 2xl:inline" : ""}>Order flow</span>}
                                 {activeOrderFlowCount > 0 && (
                                     <span
                                         className="inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-micro font-bold leading-4 tabular-nums text-white"
@@ -2290,16 +2411,165 @@ export default function TradingViewChart({
 
                         <span className="tv-sep hidden sm:inline-block" aria-hidden="true" />
 
-                        {/* Bar Replay */}
-                        <button
-                            type="button"
-                            onClick={toggleReplay}
-                            title="Bar Replay"
-                            className={`tv-btn gap-1 px-2 text-sm font-normal leading-none ${replayActive ? "tv-btn-active font-medium" : ""}`}
-                        >
-                            <TvReplayIcon size={22} className="shrink-0" />
-                            {!compactToolbar && <span className="hidden sm:inline">Replay</span>}
-                        </button>
+                        {/* Bar Replay — transforms inline into StockMojo-style green Replay Mode pill */}
+                        {!replayActive ? (
+                            <div className="relative flex items-center">
+                                <button
+                                    type="button"
+                                    onClick={toggleReplay}
+                                    title="Bar Replay"
+                                    className="tv-btn gap-1 px-2 text-sm font-normal leading-none"
+                                >
+                                    <TvReplayIcon size={22} className="shrink-0" />
+                                    {!compactToolbar && <span className="hidden sm:inline">Replay</span>}
+                                </button>
+                                {replayHint && (
+                                    <span
+                                        className="pointer-events-none absolute left-0 top-full mt-1.5 z-50 whitespace-nowrap rounded border px-2 py-1 text-[11px] font-medium shadow-md"
+                                        style={{
+                                            backgroundColor: "var(--tv-tb-popup-bg)",
+                                            borderColor: "var(--tv-tb-divider)",
+                                            color: "var(--tv-tb-text)",
+                                        }}
+                                    >
+                                        {replayHint}
+                                    </span>
+                                )}
+                            </div>
+                        ) : (
+                            <div
+                                className="relative flex h-[28px] shrink-0 items-center rounded-[5px] border border-emerald-500/80 text-xs select-none"
+                                style={{
+                                    backgroundColor:
+                                        theme === "ocean"
+                                            ? "rgba(6, 78, 59, 0.25)"
+                                            : isDark
+                                              ? "rgba(16, 185, 129, 0.08)"
+                                              : "rgba(16, 185, 129, 0.07)",
+                                    color: isDark ? "#e2e8f0" : "#0f172a",
+                                }}
+                                title={`Bar ${replayIdx + 1} / ${Math.max(1, replayTotal)} • Space: Play/Pause • ←/→: Step • Esc: Exit`}
+                            >
+                                {/* ● Replay Mode (5m) */}
+                                <div
+                                    className="flex h-full items-center gap-1.5 px-2 font-semibold whitespace-nowrap border-r border-emerald-500/40"
+                                    style={{
+                                        backgroundColor: isDark ? "rgba(16, 185, 129, 0.16)" : "rgba(16, 185, 129, 0.14)",
+                                        color: isDark ? "#34d399" : "#047857",
+                                    }}
+                                >
+                                    <span
+                                        className={`h-2 w-2 rounded-full bg-emerald-500 shrink-0 ${
+                                            replayPlaying ? "animate-pulse" : ""
+                                        }`}
+                                    />
+                                    <span className="hidden md:inline">
+                                        Replay Mode ({formatTvResLabel(normalizedInterval)})
+                                    </span>
+                                    <span className="md:hidden">
+                                        {formatTvResLabel(normalizedInterval)}
+                                    </span>
+                                </div>
+
+                                {/* Speed selector (1x / 2x / 3x / 5x / 10x) */}
+                                <div ref={replaySpeedMenuRef} className="relative h-full">
+                                    <button
+                                        type="button"
+                                        onClick={() => setReplaySpeedMenuOpen((v) => !v)}
+                                        className="flex h-full items-center gap-1 px-2 font-mono font-semibold tabular-nums hover:bg-emerald-500/15 transition-colors cursor-pointer"
+                                        title="Replay Speed"
+                                    >
+                                        <span>{replaySpeed}x</span>
+                                    </button>
+                                    {replaySpeedMenuOpen && (
+                                        <div
+                                            className="tv-popup font-tv absolute left-0 top-full mt-1 z-50 w-32 rounded-md border p-1 shadow-xl"
+                                            style={{
+                                                backgroundColor: "var(--tv-tb-popup-bg)",
+                                                borderColor: "var(--tv-tb-divider)",
+                                            }}
+                                        >
+                                            {REPLAY_SPEEDS.map((s) => (
+                                                <button
+                                                    key={s.mult}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setReplaySpeed(s.mult);
+                                                        setReplaySpeedMenuOpen(false);
+                                                    }}
+                                                    className={`flex w-full items-center justify-between rounded px-2 py-1 text-xs cursor-pointer ${
+                                                        replaySpeed === s.mult
+                                                            ? "bg-emerald-500/15 text-emerald-500 font-semibold"
+                                                            : "tv-popup-item"
+                                                    }`}
+                                                >
+                                                    <span className="font-mono">{s.mult}x</span>
+                                                    <span className="text-[10px] opacity-70">{s.desc}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Play / Pause */}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setReplayPlaying((v) => {
+                                            if (!v && replayIdxRef.current >= replayBarsRef.current.length - 1) {
+                                                const restartIdx = Math.max(5, replayBarsRef.current.length - 30);
+                                                applyReplayIndex(restartIdx, true);
+                                            }
+                                            return !v;
+                                        });
+                                    }}
+                                    className="flex h-full items-center gap-1 px-2 font-medium hover:bg-emerald-500/15 transition-colors cursor-pointer"
+                                    title={replayPlaying ? "Pause (Space)" : "Play (Space)"}
+                                >
+                                    {replayPlaying ? <FiPause size={12} /> : <FiPlay size={12} />}
+                                    <span className="hidden sm:inline">{replayPlaying ? "Pause" : "Play"}</span>
+                                </button>
+
+                                {/* Next */}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setReplayPlaying(false);
+                                        stepReplayNext();
+                                    }}
+                                    disabled={replayIdx >= Math.max(0, replayTotal - 1)}
+                                    className="flex h-full items-center gap-1 px-2 font-medium hover:bg-emerald-500/15 disabled:opacity-40 transition-colors cursor-pointer"
+                                    title="Next Candle (→)"
+                                >
+                                    <FiSkipForward size={12} />
+                                    <span className="hidden sm:inline">Next</span>
+                                </button>
+
+                                {/* Exit */}
+                                <button
+                                    type="button"
+                                    onClick={() => exitReplay(true)}
+                                    className="flex h-full items-center gap-1 px-2 font-medium border-l border-emerald-500/40 hover:bg-rose-500/15 hover:text-rose-400 transition-colors cursor-pointer"
+                                    title="Exit Replay Mode (Esc)"
+                                >
+                                    <FiX size={13} />
+                                    <span className="hidden sm:inline">Exit</span>
+                                </button>
+
+                                {/* Tiny toast hint (e.g. "Replay finished") */}
+                                {replayHint && (
+                                    <span
+                                        className="pointer-events-none absolute right-0 top-full mt-1.5 z-50 whitespace-nowrap rounded border border-emerald-500/50 px-2 py-0.5 text-[11px] font-medium shadow-md"
+                                        style={{
+                                            backgroundColor: "var(--tv-tb-popup-bg)",
+                                            color: isDark ? "#34d399" : "#047857",
+                                        }}
+                                    >
+                                        {replayHint}
+                                    </span>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     {/* Right Group: Layout | Undo/Redo | Save | Settings / Fullscreen / Camera */}
@@ -2409,7 +2679,11 @@ export default function TradingViewChart({
                             className="tv-btn gap-1 px-2 text-sm font-normal leading-none"
                         >
                             <TvCloudSaveIcon size={22} className="shrink-0" />
-                            {(!compactToolbar || saveToast) && <span className="hidden md:inline">{saveToast || "Save"}</span>}
+                            {(!compactToolbar || saveToast) && (
+                                <span className={replayActive && !saveToast ? "hidden 2xl:inline" : "hidden md:inline"}>
+                                    {saveToast || "Save"}
+                                </span>
+                            )}
                         </button>
 
                         <span className="tv-sep" aria-hidden="true" />
@@ -2446,70 +2720,26 @@ export default function TradingViewChart({
                 </div>
             )}
 
-            {/* Bar Replay Transport Controls (TradingView-styled) */}
-            {libStatus.isLocal && replayActive && (
+            {/* Razor-thin clickable Replay progress scrubber right on toolbar bottom edge */}
+            {libStatus.isLocal && replayActive && replayTotal > 6 && (
                 <div
-                    className="font-tv flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-sm shrink-0"
-                    style={{
-                        backgroundColor: "var(--tv-tb-popup-bg)",
-                        borderColor: "var(--tv-tb-divider)",
-                        color: "var(--tv-tb-text)",
+                    className="relative h-[4px] w-full shrink-0 cursor-pointer group"
+                    style={{ backgroundColor: isDark ? "rgba(16, 185, 129, 0.14)" : "rgba(16, 185, 129, 0.18)" }}
+                    title={`Replay Progress: ${replayIdx + 1} / ${replayTotal} — click anywhere to jump`}
+                    onClick={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                        const target = Math.round(5 + pct * (replayTotal - 6));
+                        setReplayPlaying(false);
+                        applyReplayIndex(target, target < replayIdxRef.current);
                     }}
                 >
-                    <div className="flex items-center gap-1">
-                        <span
-                            className="mr-1.5 text-label uppercase tracking-[0.4px]"
-                            style={{ color: "var(--tv-tb-active-text)" }}
-                        >
-                            Replay
-                        </span>
-                        <button
-                            type="button"
-                            onClick={() => applyReplayIndex(replayIdx - 1)}
-                            className="tv-btn w-7 h-7"
-                            title="Step Back"
-                        >
-                            <FiSkipBack size={13} />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setReplayPlaying((v) => !v)}
-                            className="inline-flex h-7 items-center gap-1.5 rounded-[4px] px-3 text-xs font-medium text-white hover:opacity-90 cursor-pointer"
-                            style={{ backgroundColor: "var(--tv-accent-solid)" }}
-                        >
-                            {replayPlaying ? <FiPause size={12} /> : <FiPlay size={12} />}
-                            <span>{replayPlaying ? "Pause" : "Play"}</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => applyReplayIndex(replayIdx + 1)}
-                            className="tv-btn w-7 h-7"
-                            title="Step Forward"
-                        >
-                            <FiSkipForward size={13} />
-                        </button>
-                    </div>
-                    <div className="flex items-center gap-2.5 tabular-nums text-xs" style={{ color: "var(--tv-tb-text-muted)" }}>
-                        <input
-                            type="range"
-                            min={5}
-                            max={Math.max(6, replayTotal - 1)}
-                            value={Math.min(Math.max(5, replayIdx), Math.max(6, replayTotal - 1))}
-                            onChange={(e) => applyReplayIndex(Number(e.target.value))}
-                            className="w-28 sm:w-44 accent-[var(--tv-accent-solid)] cursor-pointer"
-                        />
-                        <span>
-                            {replayIdx + 1}/{Math.max(1, replayTotal)}
-                        </span>
-                        <button
-                            type="button"
-                            onClick={toggleReplay}
-                            className="tv-btn gap-1 px-2 h-7 text-xs font-normal"
-                        >
-                            <FiX size={13} />
-                            <span>Live</span>
-                        </button>
-                    </div>
+                    <div
+                        className="h-full bg-emerald-500 transition-[width] duration-100"
+                        style={{
+                            width: `${Math.max(0, Math.min(100, ((replayIdx + 1) / Math.max(1, replayTotal)) * 100))}%`,
+                        }}
+                    />
                 </div>
             )}
 
@@ -2520,7 +2750,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
+                    getLoadedBars={getVisibleSeriesBars}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2531,7 +2761,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
+                    getLoadedBars={getVisibleSeriesBars}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2545,7 +2775,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
+                    getLoadedBars={getVisibleSeriesBars}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2560,7 +2790,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
+                    getLoadedBars={getVisibleSeriesBars}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2575,7 +2805,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
+                    getLoadedBars={getVisibleSeriesBars}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2590,7 +2820,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
+                    getLoadedBars={getVisibleSeriesBars}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}

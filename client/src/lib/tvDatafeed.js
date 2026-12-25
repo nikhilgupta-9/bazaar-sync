@@ -276,10 +276,11 @@ const INTRADAY_POLL_RESOLUTIONS = new Set(Object.keys(RESOLUTION_SECONDS));
 
 export function createBazaarDatafeed(options = {}) {
     const getReplayCutoff = typeof options.getReplayCutoff === "function" ? options.getReplayCutoff : null;
+    const getReplayBars = typeof options.getReplayBars === "function" ? options.getReplayBars : null;
     const notifyBarsLoaded = typeof options.onBarsLoaded === "function" ? options.onBarsLoaded : null;
     const lastBarTimes = new Map(); // `${ticker}|${resolution}` -> latest emitted bar time (ms)
     const lastBarCache = new Map(); // `${ticker}|${resolution}` -> latest bar object (for WS tick fusion)
-    const activeSubs = new Map(); // subscriberUID -> sub (for Replay cache reset)
+    const activeSubs = new Map(); // subscriberUID -> sub (for Replay cache reset & zero-flicker push)
     return {
         resetCache() {
             for (const sub of activeSubs.values()) {
@@ -289,6 +290,22 @@ export function createBazaarDatafeed(options = {}) {
                     /* safe */
                 }
             }
+        },
+        // Zero-flicker Bar Replay: push the next candle directly into TradingView's active
+        // realtime callback without calling resetData() or hitting the network!
+        pushReplayBar(bar) {
+            if (!bar || !Number.isFinite(bar.time)) return false;
+            let pushed = false;
+            for (const sub of activeSubs.values()) {
+                if (!sub.active || typeof sub.onRealtime !== "function") continue;
+                try {
+                    sub.onRealtime({ ...bar });
+                    pushed = true;
+                } catch {
+                    /* safe */
+                }
+            }
+            return pushed;
         },
         onReady(callback) {
             setTimeout(() => callback(configuration), 0);
@@ -392,9 +409,18 @@ export function createBazaarDatafeed(options = {}) {
 
             // Both Indian Market & Crypto go through our unified, sub-300ms Bazaar Sync UDF (/api/tv/history)
             const cutoffSecEarly = getReplayCutoff ? getReplayCutoff() : null;
-            if (cutoffSecEarly != null && from > cutoffSecEarly) {
-                setTimeout(() => onResult([], { noData: true }), 0);
-                return;
+            if (cutoffSecEarly != null) {
+                if (from > cutoffSecEarly) {
+                    setTimeout(() => onResult([], { noData: true }), 0);
+                    return;
+                }
+                // Serve Replay bars straight from frozen in-memory snapshot (zero HTTP flicker!)
+                const snapshot = getReplayBars ? getReplayBars() : null;
+                if (Array.isArray(snapshot) && snapshot.length > 0 && from * 1000 >= snapshot[0].time) {
+                    const sliced = snapshot.filter((b) => b.time >= from * 1000 && b.time <= cutoffSecEarly * 1000);
+                    setTimeout(() => onResult(sliced, { noData: sliced.length === 0 }), 0);
+                    return;
+                }
             }
             const targetSymbol = getCryptoPair(symbolInfo.ticker || symbolInfo.name) || symbolInfo.ticker || symbolInfo.name;
             const seriesKey = `${targetSymbol}|${resolution}`;
@@ -497,6 +523,7 @@ export function createBazaarDatafeed(options = {}) {
                 inFlight: false,
                 startedAt: 0,
                 onResetCache: onResetCacheNeededCallback,
+                onRealtime: onRealtimeCallback,
                 cleanupWs: null,
             };
             activeSubs.set(subscriberUID, sub);
