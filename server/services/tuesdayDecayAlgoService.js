@@ -565,65 +565,90 @@ async function evaluateTuesdayDecayAlgo({
         if (dayOfWeekUtc(d) === 2) recentTuesdays.push(d);
     }
     const availableDates = [...new Set([...recentTuesdays, ...backtestDates])].sort().reverse();
-    const selectedDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : (tuesdayBacktestDates[0] || recentTuesdays[0] || todayIst);
-    const isBacktestMode = backtestDates.includes(selectedDate) && selectedDate < todayIst;
-
-    const lotSize = (await lotSizeHistoryService.getLotSizeAsOf(cfg.symbol, selectedDate).catch(() => null)) || liveChain?.lotSize || cfg.defaultLotSize;
-    const stopAtDate = addDaysStr(selectedDate, 6); // Next Monday (Tue + 6 days)
+    const completedTuesdays = tuesdayBacktestDates.filter((d) => addDaysStr(d, 6) <= todayIst);
+    const hasExplicitDate = Boolean(date && /^\d{4}-\d{2}-\d{2}$/.test(date));
+    let selectedDate = hasExplicitDate
+        ? date
+        : (completedTuesdays[0] || tuesdayBacktestDates[0] || recentTuesdays[0] || todayIst);
+    let isBacktestMode = backtestDates.includes(selectedDate) && selectedDate < todayIst;
 
     // Choose near sell expiry & far/next-week buy hedge expiry
     const expiries = liveChain?.expiries || [];
     let sellExpiry = expiries.find((e) => e > selectedDate) || addDaysStr(selectedDate, 7);
     let buyExpiry = expiries.find((e) => e > sellExpiry) || addDaysStr(sellExpiry, 7);
 
-    // Try loading REAL stored multi-day snapshots from historyStore first
+    // Helper: load REAL stored multi-day snapshots for a given Tuesday cycle.
+    async function tryLoadStoredCycle(tueDate) {
+        const monDate = addDaysStr(tueDate, 6);
+        const [expRows] = await historyStore.query(
+            `SELECT DISTINCT expiry FROM option_chain_history WHERE symbol = ? AND trade_date = ? ORDER BY expiry ASC`,
+            [cfg.symbol, tueDate]
+        );
+        const storedExps = (expRows || []).map((r) => String(r.expiry).slice(0, 10)).filter((e) => e > tueDate);
+        if (storedExps.length < 2) return null;
+        const sExp = storedExps[0];
+        const bExp = storedExps[1];
+        const cycleDates = [];
+        for (let off = 0; off <= 6; off++) {
+            const d = addDaysStr(tueDate, off);
+            const dow = dayOfWeekUtc(d);
+            if (dow !== 0 && dow !== 6) cycleDates.push(d);
+        }
+        const sampleTimes = ["09:20:00", "11:00:00", "13:00:00", "15:25:00"];
+        const out = [];
+        for (const d of cycleDates) {
+            const times = d === tueDate ? ["15:25:00"] : d === monDate ? ["09:20:00", "11:30:00", "14:00:00"] : sampleTimes;
+            for (const tm of times) {
+                const [[sellRows], [buyRows]] = await Promise.all([
+                    historyStore.query(
+                        `SELECT strike, underlying_price, ce_ltp, pe_ltp, ce_delta, pe_delta FROM option_chain_history
+                         WHERE symbol = ? AND trade_date = ? AND expiry = ? AND trade_time = ? ORDER BY strike ASC`,
+                        [cfg.symbol, d, sExp, tm]
+                    ),
+                    historyStore.query(
+                        `SELECT strike, underlying_price, ce_ltp, pe_ltp, ce_delta, pe_delta FROM option_chain_history
+                         WHERE symbol = ? AND trade_date = ? AND expiry = ? AND trade_time = ? ORDER BY strike ASC`,
+                        [cfg.symbol, d, bExp, tm]
+                    ),
+                ]);
+                if (sellRows?.length && buyRows?.length) {
+                    const spot = Number(sellRows[0].underlying_price || liveChain?.spotPrice || 0);
+                    out.push({ date: d, time: tm, spot, sellRows, buyRows });
+                }
+            }
+        }
+        return out.length >= 2 ? { sellExpiry: sExp, buyExpiry: bExp, snapshots: out } : null;
+    }
+
+    // Try loading REAL stored multi-day snapshots from historyStore first.
+    // When no explicit date was requested, auto-select the newest completed Tuesday
+    // cycle that actually has stored multi-day snapshots (avoids Preview Mode on prod!).
     let snapshots = [];
     let pricingSource = "estimated_black_scholes";
 
-    if (isBacktestMode) {
+    const candidateDates = hasExplicitDate
+        ? (isBacktestMode ? [selectedDate] : [])
+        : completedTuesdays.slice(0, 12);
+
+    for (const cand of candidateDates) {
         try {
-            const [expRows] = await historyStore.query(
-                `SELECT DISTINCT expiry FROM option_chain_history WHERE symbol = ? AND trade_date = ? ORDER BY expiry ASC`,
-                [cfg.symbol, selectedDate]
-            );
-            const storedExps = (expRows || []).map((r) => String(r.expiry).slice(0, 10)).filter((e) => e > selectedDate);
-            if (storedExps.length >= 2) {
-                sellExpiry = storedExps[0];
-                buyExpiry = storedExps[1];
-                const cycleDates = [];
-                for (let off = 0; off <= 6; off++) {
-                    const d = addDaysStr(selectedDate, off);
-                    const dow = dayOfWeekUtc(d);
-                    if (dow !== 0 && dow !== 6) cycleDates.push(d);
-                }
-                const sampleTimes = ["09:20:00", "11:00:00", "13:00:00", "15:25:00"];
-                for (const d of cycleDates) {
-                    const times = d === selectedDate ? ["15:25:00"] : d === stopAtDate ? ["09:20:00", "11:30:00", "14:00:00"] : sampleTimes;
-                    for (const tm of times) {
-                        const [[sellRows], [buyRows]] = await Promise.all([
-                            historyStore.query(
-                                `SELECT strike, underlying_price, ce_ltp, pe_ltp, ce_delta, pe_delta FROM option_chain_history
-                                 WHERE symbol = ? AND trade_date = ? AND expiry = ? AND trade_time = ? ORDER BY strike ASC`,
-                                [cfg.symbol, d, sellExpiry, tm]
-                            ),
-                            historyStore.query(
-                                `SELECT strike, underlying_price, ce_ltp, pe_ltp, ce_delta, pe_delta FROM option_chain_history
-                                 WHERE symbol = ? AND trade_date = ? AND expiry = ? AND trade_time = ? ORDER BY strike ASC`,
-                                [cfg.symbol, d, buyExpiry, tm]
-                            ),
-                        ]);
-                        if (sellRows?.length && buyRows?.length) {
-                            const spot = Number(sellRows[0].underlying_price || liveChain?.spotPrice || 0);
-                            snapshots.push({ date: d, time: tm, spot, sellRows, buyRows });
-                        }
-                    }
-                }
-                if (snapshots.length >= 2) pricingSource = "stored_option_chain_1m";
+            const loaded = await tryLoadStoredCycle(cand);
+            if (loaded) {
+                selectedDate = cand;
+                isBacktestMode = true;
+                sellExpiry = loaded.sellExpiry;
+                buyExpiry = loaded.buyExpiry;
+                snapshots = loaded.snapshots;
+                pricingSource = "stored_option_chain_1m";
+                break;
             }
         } catch {
-            snapshots = [];
+            // Try next candidate Tuesday
         }
     }
+
+    const lotSize = (await lotSizeHistoryService.getLotSizeAsOf(cfg.symbol, selectedDate).catch(() => null)) || liveChain?.lotSize || cfg.defaultLotSize;
+    const stopAtDate = addDaysStr(selectedDate, 6); // Next Monday (Tue + 6 days)
 
     // Fallback: realistic Black-Scholes cycle preview using current live spot/IV
     if (snapshots.length < 2) {
