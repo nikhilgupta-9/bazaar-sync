@@ -50,6 +50,15 @@ export const INDICATORS = [
         forceOverlay: false,
     },
     {
+        id: "anchored_vwap",
+        label: "Anchored VWAP (AVWAP)",
+        description: "Session/Week/Swing anchored VWAP with ±1σ Standard Deviation bands",
+        category: "overlays",
+        tvName: "Anchored VWAP",
+        custom: true,
+        forceOverlay: true,
+    },
+    {
         id: "ema",
         label: "EMA",
         description: "Exponential Moving Average",

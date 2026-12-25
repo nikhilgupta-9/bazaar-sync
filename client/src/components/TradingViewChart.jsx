@@ -41,6 +41,7 @@ import FvgOverlay from "./FvgOverlay";
 import OrderBlocksOverlay from "./OrderBlocksOverlay";
 import PdhPdlOverlay from "./PdhPdlOverlay";
 import AutoFibOverlay from "./AutoFibOverlay";
+import AnchoredVwapOverlay from "./AnchoredVwapOverlay";
 import MultiTimeframePanel from "./MultiTimeframePanel";
 import OrderFlowBadge from "./OrderFlowBadge";
 import OptionChainPopup from "./OptionChainPopup";
@@ -104,6 +105,7 @@ function matchStudyIdFromName(rawName) {
     if (lower.includes("mtf sma")) return "mtf_sma";
 
     if (lower === "volume") return "volume_bars";
+    if (lower.includes("anchored vwap") || lower === "avwap") return "anchored_vwap";
     if (lower === "vwap") return "vwap";
     if (lower === "moving average exponential" || lower === "ema") return "ema";
     if (lower === "moving average" || lower.includes("moving average simple") || lower === "sma") return "sma";
@@ -519,6 +521,7 @@ export default function TradingViewChart({
     const [obSettingsOpen, setObSettingsOpen] = useState(false);
     const [pdhSettingsOpen, setPdhSettingsOpen] = useState(false);
     const [fibSettingsOpen, setFibSettingsOpen] = useState(false);
+    const [avwapSettingsOpen, setAvwapSettingsOpen] = useState(false);
     const [mtfPanelOpen, setMtfPanelOpen] = useState(() => !!persisted?.mtfPanelOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
     const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
@@ -728,6 +731,10 @@ export default function TradingViewChart({
                     mapped.auto_fib = "bs_fib_overlay";
                     continue;
                 }
+                if (id === "anchored_vwap") {
+                    mapped.anchored_vwap = "bs_avwap_overlay";
+                    continue;
+                }
                 if (pendingRemovesRef.current.has(id)) continue;
                 if (eid != null && entityIds.has(eid)) {
                     mapped[id] = eid;
@@ -737,7 +744,7 @@ export default function TradingViewChart({
             // 2) Match any studies added directly from chart / saved layout by name.
             for (const st of list) {
                 const matchedId = matchStudyIdFromName(st?.name);
-                if (matchedId === "fvg" || matchedId === "order_blocks" || matchedId === "prev_day_hl" || matchedId === "auto_fib") {
+                if (matchedId === "fvg" || matchedId === "order_blocks" || matchedId === "prev_day_hl" || matchedId === "auto_fib" || matchedId === "anchored_vwap") {
                     // Remove legacy native line-plot studies; custom 60fps overlays render TradingView-style visuals.
                     if (st.id != null && typeof chart.removeEntity === "function") {
                         try { chart.removeEntity(st.id); } catch { /* safe */ }
@@ -771,9 +778,8 @@ export default function TradingViewChart({
             if (activeStudiesRef.current[indicator.id] != null || pendingAddsRef.current.has(indicator.id)) {
                 return;
             }
-            // Render FVG, Order Blocks, PDH/PDL/PWH/PWL/PMH/PML & Auto Fib as crisp 60fps overlays
-            // instead of TradingView's jagged native line-plot studies.
-            if (indicator.id === "fvg" || indicator.id === "order_blocks" || indicator.id === "prev_day_hl" || indicator.id === "auto_fib") {
+            // Render FVG, Order Blocks, PDH/PDL, Auto Fib & Anchored VWAP as crisp 60fps overlays
+            if (indicator.id === "fvg" || indicator.id === "order_blocks" || indicator.id === "prev_day_hl" || indicator.id === "auto_fib" || indicator.id === "anchored_vwap") {
                 const sentinel =
                     indicator.id === "fvg"
                         ? "bs_fvg_overlay"
@@ -781,7 +787,9 @@ export default function TradingViewChart({
                         ? "bs_ob_overlay"
                         : indicator.id === "prev_day_hl"
                         ? "bs_pdh_overlay"
-                        : "bs_fib_overlay";
+                        : indicator.id === "auto_fib"
+                        ? "bs_fib_overlay"
+                        : "bs_avwap_overlay";
                 const next = { ...activeStudiesRef.current, [indicator.id]: sentinel };
                 activeStudiesRef.current = next;
                 setActiveStudies(next);
@@ -848,7 +856,7 @@ export default function TradingViewChart({
             if (chart && typeof chart.removeEntity === "function") {
                 const idsToRemove = new Set();
                 const trackedId = activeStudiesRef.current[id];
-                if (trackedId != null && trackedId !== "bs_fvg_overlay" && trackedId !== "bs_ob_overlay" && trackedId !== "bs_pdh_overlay" && trackedId !== "bs_fib_overlay") idsToRemove.add(trackedId);
+                if (trackedId != null && trackedId !== "bs_fvg_overlay" && trackedId !== "bs_ob_overlay" && trackedId !== "bs_pdh_overlay" && trackedId !== "bs_fib_overlay" && trackedId !== "bs_avwap_overlay") idsToRemove.add(trackedId);
                 if (typeof chart.getAllStudies === "function") {
                     try {
                         for (const st of chart.getAllStudies() || []) {
@@ -889,6 +897,9 @@ export default function TradingViewChart({
             }
             if (id === "auto_fib") {
                 setFibSettingsOpen(false);
+            }
+            if (id === "anchored_vwap") {
+                setAvwapSettingsOpen(false);
             }
             if (id === "volume_bars") {
                 setOfUserVolume(false);
@@ -954,6 +965,17 @@ export default function TradingViewChart({
                 }
                 setIndicatorsOpen(false);
                 setFibSettingsOpen(true);
+                return;
+            }
+            if (id === "anchored_vwap") {
+                if (activeStudiesRef.current.anchored_vwap == null) {
+                    const next = { ...activeStudiesRef.current, anchored_vwap: "bs_avwap_overlay" };
+                    activeStudiesRef.current = next;
+                    setActiveStudies(next);
+                    savePersistedNow(next);
+                }
+                setIndicatorsOpen(false);
+                setAvwapSettingsOpen(true);
                 return;
             }
             const chart = getActiveChart();
@@ -1662,6 +1684,10 @@ export default function TradingViewChart({
                                 }
                                 if (id === "auto_fib") {
                                     restoredMap.auto_fib = "bs_fib_overlay";
+                                    return Promise.resolve();
+                                }
+                                if (id === "anchored_vwap") {
+                                    restoredMap.anchored_vwap = "bs_avwap_overlay";
                                     return Promise.resolve();
                                 }
                                 const spec =
@@ -2558,6 +2584,21 @@ export default function TradingViewChart({
                     settingsOpenExternal={fibSettingsOpen}
                     onSettingsOpenChange={setFibSettingsOpen}
                     onClose={() => handleRemoveIndicator("auto_fib")}
+                />
+                <AnchoredVwapOverlay
+                    open={activeStudies.anchored_vwap != null && !footprintViewOpen}
+                    hostRef={chartHostRef}
+                    containerRef={containerRef}
+                    getActiveChart={getActiveChart}
+                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
+                    symbol={cleanSymbol}
+                    resolution={normalizedInterval}
+                    isDark={isDark}
+                    theme={theme}
+                    stackIndex={(activeStudies.fvg != null ? 1 : 0) + (activeStudies.order_blocks != null ? 1 : 0) + (activeStudies.prev_day_hl != null ? 1 : 0) + (activeStudies.auto_fib != null ? 1 : 0)}
+                    settingsOpenExternal={avwapSettingsOpen}
+                    onSettingsOpenChange={setAvwapSettingsOpen}
+                    onClose={() => handleRemoveIndicator("anchored_vwap")}
                 />
                 {footprintViewOpen && (
                     /* Full takeover — the native TradingView chart (candles, its own
