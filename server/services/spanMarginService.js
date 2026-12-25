@@ -298,19 +298,67 @@ async function calculateMargin({ symbol, spot, legs }) {
         deltaByExpiry.set(sp.b, db - Math.sign(db) * n);
     }
 
-    // exposure (ELM) on short options AND all futures (both long & short)
-    // Calendar future spreads get 1/3 exposure benefit per NSE Clearing rules (applied per leg).
+    // exposure (ELM) on short options AND all futures (both long & short):
+    //   • Covered Call (+FUT + -CE) / Covered Put (-FUT + -PE) same expiry:
+    //     offset hedged short-option qty against matching future qty so ELM
+    //     isn't double-charged (matches Zerodha/Sensibull/StockMojo reality).
+    //   • Calendar future spreads: 1/3 ELM benefit on matched opposite-side
+    //     future qty across expiries per NSE Clearing rules.
     const isIndex = INDEX_UNDERLYINGS.has(sym);
     const elmRate = isIndex ? ELM_INDEX : ELM_STOCK;
     const today = todayIstStr();
     const underlying = Number(spot) > 0 ? Number(spot) : null;
+
+    // Track remaining uncovered units for futures & short options.
+    const futUnits = marginLegs.filter((p) => p.isFut).map((p) => ({ p, rem: p.units, sign: Math.sign(p.qty) }));
+    const shortOptUnits = marginLegs.filter((p) => !p.isFut).map((p) => ({ p, rem: p.units }));
+
+    // 1. Offset same-expiry covered calls (long FUT + short CE) & covered puts (short FUT + short PE)
+    for (const f of futUnits) {
+        for (const o of shortOptUnits) {
+            if (f.rem <= 0 || o.rem <= 0) continue;
+            if (f.p.expiry !== o.p.expiry) continue;
+            const covers = (f.sign > 0 && o.p.type === "CE") || (f.sign < 0 && o.p.type === "PE");
+            if (!covers) continue;
+            const matched = Math.min(f.rem, o.rem);
+            // Option ELM waived on the covered portion (future ELM already covers the underlying risk).
+            o.rem -= matched;
+        }
+    }
+
+    // 2. Calendar future spread ELM: matched opposite-side futures across expiries get 1/3 ELM (2/3 discount).
     let exposure = 0;
+    const longFuts = futUnits.filter((f) => f.sign > 0);
+    const shortFuts = futUnits.filter((f) => f.sign < 0);
+    for (const lf of longFuts) {
+        for (const sf of shortFuts) {
+            if (lf.rem <= 0 || sf.rem <= 0) continue;
+            if (lf.p.expiry === sf.p.expiry) continue;
+            const matched = Math.min(lf.rem, sf.rem);
+            const refPrice = ((lf.p.opt.price || underlying || lf.p.strike) + (sf.p.opt.price || underlying || sf.p.strike)) / 2;
+            exposure += matched * refPrice * elmRate * (2 / 3); // 1/3 per leg = 2/3 total pair ELM
+            lf.rem -= matched;
+            sf.rem -= matched;
+        }
+    }
+
+    // 3. Remaining unhedged futures & short options pay full ELM (+ extra expiry-day ELM on short index options).
     let expiryDayExposure = 0;
-    for (const p of marginLegs) {
-        const refPrice = p.isFut ? (p.opt.price || underlying || p.strike) : (underlying || p.strike);
-        const notional = refPrice * p.units;
-        exposure += notional * elmRate;
-        if (isIndex && !p.isFut && p.expiry === today) expiryDayExposure += notional * ELM_EXPIRY_DAY_INDEX;
+    for (const f of futUnits) {
+        if (f.rem > 0) {
+            const refPrice = f.p.opt.price || underlying || f.p.strike;
+            exposure += refPrice * f.rem * elmRate;
+        }
+    }
+    for (const o of shortOptUnits) {
+        if (o.rem > 0) {
+            const refPrice = underlying || o.p.strike;
+            exposure += refPrice * o.rem * elmRate;
+        }
+        if (isIndex && o.p.expiry === today) {
+            const refPrice = underlying || o.p.strike;
+            expiryDayExposure += refPrice * o.p.units * ELM_EXPIRY_DAY_INDEX;
+        }
     }
 
     // what each marginable leg would block on its own (no hedge offset): the per-leg "Margin"

@@ -407,7 +407,7 @@ export default function StrategyBuilder() {
     const [hideChain, setHideChain] = useState(false);
     const [mobileView, setMobileView] = useState("all"); // 'all' | 'chain' | 'payoff' | 'positions' | 'presets'
     const [strikeAsc, setStrikeAsc] = useState(true);
-    const [strikesAroundAtm, setStrikesAroundAtm] = useState(20);
+    const [strikesAroundAtm, setStrikesAroundAtm] = useState(30);
     const containerRef = useRef(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -1150,7 +1150,7 @@ export default function StrategyBuilder() {
     return (
         <div
             ref={containerRef}
-            className={`w-full max-w-[1920px] mx-auto px-2 sm:px-3 lg:px-4 pt-1.5 pb-3 text-fg transition-colors flex-1 flex flex-col overflow-x-hidden ${
+            className={`w-full max-w-[1920px] mx-auto px-2 sm:px-3 lg:px-4 pt-1.5 pb-3 text-fg transition-colors flex-1 flex flex-col overflow-x-clip ${
                 isFullscreen
                     ? "fixed inset-0 z-50 bg-page overflow-y-auto p-2 sm:p-3"
                     : "bg-page min-h-screen"
@@ -1814,7 +1814,7 @@ export default function StrategyBuilder() {
 
                     {data && data.rows && (
                         <div className="relative">
-                        <div ref={chainScrollRef} className="max-h-[82vh] overflow-x-auto overflow-y-auto rounded-[5px] border border-line bg-surface shadow-sm custom-scrollbar">
+                        <div ref={chainScrollRef} className="max-h-[calc(100vh-145px)] overflow-x-auto overflow-y-auto rounded-[5px] border border-line bg-surface shadow-sm custom-scrollbar">
                             <table className="w-full min-w-[420px] border-collapse text-xs">
                                 <thead className="sticky top-0 bg-gray-50 dark:bg-surface-muted border-b border-line z-10 shadow-[0_1px_0_0_rgba(229,231,235,1)] dark:shadow-[0_1px_0_0_rgba(255,255,255,0.05)]">
                                     <tr>
@@ -1953,7 +1953,7 @@ export default function StrategyBuilder() {
                                                                     {ceNet > 0 ? `+${ceNet}` : ceNet}
                                                                 </span>
                                                             )}
-                                                            <span className="text-fg group-hover/row:invisible">
+                                                            <span className="text-fg group-hover/row:invisible whitespace-nowrap inline-flex items-center justify-end gap-0.5">
                                                                 {formatPrice(row.ce?.ltp)}
                                                                 <StaleBadge stale={ceStale.priceStale} ageMs={ceAge} />
                                                             </span>
@@ -1968,9 +1968,6 @@ export default function StrategyBuilder() {
                                                 {columns.oi && (
                                                     <td className={`relative p-0 tabular-nums ${ceItm ? "bg-amber-50/60 dark:bg-amber-950/20" : ""}`}>
                                                         <OiBar value={row.ce?.oi} max={maxCeOi} side="ce" />
-                                                        {ceStale.priceStale && (
-                                                             <span className="absolute right-0.5 top-0.5"><StaleBadge stale ageMs={ceAge} /></span>
-                                                        )}
                                                         {columns.lot && <div className="px-1 pb-0.5 text-micro text-gray-400 text-right">{lots ?? "-"} lots</div>}
                                                     </td>
                                                 )}
@@ -2009,9 +2006,6 @@ export default function StrategyBuilder() {
                                                 {columns.oi && (
                                                     <td className={`relative p-0 tabular-nums ${peItm ? "bg-amber-50/60 dark:bg-amber-950/20" : ""}`}>
                                                         <OiBar value={row.pe?.oi} max={maxPeOi} side="pe" />
-                                                        {peStale.priceStale && (
-                                                            <span className="absolute left-0.5 top-0.5"><StaleBadge stale ageMs={peAge} /></span>
-                                                        )}
                                                         {columns.lot && <div className="px-1 pb-0.5 text-micro text-gray-400">{putLots ?? "-"} lots</div>}
                                                     </td>
                                                 )}
@@ -2066,7 +2060,7 @@ export default function StrategyBuilder() {
                                                                     {peNet > 0 ? `+${peNet}` : peNet}
                                                                 </span>
                                                             )}
-                                                            <span className="text-fg group-hover/row:invisible">
+                                                            <span className="text-fg group-hover/row:invisible whitespace-nowrap inline-flex items-center gap-0.5">
                                                                 {formatPrice(row.pe?.ltp)}
                                                                 <StaleBadge stale={peStale.priceStale} ageMs={peAge} />
                                                             </span>
@@ -2147,7 +2141,7 @@ export default function StrategyBuilder() {
                     /* When strategy legs ARE present: Open Payoff Chart and Active Positions */
                     <>
                         {/* Unified Strategy Analysis & Chart Card */}
-                        <div className={`mb-3 rounded-[5px] border border-line bg-surface shadow-sm overflow-hidden flex flex-col transition-colors ${mobileView === "positions" || mobileView === "presets" ? "hidden lg:flex" : "flex"}`}>
+                        <div className={`relative z-0 isolate scroll-mt-[68px] mb-3 rounded-[5px] border border-line bg-surface shadow-sm overflow-hidden flex flex-col transition-colors ${mobileView === "positions" || mobileView === "presets" ? "hidden lg:flex" : "flex"}`}>
                             {/* Card Top Tab Bar (StockMojo style) */}
                             <div className="flex items-center justify-between gap-1 border-b border-line bg-gray-50/50 dark:bg-surface-muted/50 px-3 py-1.5">
                                 <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
@@ -2391,7 +2385,7 @@ export default function StrategyBuilder() {
                                     </div>
                                 </div>
                             ) : (
-                                <div className="flex flex-col justify-center">
+                                <div className="flex flex-col justify-center scroll-mt-[68px]">
                                     {/* Candle/Line toggle (2026-11-09) — TradingView's own chart-type
                                         switch, exposed here since the terminal itself has no persistent
                                         on-screen toggle for it. */}
@@ -2416,9 +2410,9 @@ export default function StrategyBuilder() {
                                         card edge-to-edge, matching the reference layout instead of floating
                                         in a smaller boxed-in area. Height brought back down from 600 (too
                                         tall per user feedback) to 420. */}
-                                    {chartTab === "strategy" && <StrategyTradingViewChart symbol={symbol} mode="strategy" legs={legs} height={420} chartStyle={tvChartStyle} />}
-                                    {chartTab === "nifty" && <StrategyTradingViewChart symbol={symbol} mode="nifty" legs={legs} height={420} chartStyle={tvChartStyle} />}
-                                    {chartTab === "combined" && <StrategyTradingViewChart symbol={symbol} mode="combined" legs={legs} height={420} chartStyle={tvChartStyle} />}
+                                    {chartTab === "strategy" && <StrategyTradingViewChart symbol={symbol} mode="strategy" legs={legs} height={380} chartStyle={tvChartStyle} />}
+                                    {chartTab === "nifty" && <StrategyTradingViewChart symbol={symbol} mode="nifty" legs={legs} height={380} chartStyle={tvChartStyle} />}
+                                    {chartTab === "combined" && <StrategyTradingViewChart symbol={symbol} mode="combined" legs={legs} height={380} chartStyle={tvChartStyle} />}
                                 </div>
                             )}
                         </div>
