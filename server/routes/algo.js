@@ -7,6 +7,7 @@
 const express = require("express");
 const orbAlgoService = require("../services/orbAlgoService");
 const fibAlgoService = require("../services/fibAlgoService");
+const tuesdayDecayAlgoService = require("../services/tuesdayDecayAlgoService");
 
 const router = express.Router();
 
@@ -83,6 +84,32 @@ router.get("/fib-evaluate", async (req, res) => {
     } catch (err) {
         console.error("[algo/fib-evaluate] error:", err.message);
         res.status(500).json({ error: err.message || "Failed to evaluate Reverse Fib algo" });
+    }
+});
+
+router.get("/tuesday-evaluate", async (req, res) => {
+    try {
+        const {
+            symbol = "NIFTY",
+            date = null,
+            capitalCap = 400000,
+            decayPct = 50,
+            hedgeMin = 5,
+            hedgeMax = 10,
+        } = req.query;
+
+        const result = await tuesdayDecayAlgoService.evaluateTuesdayDecayAlgo({
+            symbol,
+            date: date || null,
+            capitalCap: Number(capitalCap),
+            decayPct: Number(decayPct),
+            hedgeMin: Number(hedgeMin),
+            hedgeMax: Number(hedgeMax),
+        });
+        res.json(result);
+    } catch (err) {
+        console.error("[algo/tuesday-evaluate] error:", err.message);
+        res.status(500).json({ error: err.message || "Failed to evaluate Tuesday 50% Decay algo" });
     }
 });
 

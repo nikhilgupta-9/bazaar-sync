@@ -12,6 +12,7 @@ import Simulator from "./pages/Simulator";
 import PaperTrade from "./pages/PaperTrade";
 import AlgoTrading from "./pages/AlgoTrading";
 import FibAlgoTrading from "./pages/FibAlgoTrading";
+import TuesdayAlgoTrading from "./pages/TuesdayAlgoTrading";
 import HistoricalChart from "./pages/HistoricalChart";
 import EquityData from "./pages/EquityData";
 import SectorRotation from "./pages/SectorRotation";
@@ -62,6 +63,7 @@ function App() {
                     <Route path="/paper-trade" element={<PaperTrade />} />
                     <Route path="/algo-trading" element={<AlgoTrading />} />
                     <Route path="/algo-trading/reverse-fib" element={<FibAlgoTrading />} />
+                    <Route path="/algo-trading/tuesday-decay" element={<TuesdayAlgoTrading />} />
                     <Route path="/historical-chart" element={<HistoricalChart />} />
                     <Route path="/equity-data" element={<EquityData />} />
                     <Route path="/equity-data/sector-rotation" element={<SectorRotation />} />

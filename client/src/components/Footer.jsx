@@ -34,6 +34,7 @@ const PRODUCTS = [
 const ALGO_STRATEGIES = [
     { to: "/algo-trading", label: "ORB Ratio Spread Algo", badge: "9:15 OR" },
     { to: "/algo-trading/reverse-fib", label: "Reverse Fib 2nd OTM Algo", badge: "11:00 Fib" },
+    { to: "/algo-trading/tuesday-decay", label: "Tuesday 50% Decay Algo", badge: "Tue→Mon" },
 ];
 
 const EQUITY_ANALYTICS = [

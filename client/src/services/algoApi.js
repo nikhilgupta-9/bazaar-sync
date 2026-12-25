@@ -67,3 +67,30 @@ export async function fetchFibAlgoEvaluation({
     }
     return body;
 }
+
+export async function fetchTuesdayAlgoEvaluation({
+    symbol = "NIFTY",
+    date = "",
+    capitalCap = 400000,
+    decayPct = 50,
+    hedgeMin = 5,
+    hedgeMax = 10,
+} = {}) {
+    const url = new URL(`${API_URL}/api/algo/tuesday-evaluate`);
+    url.searchParams.set("symbol", symbol);
+    if (date) url.searchParams.set("date", date);
+    url.searchParams.set("capitalCap", String(capitalCap));
+    url.searchParams.set("decayPct", String(decayPct));
+    url.searchParams.set("hedgeMin", String(hedgeMin));
+    url.searchParams.set("hedgeMax", String(hedgeMax));
+
+    const res = await fetch(url.toString(), {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(45000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(body.error || `Request failed (${res.status})`);
+    }
+    return body;
+}
