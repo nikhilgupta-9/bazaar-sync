@@ -21,6 +21,7 @@ const {
     toDuckDbQuery,
 } = require("./parquetSqlAdapter");
 const { ParquetCatalog, DEFAULT_ROOT } = require("./parquetCatalog");
+const hyparquetReader = require("./hyparquetDriveReader");
 
 let duckdb = null;
 try {
@@ -155,8 +156,24 @@ function todayIst() {
     return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
+function extractTimeParam(sql, params = []) {
+    const lit = sql.match(/\btrade_time\s*=\s*'(\d{2}:\d{2}(?::\d{2})?)'/i);
+    if (lit) return lit[1].length === 5 ? `${lit[1]}:00` : lit[1];
+    const m = /\btrade_time\s*=\s*\?/i.exec(sql);
+    if (!m) return null;
+    let inQuote = false, idx = 0;
+    for (let i = 0; i < m.index; i++) {
+        if (sql[i] === "'" && sql[i - 1] !== "\\") inQuote = !inQuote;
+        else if (sql[i] === "?" && !inQuote) idx++;
+    }
+    const v = params[idx];
+    return typeof v === "string" ? v : null;
+}
+
 function usesDuckDbFor(symbol) {
-    if (getBackend() !== "duckdb" || !duckdb) return false;
+    const backend = getBackend();
+    if (backend === "duckdb" && !duckdb) return false;
+    if (backend !== "duckdb" && backend !== "hyparquet") return false;
     const allow = getAllowlist();
     if (!allow) return true;
     return Boolean(symbol && allow.has(String(symbol).toUpperCase()));
@@ -196,7 +213,8 @@ async function query(sql, params = [], opts = {}) {
     const catalog = opts.catalog || getCatalog();
     const duckRunner = opts.duckRunner || runDuck;
 
-    if (getBackend() !== "duckdb" || !isDuckDbCompatible(sql)) {
+    const backend = getBackend();
+    if ((backend !== "duckdb" && backend !== "hyparquet") || !isDuckDbCompatible(sql)) {
         metrics.mysqlQueries++;
         return mysqlPool.query(sql, params);
     }
@@ -214,6 +232,98 @@ async function query(sql, params = [], opts = {}) {
     if (hints.tradeDate === today || (hints.dateTo && hints.dateTo >= today)) {
         metrics.mysqlQueries++;
         return mysqlPool.query(sql, params);
+    }
+
+    // Support pure-JS `hyparquet` mode (works on shared hosting without glibc/native DuckDB).
+    // Strictly handles single-table point/range reads and falls back to MySQL for complex SQL.
+    if (getBackend() === "hyparquet") {
+        // Strictly allow simple equality/DISTINCT/ORDER BY/LIMIT reads so hyparquet can never return extra unfiltered rows.
+        if (/\b(?:JOIN|GROUP\s+BY|HAVING|UNION|BETWEEN|OR)\b|\bIN\s*\(|\bIS\s+(?:NOT\s+)?NULL\b|\b(?:MAX|MIN|SUM|COUNT|AVG)\s*\(|[<>]=?|!=/i.test(sql)) {
+            metrics.mysqlQueries++;
+            return mysqlPool.query(sql, params);
+        }
+        const entries = opts.manifestEntries !== undefined
+            ? hyparquetReader.resolveManifestEntries({ dataset, symbol: hints.symbol, expiry: hints.expiry, tradeDate: hints.tradeDate, year: (hints.tradeDate || hints.expiry || "2026").slice(0, 4), manifestEntries: opts.manifestEntries })
+            : hyparquetReader.resolveManifestEntries({ dataset, symbol: hints.symbol, expiry: hints.expiry, tradeDate: hints.tradeDate, year: (hints.tradeDate || hints.expiry || "2026").slice(0, 4) });
+        if (!entries.length) {
+            metrics.coldMisses++;
+            metrics.mysqlQueries++;
+            return mysqlPool.query(sql, params);
+        }
+        const hyCacheKey = `hy|${dataset}|${hints.symbol}|${sql}|${JSON.stringify(params)}|${entries.map((e) => e.fileId || e.url || e.localPath).join(",")}`;
+        const hyCached = cacheGet(hyCacheKey);
+        if (hyCached) {
+            metrics.cacheHits++;
+            recordLatency(performance.now() - start);
+            return [hyCached, undefined];
+        }
+        metrics.cacheMisses++;
+
+        try {
+            const timeEq = extractTimeParam(sql, params);
+            const distinctMatch = sql.match(/^\s*SELECT\s+DISTINCT\s+([a-z0-9_]+)\s+FROM\b/i);
+            const neededCols = new Set(opts.columns || []);
+            if (distinctMatch) {
+                neededCols.add(distinctMatch[1]);
+                if (hints.tradeDate) neededCols.add("trade_date");
+                if (hints.expiry) neededCols.add("expiry");
+                if (timeEq) neededCols.add("trade_time");
+            }
+            const columns = neededCols.size ? [...neededCols] : undefined;
+
+            // NOTE: Post-filter AFTER normalizeRow() so Parquet Date objects vs
+            // 'YYYY-MM-DD' strings never mismatch inside hyparquet's raw comparator.
+            const rawRows = [];
+            for (const entry of entries) {
+                const part = await hyparquetReader.readRows(entry, { columns });
+                for (const r of part) {
+                    if (hints.tradeDate && r.trade_date !== hints.tradeDate) continue;
+                    if (hints.expiry && r.expiry !== hints.expiry) continue;
+                    if (timeEq && r.trade_time !== timeEq) continue;
+                    rawRows.push(r);
+                }
+            }
+
+            let rows = rawRows;
+            if (distinctMatch) {
+                const col = distinctMatch[1];
+                const seen = new Set();
+                rows = [];
+                for (const r of rawRows) {
+                    const v = r[col];
+                    if (v != null && !seen.has(v)) {
+                        seen.add(v);
+                        rows.push({ [col]: v });
+                    }
+                }
+                rows.sort((a, b) => String(a[col]).localeCompare(String(b[col])));
+            } else {
+                const orderCol = sql.match(/\bORDER\s+BY\s+([a-z0-9_]+)\s*(ASC|DESC)?/i);
+                if (orderCol) {
+                    const col = orderCol[1];
+                    const dir = String(orderCol[2] || "ASC").toUpperCase() === "DESC" ? -1 : 1;
+                    rows.sort((a, b) => {
+                        const va = a[col], vb = b[col];
+                        if (typeof va === "number" && typeof vb === "number") return (va - vb) * dir;
+                        return String(va ?? "").localeCompare(String(vb ?? "")) * dir;
+                    });
+                }
+            }
+            const limitMatch = sql.match(/\bLIMIT\s+(\d+)\b/i);
+            if (limitMatch) rows = rows.slice(0, Number(limitMatch[1]));
+
+            cacheSet(hyCacheKey, rows);
+            metrics.duckdbQueries++; // tracked under non-MySQL analytics hits
+            recordLatency(performance.now() - start);
+            return [rows, undefined];
+        } catch (err) {
+            hyparquetReader.recordError(err.message);
+            metrics.fallbacks++;
+            metrics.lastError = { message: err.message, at: new Date().toISOString() };
+            console.warn(`[historyStore] hyparquet fallback to MySQL (${hints.symbol}/${dataset}): ${err.message}`);
+            metrics.mysqlQueries++;
+            return mysqlPool.query(sql, params);
+        }
     }
 
     // Only allow DuckDB when native module is present (or custom test runner injected).
@@ -275,6 +385,7 @@ function getStatus() {
     return {
         backend: getBackend(),
         duckdbAvailable: Boolean(duckdb),
+        hyparquet: hyparquetReader.getStatus(),
         allowlist: getAllowlist() ? [...getAllowlist()] : "ALL",
         duckdbQueries: metrics.duckdbQueries,
         mysqlQueries: metrics.mysqlQueries,

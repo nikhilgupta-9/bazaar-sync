@@ -135,3 +135,25 @@ Projected **ZSTD-sorted Parquet** size (`0.55× – 0.85×` of `.csv.gz` for num
 - Hostinger Business shared-hosting glibc compatibility with native `duckdb` must be verified via `GET /health/data` after deploy (`duckdbAvailable` gracefully degrades to MySQL if unavailable).
 - Optional Drive-side partitioned Parquet + `manifest.json` upload is designed cleanly via `catalog.json` schema and can be added to `archivalPipelineService.js` in a follow-up.
 - Other readers (`optionChainService`, `equityController`, `tvDatafeed`, `backtestEngine`) are not switched yet — start with `simulatorController` pilot first.
+
+## 9. Hostinger Business Shared-Hosting Solution (`hyparquet`, Zero `glibc`)
+
+Live check on `https://api.bazaarsync.com/health/data` (`2026-12-25`) confirmed:
+- **`duckdbAvailable: false`** on Hostinger Business shared hosting (older host `glibc` cannot load native `duckdb` binary).
+- Our `try/catch` guard kept production 100% healthy on `backend: "mysql"` with zero crashes.
+
+### Solution Implemented: `server/services/hyparquetDriveReader.js`
+Pure-JavaScript Parquet reader (`hyparquet` + `hyparquet-compressors`, **zero native binaries, zero `glibc`**, supports `ZSTD`/`SNAPPY`/`GZIP`/`BROTLI`/`LZ4`) reading **directly from Google Drive API v3 via HTTP `Range` (`206 Partial Content`)**:
+
+- **Scope:** 2026 **7 indices only** (`HOT_INDICES` — `1.72 GB` `.csv.gz` total, `OHLCV` charts = `8.5 MB`, `Futures` = `5.5 MB`). Stocks excluded by default (`HYPARQUET_ALLOW_STOCKS=false`).
+- **Performance:** Footer/schema cached in RAM (`cachedAsyncBuffer`), concurrent identical Range slices coalesced, 128 MB bounded RAM LRU cache for normalized query results, `8s` hard timeout.
+- **Safety:** Lazy ESM `import()` inside `try/catch`, dynamic OAuth token via `googleDriveService`, strict simple-SQL allowlist (complex `JOIN`/`GROUP BY`/`BETWEEN`/`IN`/inequality queries fall back cleanly to MySQL so unfiltered rows can never leak), and automatic MySQL fallback on `401`/`403`/`429`/timeout/corrupt footer.
+- **Pro-Trader Edge Cases Verified (`server/tests/hyparquetEdgeCases.test.js`, 6/6 passing):**
+  1. `BigInt` → `Number` conversion (`ce_oi`, `pe_oi`, `volume`).
+  2. `NULL` vs `0` preserved (illiquid strikes never distort IV/Greeks).
+  3. UTC `Date` → `'YYYY-MM-DD'` (no `-1 day` timezone shift).
+  4. `trade_time` normalized to zero-padded `'HH:MM:SS'`.
+  5. Post-normalization filtering so Parquet `Date` objects never mismatch string dates.
+  6. Today's live trading day (`todayIst()`) always bypasses Drive/Parquet → MySQL live tables only.
+  7. Production default stays **`DATA_BACKEND=mysql`**; flip to **`DATA_BACKEND=hyparquet`** only after uploading `drive-manifest.json` + partitioned 2026 index Parquet files to Drive.
+
