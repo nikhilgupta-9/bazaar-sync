@@ -22,6 +22,7 @@ import {
 } from "react-icons/fi";
 import { fetchTuesdayAlgoEvaluation } from "../services/algoApi";
 import AlgoDatePicker from "../components/algo/AlgoDatePicker";
+import TuesdayDecayCyclePanel from "../components/algo/TuesdayDecayCyclePanel";
 
 const SYMBOLS = [
     { value: "NIFTY", label: "NIFTY" },
@@ -263,6 +264,9 @@ export default function TuesdayAlgoTrading() {
                         </span>
                     </div>
                 )}
+
+                {/* Live / Paper MySQL Cycle Tracker (0.3-Delta Strangle, Mon 11:00 AM Cutoff) */}
+                <TuesdayDecayCyclePanel symbol={symbol} />
 
                 {/* Hero KPI Strip */}
                 {data && (
