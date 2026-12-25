@@ -123,7 +123,8 @@ const generalLimiter = rateLimit({
             url.startsWith("/api/market") || p.startsWith("/market") ||
             url.startsWith("/api/tv") || p.startsWith("/tv") ||
             url.startsWith("/uploads") || p.startsWith("/uploads") ||
-            url === "/health" || p === "/health"
+            url === "/health" || p === "/health" ||
+            url === "/health/data" || p === "/health/data"
         );
     },
     message: { error: "Too many requests. Please slow down and try again shortly." },
@@ -190,6 +191,16 @@ app.get("/health", async (req, res) => {
             database: "disconnected",
             message: err.message,
         });
+    }
+});
+
+// Historical Parquet / DuckDB data-layer health & metrics
+app.get("/health/data", (req, res) => {
+    try {
+        const historyStore = require("./services/historyStore");
+        res.json({ status: "ok", ...historyStore.getStatus(), timestamp: new Date().toISOString() });
+    } catch (err) {
+        res.status(500).json({ status: "error", message: err.message });
     }
 });
 

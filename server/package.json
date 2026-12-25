@@ -18,6 +18,11 @@
     "drive:status:watch": "node scripts/checkDriveStatus.js --watch",
     "drive:audit": "node scripts/massDriveOptionChainPolisher.js --check-only",
     "drive:polish": "node scripts/massDriveOptionChainPolisher.js --auto-fetch",
+    "parquet:sizing": "node scripts/parquet/sizing.js 2026",
+    "parquet:ingest:hot": "node scripts/parquet/ingestHot.js",
+    "parquet:ingest:symbol": "node scripts/parquet/ingestSymbol.js",
+    "parquet:parity": "node scripts/parquet/parity.js",
+    "parquet:evict": "node scripts/parquet/evict.js",
     "test": "vitest run"
   },
   "keywords": [],

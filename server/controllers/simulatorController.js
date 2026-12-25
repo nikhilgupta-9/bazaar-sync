@@ -20,6 +20,7 @@
 const fs = require("fs");
 const path = require("path");
 const { pool } = require("../config/db");
+const historyStore = require("../services/historyStore");
 const lotSizeHistoryService = require("../services/lotSizeHistoryService");
 const { parityForward, spotFromForwardCurve, yearsBetween } = require("../utils/syntheticSpot");
 const { impliedVolatility, greeks, RISK_FREE_RATE } = require("../utils/blackScholes");
@@ -363,7 +364,7 @@ async function listDates(req, res) {
 }
 
 async function getSpotAt(symbol, date, time) {
-    const [rows] = await pool.query(
+    const [rows] = await historyStore.query(
         `SELECT close FROM ohlcv_data USE INDEX (idx_symbol_date) WHERE symbol = ? AND trade_date = ? AND trade_time >= ?
          ORDER BY trade_time ASC LIMIT 1`,
         [symbol, date, time]
@@ -387,7 +388,7 @@ async function getSpotAt(symbol, date, time) {
 // -1m/+5m/etc scrubber buttons already use) rather than showing a gap for
 // every minute that doesn't happen to line up exactly.
 async function getFuturesAt(symbol, date, time) {
-    const [exact] = await pool.query(
+    const [exact] = await historyStore.query(
         `SELECT expiry, close FROM futures_history
          WHERE symbol = ? AND trade_date = ? AND trade_time = ?
          ORDER BY expiry ASC LIMIT 1`,
@@ -396,7 +397,7 @@ async function getFuturesAt(symbol, date, time) {
     if (exact.length) {
         return { futPrice: exact[0].close != null ? Number(exact[0].close) : null, futExpiry: exact[0].expiry };
     }
-    const [nearest] = await pool.query(
+    const [nearest] = await historyStore.query(
         `SELECT expiry, close FROM futures_history
          WHERE symbol = ? AND trade_date = ? AND trade_time <= ?
          ORDER BY trade_time DESC, expiry ASC LIMIT 1`,
@@ -435,7 +436,7 @@ async function getFuturesList(req, res) {
         return res.status(400).json({ error: "date and time are required" });
     }
     try {
-        const [exact] = await pool.query(
+        const [exact] = await historyStore.query(
             `SELECT expiry, close, oi FROM futures_history
              WHERE symbol = ? AND trade_date = ? AND trade_time = ?
              ORDER BY expiry ASC`,
@@ -443,7 +444,7 @@ async function getFuturesList(req, res) {
         );
         let rows = exact;
         if (!rows.length) {
-            const [nearest] = await pool.query(
+            const [nearest] = await historyStore.query(
                 `SELECT f.expiry, f.close, f.oi FROM futures_history f
                  INNER JOIN (
                    SELECT expiry, MAX(trade_time) AS trade_time
@@ -585,7 +586,7 @@ async function getChainAtTime(req, res) {
             });
         }
 
-        let [expiryRows] = await pool.query(
+        let [expiryRows] = await historyStore.query(
             `SELECT DISTINCT expiry FROM option_chain_history USE INDEX (idx_sym_date_expiry) WHERE symbol = ? AND trade_date = ? ORDER BY expiry ASC`,
             [symbol, date]
         ).catch(() => [[]]);
@@ -618,7 +619,7 @@ async function getChainAtTime(req, res) {
             rawRows = selectedTime ? day.byMinute.get(selectedTime) || [] : [];
             liveSpotMap = await liveDayChain.liveSpot(symbol, date).catch(() => new Map());
         } else {
-            const [timeRows] = await pool.query(
+            const [timeRows] = await historyStore.query(
                 `SELECT DISTINCT trade_time FROM option_chain_history USE INDEX (idx_backtest_range)
                  WHERE symbol = ? AND trade_date = ? AND expiry = ? ORDER BY trade_time ASC`,
                 [symbol, date, selectedExpiry]
@@ -626,7 +627,7 @@ async function getChainAtTime(req, res) {
             times = timeRows.map((r) => r.trade_time);
             selectedTime = time && times.includes(time) ? time : times[0];
 
-            const [historyRows] = await pool.query(
+            const [historyRows] = await historyStore.query(
                 `SELECT strike, underlying_price,
                         ce_ltp, ce_oi, ce_oi_change, ce_iv, ce_volume, ce_delta, ce_gamma, ce_theta, ce_vega,
                         pe_ltp, pe_oi, pe_oi_change, pe_iv, pe_volume, pe_delta, pe_gamma, pe_theta, pe_vega
@@ -663,7 +664,7 @@ async function getChainAtTime(req, res) {
             const forward = parityForward(rawRows.filter((r) => r.ce_ltp > 0 && r.pe_ltp > 0).map((r) => ({ strike: Number(r.strike), ce: { ltp: Number(r.ce_ltp) }, pe: { ltp: Number(r.pe_ltp) } })));
             if (forward != null) paritySpot = spotFromForwardCurve([{ t: yearsBetween(date, selectedExpiry, selectedTime), forward }]);
         } else if (anchor != null && !isLiveSource) {
-            const [fwdRows] = await pool.query(
+            const [fwdRows] = await historyStore.query(
                 `SELECT expiry, strike, ce_ltp, pe_ltp FROM option_chain_history USE INDEX (idx_symbol_date_time)
                  WHERE symbol = ? AND trade_date = ? AND trade_time = ?
                    AND strike BETWEEN ? AND ? AND ce_ltp > 0 AND pe_ltp > 0`,
@@ -807,7 +808,7 @@ async function getChainAtTime(req, res) {
                 spotOpen = spotPrice;
             } else {
                 try {
-                    const [firstRow] = await pool.query(
+                    const [firstRow] = await historyStore.query(
                         `SELECT underlying_price FROM option_chain_history USE INDEX (idx_backtest_range)
                          WHERE symbol = ? AND trade_date = ? AND expiry = ? AND trade_time = ? AND underlying_price IS NOT NULL LIMIT 1`,
                         [symbol, date, selectedExpiry, times[0]]
@@ -1053,7 +1054,7 @@ async function replay(req, res) {
         }
         const shareMultiplier = lotSize || 1;
 
-        const [timeRows] = await pool.query(
+        const [timeRows] = await historyStore.query(
             `SELECT DISTINCT trade_time FROM option_chain_history
              WHERE symbol = ? AND trade_date = ? AND expiry = ? ORDER BY trade_time ASC`,
             [symbol, date, expiry]
@@ -1090,7 +1091,7 @@ async function replay(req, res) {
                 for (const r of liveDay.byMinute.get(t) || []) if (wanted.has(r.strike)) priceRows.push({ ...r, trade_time: t });
             }
         } else {
-            [priceRows] = await pool.query(
+            [priceRows] = await historyStore.query(
                 `SELECT trade_time, strike, underlying_price, ce_ltp, pe_ltp, ce_volume, pe_volume, ce_oi, pe_oi FROM option_chain_history
                  WHERE symbol = ? AND trade_date = ? AND expiry = ? AND strike IN (?)
                  ORDER BY trade_time ASC`,
@@ -1123,7 +1124,7 @@ async function replay(req, res) {
             return { ...leg, strike: Number(leg.strike), qty, entryPrice, slPercent, tgPercent, slAmount, tgAmount, slPrice, tgPrice };
         });
 
-        const [ohlcvRows] = await pool.query(
+        const [ohlcvRows] = await historyStore.query(
             `SELECT trade_time, close FROM ohlcv_data WHERE symbol = ? AND trade_date = ? ORDER BY trade_time ASC`,
             [symbol, date]
         );
@@ -1137,7 +1138,7 @@ async function replay(req, res) {
         // intercept is the spot (see utils/syntheticSpot.js). A ±600-point
         // window around the day's anchor keeps the near-ATM strikes it needs
         // even when the strategy's own legs are all far OTM.
-        const [dayStored] = await pool.query(
+        const [dayStored] = await historyStore.query(
             `SELECT underlying_price FROM option_chain_history
              WHERE symbol = ? AND trade_date = ? AND underlying_price IS NOT NULL LIMIT 1`,
             [symbol, date]
@@ -1145,7 +1146,7 @@ async function replay(req, res) {
         const anchorSpot = !liveDay && dayStored[0]?.underlying_price != null ? Number(dayStored[0].underlying_price) : null;
         const paritySpotByTime = new Map();
         if (anchorSpot != null) {
-            const [wideRows] = await pool.query(
+            const [wideRows] = await historyStore.query(
                 `SELECT trade_time, expiry, strike, ce_ltp, pe_ltp FROM option_chain_history
                  WHERE symbol = ? AND trade_date = ?
                    AND strike BETWEEN ? AND ? AND ce_ltp > 0 AND pe_ltp > 0`,
@@ -1288,7 +1289,7 @@ async function getCandles(req, res) {
             return res.json({ symbol, date, isMcx: true, candles });
         }
 
-        const [rows] = await pool.query(
+        const [rows] = await historyStore.query(
             `SELECT trade_time, open, high, low, close, volume FROM ohlcv_data
              WHERE symbol = ? AND trade_date = ? ORDER BY trade_time ASC`,
             [symbol, date]
