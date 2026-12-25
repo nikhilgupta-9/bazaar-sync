@@ -26,6 +26,7 @@ import {
     FiArrowRight,
 } from "react-icons/fi";
 import { fetchFibAlgoEvaluation } from "../services/algoApi";
+import AlgoDatePicker from "../components/algo/AlgoDatePicker";
 
 const SYMBOLS = [
     { value: "NIFTY", label: "NIFTY" },
@@ -451,45 +452,16 @@ export default function FibAlgoTrading() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                            <select
-                                aria-label="Trading / Backtest Date"
+                            <AlgoDatePicker
                                 value={date || data?.date || ""}
-                                onChange={(e) => {
-                                    const next = e.target.value;
+                                recentDates={data?.recentDates || []}
+                                backtestDates={data?.backtestDates || []}
+                                availableDates={data?.availableDates || []}
+                                onChange={(next) => {
                                     setDate(next);
                                     loadData({ date: next });
                                 }}
-                                className="rounded-lg border border-line bg-surface-raised px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-fg"
-                            >
-                                {(data?.recentDates || []).length > 0 && (
-                                    <optgroup label="Live / Recent">
-                                        {data.recentDates.map((d) => (
-                                            <option key={`r-${d}`} value={d}>
-                                                {d}
-                                            </option>
-                                        ))}
-                                    </optgroup>
-                                )}
-                                {(() => {
-                                    const recentSet = new Set(data?.recentDates || []);
-                                    const bt = (data?.backtestDates || []).filter((d) => !recentSet.has(d));
-                                    if (!bt.length && !(data?.recentDates || []).length) {
-                                        return (data?.availableDates || []).map((d) => (
-                                            <option key={d} value={d}>{d}</option>
-                                        ));
-                                    }
-                                    if (!bt.length) return null;
-                                    return (
-                                        <optgroup label={`Backtest History (${bt.length})`}>
-                                            {bt.map((d) => (
-                                                <option key={`b-${d}`} value={d}>
-                                                    {d} (BT)
-                                                </option>
-                                            ))}
-                                        </optgroup>
-                                    );
-                                })()}
-                            </select>
+                            />
                             {data?.isBacktestMode && (
                                 <span className="rounded-md bg-blue-500/15 border border-blue-500/30 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                                     Backtest
