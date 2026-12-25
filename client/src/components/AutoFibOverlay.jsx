@@ -447,7 +447,7 @@ export default function AutoFibOverlay({
                 if (anchorIdx === -1 || idx < anchorIdx) { anchorIdx = idx; anchorX = px; }
                 if (idx > rightAnchorIdx) { rightAnchorIdx = idx; rightAnchorX = px; }
             }
-            if (anchorIdx === -1) return;
+            if (anchorIdx === -1) { sigRef.current = ""; return; }
 
             const exactX = (idx) => {
                 const direct = xByIdx.get(idx);

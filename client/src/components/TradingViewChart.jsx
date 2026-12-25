@@ -565,9 +565,10 @@ export default function TradingViewChart({
         return () => window.removeEventListener("keydown", onKey);
     }, [isCssFullscreen]);
 
-    // Bar Replay & Big Trades exact-bar cache (strictly scoped to active symbol + resolution)
+    // Bar Replay & overlay exact-bar cache (keyed per symbol|resolution so switching back never wipes overlays!)
     const loadedBarsRef = useRef([]);
     const loadedBarsKeyRef = useRef("");
+    const barsBySeriesRef = useRef(new Map());
     const datafeedRef = useRef(null);
     const replayCutoffSecRef = useRef(null);
     const [replayActive, setReplayActive] = useState(false);
@@ -1445,15 +1446,22 @@ export default function TradingViewChart({
                             sym && res
                                 ? `${String(sym).trim().toUpperCase()}|${normalizeToTvResolution(res)}`
                                 : activeKey;
-                        if (incomingKey !== activeKey) return;
-                        if (loadedBarsKeyRef.current !== activeKey) {
-                            loadedBarsKeyRef.current = activeKey;
-                            loadedBarsRef.current = [];
-                        }
-                        const merged = new Map(loadedBarsRef.current.map((b) => [b.time, b]));
+                        // Always store bars under their own symbol|resolution key so switching
+                        // BANKNIFTY -> NIFTY never loses NIFTY's cached overlay bars!
+                        const prevSeries = barsBySeriesRef.current.get(incomingKey) || [];
+                        const merged = new Map(prevSeries.map((b) => [b.time, b]));
                         bars.forEach((b) => merged.set(b.time, b));
-                        loadedBarsRef.current = [...merged.values()].sort((a, b) => a.time - b.time);
-                        setReplayTotal(loadedBarsRef.current.length);
+                        const sorted = [...merged.values()].sort((a, b) => a.time - b.time);
+                        barsBySeriesRef.current.set(incomingKey, sorted);
+                        if (barsBySeriesRef.current.size > 12) {
+                            const oldest = barsBySeriesRef.current.keys().next().value;
+                            barsBySeriesRef.current.delete(oldest);
+                        }
+                        if (incomingKey === activeKey) {
+                            loadedBarsKeyRef.current = activeKey;
+                            loadedBarsRef.current = sorted;
+                            setReplayTotal(sorted.length);
+                        }
                     },
                 });
                 datafeedRef.current = datafeed;
@@ -2486,7 +2494,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => loadedBarsRef.current}
+                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2497,7 +2505,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => loadedBarsRef.current}
+                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2511,7 +2519,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => loadedBarsRef.current}
+                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2526,7 +2534,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => loadedBarsRef.current}
+                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}
@@ -2541,7 +2549,7 @@ export default function TradingViewChart({
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
-                    getLoadedBars={() => loadedBarsRef.current}
+                    getLoadedBars={() => barsBySeriesRef.current.get(`${cleanSymbol}|${normalizedInterval}`) || loadedBarsRef.current}
                     symbol={cleanSymbol}
                     resolution={normalizedInterval}
                     isDark={isDark}

@@ -755,6 +755,90 @@ function bucketize(rows, bucketFn) {
     return [...map.values()].sort((a, b) => a.time - b.time);
 }
 
+// NSE/BSE spot indices carry 0 direct traded volume. Map REAL front-month Futures
+// traded volume bar-by-bar by timestamp so Volume, VWAP, OBV, MFI, Big Trades &
+// Order Flow show authentic market participation (never synthetic/fake numbers).
+const INDEX_VOLUME_SYMBOLS = new Set([
+    "NIFTY",
+    "BANKNIFTY",
+    "FINNIFTY",
+    "MIDCPNIFTY",
+    "NIFTYNXT50",
+    "SENSEX",
+    "BANKEX",
+]);
+const indexFutVolCache = new Map(); // `${sym}|${intraday}` -> { at, map: Map<number, number> }
+
+async function getIndexFrontFutureVolumeMap(indexSymbol, intraday, fromDate, toDate) {
+    const sym = String(indexSymbol || "").toUpperCase();
+    if (!INDEX_VOLUME_SYMBOLS.has(sym)) return null;
+    const cacheKey = `${sym}|${intraday ? "1m" : "1d"}`;
+    const ttlMs = intraday ? 30 * 1000 : 5 * 60 * 1000;
+    const cached = indexFutVolCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < ttlMs && cached.map.size > 0) {
+        return cached.map;
+    }
+
+    try {
+        let futExpiry = null;
+        try {
+            const chain = await optionChainService.getOptionChain(sym);
+            futExpiry = chain?.futureExpiry || (Array.isArray(chain?.futures) && chain.futures[0]?.expiry) || null;
+        } catch {
+            futExpiry = null;
+        }
+        if (!futExpiry) {
+            const rows = await db.query(
+                `SELECT DISTINCT expiry FROM futures_history WHERE symbol = ? AND expiry >= CURDATE() ORDER BY expiry ASC LIMIT 1`,
+                [sym]
+            ).catch(() => []);
+            if (rows?.[0]?.expiry) futExpiry = toYmdStr(rows[0].expiry);
+        }
+        if (!futExpiry) return null;
+
+        const futSpec = {
+            underlying: sym,
+            expiry: toYmdStr(futExpiry),
+            right: "FUT",
+            ticker: `${sym}_${toYmdStr(futExpiry).replace(/-/g, "")}_FUT`,
+        };
+        const [upstoxBars, dbBars] = await Promise.all([
+            upstoxOptionChainService.getUpstoxFutureContractBars(futSpec, intraday).catch(() => []),
+            futureMinuteRows(futSpec, fromDate, toDate).catch(() => []),
+        ]);
+
+        const map = new Map();
+        if (intraday) {
+            for (const b of dbBars) {
+                const v = Number(b?.v) || 0;
+                if (v > 0) map.set(b.t, v);
+            }
+            for (const b of upstoxBars) {
+                const v = Number(b?.v) || 0;
+                if (v > 0) map.set(b.t, v);
+            }
+        } else {
+            for (const b of dbBars) {
+                const v = Number(b?.v) || 0;
+                if (v > 0) map.set(b.tday, (map.get(b.tday) || 0) + v);
+            }
+            if (upstoxBars.length) {
+                const uDay = new Map();
+                for (const b of upstoxBars) {
+                    const v = Number(b?.v) || 0;
+                    if (v > 0) uDay.set(b.tday, (uDay.get(b.tday) || 0) + v);
+                }
+                for (const [k, v] of uDay.entries()) map.set(k, v);
+            }
+        }
+
+        indexFutVolCache.set(cacheKey, { at: Date.now(), map });
+        return map;
+    } catch {
+        return null;
+    }
+}
+
 // Index minute bars rebuilt from the market worker's live_index_ticks —
 // ohlcv_data is mostly EOD markers, so without this an index's 1m/5m chart
 // had nothing for the recent sessions the worker recorded.
@@ -1004,6 +1088,20 @@ router.get("/history", async (req, res) => {
                         raw = [...byDay.values()].sort((a, b) => a.tday - b.tday);
                     }
                 }
+            }
+        }
+
+        // Attach REAL front-month Futures traded volume onto spot indices (which carry 0
+        // spot volume from NSE/BSE) so Volume, Big Trades, VWAP & Order Flow render real data.
+        if (!opt && !isMcx && INDEX_VOLUME_SYMBOLS.has(symbol)) {
+            const volMap = await getIndexFrontFutureVolumeMap(symbol, intradayMin != null, fromDate, toDate);
+            if (volMap && volMap.size > 0) {
+                raw = raw.map((r) => {
+                    if ((Number(r.v) || 0) > 0) return r;
+                    const key = intradayMin != null ? r.t : r.tday;
+                    const fv = volMap.get(key);
+                    return fv > 0 ? { ...r, v: fv } : r;
+                });
             }
         }
 

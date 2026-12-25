@@ -496,7 +496,7 @@ export default function FvgOverlay({
                     rightAnchorX = px;
                 }
             }
-            if (anchorIdx === -1) return;
+            if (anchorIdx === -1) { sigRef.current = ""; return; }
 
             // Exact pixel center for any bar index (even those off-screen left/right during pan!)
             const exactX = (idx) => {
