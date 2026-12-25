@@ -170,9 +170,9 @@ function estimateLegendTopOffset(chart, baseTop, stackOffsetIndex = 0) {
     try {
         const studies = typeof chart.getAllStudies === "function" ? chart.getAllStudies() || [] : [];
         const visibleMainLines = Math.min(4, studies.length);
-        return baseTop + 34 + (visibleMainLines + stackOffsetIndex) * 20;
+        return baseTop + 54 + (visibleMainLines + stackOffsetIndex) * 20;
     } catch {
-        return baseTop + 54 + stackOffsetIndex * 20;
+        return baseTop + 74 + stackOffsetIndex * 20;
     }
 }
 

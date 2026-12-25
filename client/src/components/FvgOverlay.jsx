@@ -168,9 +168,9 @@ function estimateLegendTopOffset(chart, baseTop) {
         const studies = typeof chart.getAllStudies === "function" ? chart.getAllStudies() || [] : [];
         // Roughly count overlay studies shown in the main pane (Symbol + Volume/overlay lines)
         const visibleMainLines = Math.min(4, studies.length);
-        return baseTop + 34 + visibleMainLines * 20;
+        return baseTop + 54 + visibleMainLines * 20;
     } catch {
-        return baseTop + 54;
+        return baseTop + 74;
     }
 }
 

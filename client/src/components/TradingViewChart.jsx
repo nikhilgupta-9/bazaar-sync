@@ -39,6 +39,8 @@ import OrderFlowFootprintChart from "./OrderFlowFootprintChart";
 import BigTradesOverlay from "./BigTradesOverlay";
 import FvgOverlay from "./FvgOverlay";
 import OrderBlocksOverlay from "./OrderBlocksOverlay";
+import PdhPdlOverlay from "./PdhPdlOverlay";
+import AutoFibOverlay from "./AutoFibOverlay";
 import MultiTimeframePanel from "./MultiTimeframePanel";
 import OrderFlowBadge from "./OrderFlowBadge";
 import OptionChainPopup from "./OptionChainPopup";
@@ -515,6 +517,8 @@ export default function TradingViewChart({
     const [footprintViewOpen, setFootprintViewOpen] = useState(false);
     const [fvgSettingsOpen, setFvgSettingsOpen] = useState(false);
     const [obSettingsOpen, setObSettingsOpen] = useState(false);
+    const [pdhSettingsOpen, setPdhSettingsOpen] = useState(false);
+    const [fibSettingsOpen, setFibSettingsOpen] = useState(false);
     const [mtfPanelOpen, setMtfPanelOpen] = useState(() => !!persisted?.mtfPanelOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
     const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
@@ -715,6 +719,14 @@ export default function TradingViewChart({
                     mapped.order_blocks = "bs_ob_overlay";
                     continue;
                 }
+                if (id === "prev_day_hl") {
+                    mapped.prev_day_hl = "bs_pdh_overlay";
+                    continue;
+                }
+                if (id === "auto_fib") {
+                    mapped.auto_fib = "bs_fib_overlay";
+                    continue;
+                }
                 if (pendingRemovesRef.current.has(id)) continue;
                 if (eid != null && entityIds.has(eid)) {
                     mapped[id] = eid;
@@ -724,8 +736,8 @@ export default function TradingViewChart({
             // 2) Match any studies added directly from chart / saved layout by name.
             for (const st of list) {
                 const matchedId = matchStudyIdFromName(st?.name);
-                if (matchedId === "fvg" || matchedId === "order_blocks") {
-                    // Remove legacy native line-plot FVG/OB studies; overlays render clean shaded zones.
+                if (matchedId === "fvg" || matchedId === "order_blocks" || matchedId === "prev_day_hl" || matchedId === "auto_fib") {
+                    // Remove legacy native line-plot studies; custom 60fps overlays render TradingView-style visuals.
                     if (st.id != null && typeof chart.removeEntity === "function") {
                         try { chart.removeEntity(st.id); } catch { /* safe */ }
                     }
@@ -758,10 +770,17 @@ export default function TradingViewChart({
             if (activeStudiesRef.current[indicator.id] != null || pendingAddsRef.current.has(indicator.id)) {
                 return;
             }
-            // Render FVG & Order Blocks as crisp 60fps translucent shaded overlays
+            // Render FVG, Order Blocks, PDH/PDL/PWH/PWL/PMH/PML & Auto Fib as crisp 60fps overlays
             // instead of TradingView's jagged native line-plot studies.
-            if (indicator.id === "fvg" || indicator.id === "order_blocks") {
-                const sentinel = indicator.id === "fvg" ? "bs_fvg_overlay" : "bs_ob_overlay";
+            if (indicator.id === "fvg" || indicator.id === "order_blocks" || indicator.id === "prev_day_hl" || indicator.id === "auto_fib") {
+                const sentinel =
+                    indicator.id === "fvg"
+                        ? "bs_fvg_overlay"
+                        : indicator.id === "order_blocks"
+                        ? "bs_ob_overlay"
+                        : indicator.id === "prev_day_hl"
+                        ? "bs_pdh_overlay"
+                        : "bs_fib_overlay";
                 const next = { ...activeStudiesRef.current, [indicator.id]: sentinel };
                 activeStudiesRef.current = next;
                 setActiveStudies(next);
@@ -828,7 +847,7 @@ export default function TradingViewChart({
             if (chart && typeof chart.removeEntity === "function") {
                 const idsToRemove = new Set();
                 const trackedId = activeStudiesRef.current[id];
-                if (trackedId != null && trackedId !== "bs_fvg_overlay" && trackedId !== "bs_ob_overlay") idsToRemove.add(trackedId);
+                if (trackedId != null && trackedId !== "bs_fvg_overlay" && trackedId !== "bs_ob_overlay" && trackedId !== "bs_pdh_overlay" && trackedId !== "bs_fib_overlay") idsToRemove.add(trackedId);
                 if (typeof chart.getAllStudies === "function") {
                     try {
                         for (const st of chart.getAllStudies() || []) {
@@ -863,6 +882,12 @@ export default function TradingViewChart({
             }
             if (id === "order_blocks") {
                 setObSettingsOpen(false);
+            }
+            if (id === "prev_day_hl") {
+                setPdhSettingsOpen(false);
+            }
+            if (id === "auto_fib") {
+                setFibSettingsOpen(false);
             }
             if (id === "volume_bars") {
                 setOfUserVolume(false);
@@ -906,6 +931,28 @@ export default function TradingViewChart({
                 }
                 setIndicatorsOpen(false);
                 setObSettingsOpen(true);
+                return;
+            }
+            if (id === "prev_day_hl") {
+                if (activeStudiesRef.current.prev_day_hl == null) {
+                    const next = { ...activeStudiesRef.current, prev_day_hl: "bs_pdh_overlay" };
+                    activeStudiesRef.current = next;
+                    setActiveStudies(next);
+                    savePersistedNow(next);
+                }
+                setIndicatorsOpen(false);
+                setPdhSettingsOpen(true);
+                return;
+            }
+            if (id === "auto_fib") {
+                if (activeStudiesRef.current.auto_fib == null) {
+                    const next = { ...activeStudiesRef.current, auto_fib: "bs_fib_overlay" };
+                    activeStudiesRef.current = next;
+                    setActiveStudies(next);
+                    savePersistedNow(next);
+                }
+                setIndicatorsOpen(false);
+                setFibSettingsOpen(true);
                 return;
             }
             const chart = getActiveChart();
@@ -1599,6 +1646,14 @@ export default function TradingViewChart({
                                 }
                                 if (id === "order_blocks") {
                                     restoredMap.order_blocks = "bs_ob_overlay";
+                                    return Promise.resolve();
+                                }
+                                if (id === "prev_day_hl") {
+                                    restoredMap.prev_day_hl = "bs_pdh_overlay";
+                                    return Promise.resolve();
+                                }
+                                if (id === "auto_fib") {
+                                    restoredMap.auto_fib = "bs_fib_overlay";
                                     return Promise.resolve();
                                 }
                                 const spec =
@@ -2465,6 +2520,36 @@ export default function TradingViewChart({
                     settingsOpenExternal={obSettingsOpen}
                     onSettingsOpenChange={setObSettingsOpen}
                     onClose={() => handleRemoveIndicator("order_blocks")}
+                />
+                <PdhPdlOverlay
+                    open={activeStudies.prev_day_hl != null && !footprintViewOpen}
+                    hostRef={chartHostRef}
+                    containerRef={containerRef}
+                    getActiveChart={getActiveChart}
+                    getLoadedBars={() => loadedBarsRef.current}
+                    symbol={cleanSymbol}
+                    resolution={normalizedInterval}
+                    isDark={isDark}
+                    theme={theme}
+                    stackIndex={(activeStudies.fvg != null ? 1 : 0) + (activeStudies.order_blocks != null ? 1 : 0)}
+                    settingsOpenExternal={pdhSettingsOpen}
+                    onSettingsOpenChange={setPdhSettingsOpen}
+                    onClose={() => handleRemoveIndicator("prev_day_hl")}
+                />
+                <AutoFibOverlay
+                    open={activeStudies.auto_fib != null && !footprintViewOpen}
+                    hostRef={chartHostRef}
+                    containerRef={containerRef}
+                    getActiveChart={getActiveChart}
+                    getLoadedBars={() => loadedBarsRef.current}
+                    symbol={cleanSymbol}
+                    resolution={normalizedInterval}
+                    isDark={isDark}
+                    theme={theme}
+                    stackIndex={(activeStudies.fvg != null ? 1 : 0) + (activeStudies.order_blocks != null ? 1 : 0) + (activeStudies.prev_day_hl != null ? 1 : 0)}
+                    settingsOpenExternal={fibSettingsOpen}
+                    onSettingsOpenChange={setFibSettingsOpen}
+                    onClose={() => handleRemoveIndicator("auto_fib")}
                 />
                 {footprintViewOpen && (
                     /* Full takeover — the native TradingView chart (candles, its own
