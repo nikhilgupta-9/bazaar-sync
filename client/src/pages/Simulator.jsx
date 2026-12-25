@@ -2715,14 +2715,11 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                             const missingOhlcv = optionOnly;
                             const ohlcvOnly = !available && status?.hasOhlcv && !status?.hasOptions;
                             const isExpiry = available && dayExpirySet.has(dateStr);
-                            const isHoliday =
-                              cell.inMonth && !available && dateStr <= TODAY_IST && isWeekdayDate(cell.y, cell.m, cell.day);
-                            // Known festival name only for a weekday holiday (never a
-                            // weekend — nse_holidays never stores Sat/Sun rows). Falls
-                            // back to a generic label when the year hasn't been seeded
-                            // (see nse_holidays' table comment in schema.sql) — never a
-                            // guessed name.
-                            const holidayName = isHoliday ? holidayNames[dateStr] : null;
+                            const holidayName =
+                              cell.inMonth && isWeekdayDate(cell.y, cell.m, cell.day) ? holidayNames[dateStr] || null : null;
+                            const isHoliday = Boolean(holidayName) && !available;
+                            const isMissingData =
+                              cell.inMonth && !available && !isWeekend && !isHoliday && !ohlcvOnly && dateStr <= TODAY_IST;
                             const isSparse = available && sparseDateSet.has(dateStr);
                             const isPending = dateStr === pendingDate;
                             return (
@@ -2741,7 +2738,9 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                                           ? "OHLCV minute data exists, but option-chain minute data is missing"
                                           : missingOhlcv
                                             ? "Option-chain minute data exists, but OHLCV minute data is missing"
-                                            : undefined
+                                            : isMissingData
+                                              ? "No stored historical data for this date yet"
+                                              : undefined
                                 }
                                 className={`group relative rounded-[5px] py-1.5 text-[0.75rem] font-bold transition ${
                                   !cell.inMonth
@@ -2791,6 +2790,7 @@ export default function Simulator({ embeddedSymbol, hideChrome = false } = {}) {
                           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" /> Weekend (red text)</span>
                           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Holiday (hover for festival)</span>
                           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> EOD Only</span>
+                          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-gray-300 dark:bg-gray-600" /> No Data</span>
                         </div>
                       </div>
 
