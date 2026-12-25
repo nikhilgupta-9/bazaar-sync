@@ -443,7 +443,7 @@ export default function AlgoTrading() {
 
                         <div className="flex flex-wrap items-center gap-2">
                             <select
-                                aria-label="Trading Date"
+                                aria-label="Trading / Backtest Date"
                                 value={date || data?.date || ""}
                                 onChange={(e) => {
                                     const next = e.target.value;
@@ -452,12 +452,40 @@ export default function AlgoTrading() {
                                 }}
                                 className="rounded-lg border border-line bg-surface-raised px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-fg focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                             >
-                                {(data?.availableDates || []).map((d) => (
-                                    <option key={d} value={d}>
-                                        {d}
-                                    </option>
-                                ))}
+                                {(data?.recentDates || []).length > 0 && (
+                                    <optgroup label="Live / Recent">
+                                        {data.recentDates.map((d) => (
+                                            <option key={`r-${d}`} value={d}>
+                                                {d}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                )}
+                                {(() => {
+                                    const recentSet = new Set(data?.recentDates || []);
+                                    const bt = (data?.backtestDates || []).filter((d) => !recentSet.has(d));
+                                    if (!bt.length && !(data?.recentDates || []).length) {
+                                        return (data?.availableDates || []).map((d) => (
+                                            <option key={d} value={d}>{d}</option>
+                                        ));
+                                    }
+                                    if (!bt.length) return null;
+                                    return (
+                                        <optgroup label={`Backtest History (${bt.length})`}>
+                                            {bt.map((d) => (
+                                                <option key={`b-${d}`} value={d}>
+                                                    {d} (BT)
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    );
+                                })()}
                             </select>
+                            {data?.isBacktestMode && (
+                                <span className="rounded-md bg-blue-500/15 border border-blue-500/30 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                                    Backtest
+                                </span>
+                            )}
 
                             <button
                                 type="button"

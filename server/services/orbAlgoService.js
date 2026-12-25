@@ -32,6 +32,7 @@ const lotSizeHistoryService = require("./lotSizeHistoryService");
 const marketCache = require("./marketCache");
 const instrumentMaster = require("./instrumentMaster");
 const spanMarginService = require("./spanMarginService");
+const algoHistoryHelper = require("./algoHistoryHelper");
 const bs = require("../utils/blackScholes");
 const { marketHours } = require("../utils/marketUtils");
 
@@ -790,13 +791,19 @@ async function resolveOptionMeta(symbol, requestedExpiry, asOfDate) {
 
 async function fetchAvailableAlgoDates(symbol = "NIFTY") {
     const cfg = getSymbolConfig(symbol);
-    const rawBars = await profitHunterService.getTvRawBars(cfg.symbol, true);
+    const [rawBars, backtestDates] = await Promise.all([
+        profitHunterService.getTvRawBars(cfg.symbol, true).catch(() => []),
+        algoHistoryHelper.getAvailableBacktestDates(cfg.symbol),
+    ]);
     const byDate = groupCandlesByDate(rawBars);
-    const dates = [...byDate.keys()].sort().reverse();
+    const recentDates = [...byDate.keys()].sort().reverse();
+    const dates = [...new Set([...recentDates, ...backtestDates])].sort().reverse();
     return {
         symbol: cfg.symbol,
         label: cfg.label,
         dates,
+        recentDates,
+        backtestDates,
         latestDate: dates[0] || null,
         marketOpen: marketHours.isTradingTime(),
     };
@@ -821,31 +828,58 @@ async function evaluateSymbolAlgo({
     const safeLots = Math.max(1, Math.min(100, Math.floor(Number(lotMultiplier) || 1)));
     const safeCrossMode = crossMode === "touch" ? "touch" : "close";
 
-    const [rawBars, optMeta] = await Promise.all([
-        profitHunterService.getTvRawBars(cfg.symbol, true),
+    const [rawBars, optMeta, backtestDates] = await Promise.all([
+        profitHunterService.getTvRawBars(cfg.symbol, true).catch(() => []),
         resolveOptionMeta(cfg.symbol, expiry, date || todayIstStr()),
+        algoHistoryHelper.getAvailableBacktestDates(cfg.symbol),
     ]);
 
     const byDate = groupCandlesByDate(rawBars);
     const allDatesAsc = [...byDate.keys()].sort();
-    const availableDates = [...allDatesAsc].reverse();
+    const recentDates = [...allDatesAsc].reverse();
+    const availableDates = [...new Set([...recentDates, ...backtestDates])].sort().reverse();
 
-    if (!allDatesAsc.length) {
+    if (!allDatesAsc.length && !backtestDates.length) {
         return {
             available: false,
             symbol: cfg.symbol,
             label: cfg.label,
-            error: `No Upstox 1-min candle data available for ${cfg.symbol}.`,
+            error: `No candle or backtest data available for ${cfg.symbol}.`,
             availableDates: [],
+            recentDates: [],
+            backtestDates: [],
             expiries: optMeta.expiries,
         };
     }
 
-    const selectedDate = date && byDate.has(date) ? date : allDatesAsc[allDatesAsc.length - 1];
-    const dateIdx = allDatesAsc.indexOf(selectedDate);
-    const prevDate = dateIdx > 0 ? allDatesAsc[dateIdx - 1] : null;
-    const prevCandle5m = prevDate ? getPrevDayLast5mCandle(byDate.get(prevDate)) : null;
-    const dayCandles1m = byDate.get(selectedDate) || [];
+    let selectedDate = date || recentDates[0] || backtestDates[0];
+    let dayCandles1m = byDate.get(selectedDate) || [];
+    let prevDate = null;
+    let prevCandle5m = null;
+    let isBacktestMode = false;
+    let activeExpiry = optMeta.expiry;
+    let activeExpiries = optMeta.expiries;
+
+    if (dayCandles1m.length > 0) {
+        const dateIdx = allDatesAsc.indexOf(selectedDate);
+        prevDate = dateIdx > 0 ? allDatesAsc[dateIdx - 1] : null;
+        prevCandle5m = prevDate ? getPrevDayLast5mCandle(byDate.get(prevDate)) : null;
+    } else if (selectedDate) {
+        // Fallback to stored historical backtest data via historyStore (MySQL / DuckDB / hyparquet)
+        const hist = await algoHistoryHelper.loadHistoricalSpotBars(cfg.symbol, selectedDate);
+        if (hist.dayBars.length > 0) {
+            dayCandles1m = hist.dayBars;
+            prevDate = hist.prevDate;
+            prevCandle5m = hist.prevDayBars.length ? getPrevDayLast5mCandle(hist.prevDayBars) : null;
+            isBacktestMode = true;
+        } else if (allDatesAsc.length > 0) {
+            selectedDate = allDatesAsc[allDatesAsc.length - 1];
+            dayCandles1m = byDate.get(selectedDate) || [];
+            const dateIdx = allDatesAsc.indexOf(selectedDate);
+            prevDate = dateIdx > 0 ? allDatesAsc[dateIdx - 1] : null;
+            prevCandle5m = prevDate ? getPrevDayLast5mCandle(byDate.get(prevDate)) : null;
+        }
+    }
 
     const today = todayIstStr();
     const isMarketOpen = marketHours.isTradingTime();
@@ -870,7 +904,18 @@ async function evaluateSymbolAlgo({
         let shortBars = [];
         let longBars = [];
 
-        if (targetExpiry) {
+        if (isBacktestMode) {
+            const [sHist, lHist] = await Promise.all([
+                algoHistoryHelper.loadHistoricalOptionBars({ symbol: cfg.symbol, date: selectedDate, strike: entry.shortLeg.strike, right: entry.right, preferredExpiry: expiry }),
+                algoHistoryHelper.loadHistoricalOptionBars({ symbol: cfg.symbol, date: selectedDate, strike: entry.longLeg.strike, right: entry.right, preferredExpiry: expiry }),
+            ]);
+            if (sHist.expiry) {
+                activeExpiry = sHist.expiry;
+                activeExpiries = sHist.expiries;
+            }
+            shortBars = sHist.bars;
+            longBars = lHist.bars;
+        } else if (targetExpiry) {
             [shortBars, longBars] = await Promise.all([
                 upstoxOptionChainService
                     .getUpstoxOptionContractBars(
@@ -898,7 +943,7 @@ async function evaluateSymbolAlgo({
 
         const hasRealEntryBars = shortBarsMap.has(entry.t) && longBarsMap.has(entry.t);
         if (hasRealEntryBars) {
-            pricingSource = "upstox_real_option_1m";
+            pricingSource = isBacktestMode ? "stored_option_chain_1m" : "upstox_real_option_1m";
             spread = simulateSpreadMtm({
                 entry,
                 shortBarsMap,
@@ -1051,8 +1096,11 @@ async function evaluateSymbolAlgo({
               }
             : null,
         availableDates,
-        expiry: optMeta.expiry,
-        expiries: optMeta.expiries,
+        recentDates,
+        backtestDates,
+        isBacktestMode,
+        expiry: activeExpiry,
+        expiries: activeExpiries,
         crossMode: safeCrossMode,
         targetPts: safeTarget,
         stopLossPts: safeSL,

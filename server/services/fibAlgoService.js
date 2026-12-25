@@ -28,6 +28,7 @@ const lotSizeHistoryService = require("./lotSizeHistoryService");
 const marketCache = require("./marketCache");
 const instrumentMaster = require("./instrumentMaster");
 const spanMarginService = require("./spanMarginService");
+const algoHistoryHelper = require("./algoHistoryHelper");
 const bs = require("../utils/blackScholes");
 const { marketHours } = require("../utils/marketUtils");
 
@@ -470,28 +471,46 @@ async function evaluateFibAlgo({
         ? String(optionChoice).toUpperCase()
         : "BOTH";
 
-    const [rawBars, optMeta] = await Promise.all([
-        profitHunterService.getTvRawBars(cfg.symbol, true),
+    const [rawBars, optMeta, backtestDates] = await Promise.all([
+        profitHunterService.getTvRawBars(cfg.symbol, true).catch(() => []),
         resolveOptionMeta(cfg.symbol, expiry, date || todayIstStr()),
+        algoHistoryHelper.getAvailableBacktestDates(cfg.symbol),
     ]);
 
     const byDate = groupCandlesByDate(rawBars);
     const allDatesAsc = [...byDate.keys()].sort();
-    const availableDates = [...allDatesAsc].reverse();
+    const recentDates = [...allDatesAsc].reverse();
+    const availableDates = [...new Set([...recentDates, ...backtestDates])].sort().reverse();
 
-    if (!allDatesAsc.length) {
+    if (!allDatesAsc.length && !backtestDates.length) {
         return {
             available: false,
             symbol: cfg.symbol,
             label: cfg.label,
-            error: `No Upstox 1-min candle data available for ${cfg.symbol}.`,
+            error: `No candle or backtest data available for ${cfg.symbol}.`,
             availableDates: [],
+            recentDates: [],
+            backtestDates: [],
             expiries: optMeta.expiries,
         };
     }
 
-    const selectedDate = date && byDate.has(date) ? date : allDatesAsc[allDatesAsc.length - 1];
-    const dayCandles1m = byDate.get(selectedDate) || [];
+    let selectedDate = date || recentDates[0] || backtestDates[0];
+    let dayCandles1m = byDate.get(selectedDate) || [];
+    let isBacktestMode = false;
+    let activeExpiry = optMeta.expiry;
+    let activeExpiries = optMeta.expiries;
+
+    if (!dayCandles1m.length && selectedDate) {
+        const hist = await algoHistoryHelper.loadHistoricalSpotBars(cfg.symbol, selectedDate);
+        if (hist.dayBars.length > 0) {
+            dayCandles1m = hist.dayBars;
+            isBacktestMode = true;
+        } else if (allDatesAsc.length > 0) {
+            selectedDate = allDatesAsc[allDatesAsc.length - 1];
+            dayCandles1m = byDate.get(selectedDate) || [];
+        }
+    }
     const today = todayIstStr();
     const isMarketOpen = marketHours.isTradingTime();
     const isLiveSession = selectedDate === today && isMarketOpen;
@@ -508,21 +527,39 @@ async function evaluateFibAlgo({
     const loadLeg = async (right, strike) => {
         if (!strike) return null;
         let realBars = [];
-        if (optMeta.expiry) {
+        if (isBacktestMode) {
+            const histOpt = await algoHistoryHelper.loadHistoricalOptionBars({
+                symbol: cfg.symbol,
+                date: selectedDate,
+                strike,
+                right,
+                preferredExpiry: expiry,
+            });
+            if (histOpt.expiry) {
+                activeExpiry = histOpt.expiry;
+                activeExpiries = histOpt.expiries;
+            }
+            realBars = histOpt.bars;
+        } else if (optMeta.expiry) {
             realBars = await upstoxOptionChainService
                 .getUpstoxOptionContractBars({ underlying: cfg.symbol, expiry: optMeta.expiry, strike, right }, true)
                 .catch(() => []);
         }
         const dayRealBars = realBars.filter((b) => barIsoParts(b.t).date === selectedDate && b.c > 0);
-        const pricingSource = dayRealBars.length >= 20 ? "upstox_real_option_1m" : "estimated_black_scholes";
+        const pricingSource =
+            dayRealBars.length >= 20
+                ? isBacktestMode
+                    ? "stored_option_chain_1m"
+                    : "upstox_real_option_1m"
+                : "estimated_black_scholes";
         const useBars =
-            pricingSource === "upstox_real_option_1m"
+            dayRealBars.length >= 20
                 ? dayRealBars
                 : buildBsOptionBars({
                       spotCandles: dayCandles1m,
                       strike,
                       right,
-                      expiry: optMeta.expiry && optMeta.expiry >= selectedDate ? optMeta.expiry : null,
+                      expiry: activeExpiry && activeExpiry >= selectedDate ? activeExpiry : null,
                       iv: optMeta.ivByStrike.get(strike) || optMeta.ivByStrike.get(atmStrike) || DEFAULT_BS_IV,
                   });
 
@@ -600,8 +637,11 @@ async function evaluateFibAlgo({
         optionChoice: safeChoice,
         date: selectedDate,
         availableDates,
-        expiry: optMeta.expiry,
-        expiries: optMeta.expiries,
+        recentDates,
+        backtestDates,
+        isBacktestMode,
+        expiry: activeExpiry,
+        expiries: activeExpiries,
         isMarketOpen,
         isLiveSession,
         lastSpot: lastBar ? round2(lastBar.c) : null,
