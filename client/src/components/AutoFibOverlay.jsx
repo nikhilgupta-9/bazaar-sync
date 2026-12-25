@@ -10,6 +10,8 @@
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiSettings, FiX } from "react-icons/fi";
 
+import { setOwnerBadges, clearOwnerBadges, getResolvedBadgeY, getBadgeRegistryVersion, hasOpenIframeDialog } from "./overlayBadgeRegistry";
+
 const FIB_PREFS_KEY = "bs_tv_auto_fib_prefs_v1";
 
 const DEFAULT_PREFS = {
@@ -244,6 +246,7 @@ export default function AutoFibOverlay({
     const [hovered, setHovered] = useState(false);
     const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
     const [legendPos, setLegendPos] = useState({ left: 10, top: 114 });
+    const [dialogOpen, setDialogOpen] = useState(false);
 
     const settingsOpen = localSettingsOpen || settingsOpenExternal;
     const setSettingsOpen = (val) => {
@@ -277,11 +280,13 @@ export default function AutoFibOverlay({
     }, [symbol, resolution, isDark, theme, open, hidden, stackIndex, prefs]);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open) { clearOwnerBadges("fib"); return; }
         let rafId = 0;
         let active = true;
         let cachedRect = null;
         let lastRectAt = 0;
+        let lastDialogAt = 0;
+        let lastDialogVal = false;
         let cachedKey = "";
         let cachedSwing = null;
         let cachedSecArr = [];
@@ -301,6 +306,17 @@ export default function AutoFibOverlay({
             if (!canvas || !hostEl || !containerEl || !chart) return;
             const iframe = containerEl.querySelector("iframe");
             if (!iframe) return;
+
+            if (nowTs - lastDialogAt > 180) {
+                lastDialogAt = nowTs;
+                const dOpen = hasOpenIframeDialog(iframe);
+                if (dOpen !== lastDialogVal) {
+                    lastDialogVal = dOpen;
+                    if (dOpen) clearOwnerBadges("fib");
+                    setDialogOpen(dOpen);
+                }
+            }
+            if (lastDialogVal) return;
 
             let timeScale, panes, pane0, priceScale, pr;
             try {
@@ -370,6 +386,7 @@ export default function AutoFibOverlay({
                 prefs.showFill ? 1 : 0, prefs.showTrendline ? 1 : 0,
                 prefs.showExtensions ? 1 : 0, prefs.showPrices ? 1 : 0,
                 prefs.reverse ? 1 : 0, prefs.fillOpacity,
+                getBadgeRegistryVersion(),
             ].join("|");
 
             if (sig === sigRef.current) return;
@@ -399,7 +416,7 @@ export default function AutoFibOverlay({
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, plotW, plotH);
 
-            if (hidden || bars.length < 6) return;
+            if (hidden || bars.length < 6) { clearOwnerBadges("fib"); return; }
 
             const cacheKey = `${bars.length}|${bars[0]?.time || 0}|${lastBar?.time || 0}|${lastBar?.high || 0}|${lastBar?.low || 0}|${prefs.depth}|${prefs.deviation}`;
             if (cacheKey !== cachedKey) {
@@ -417,7 +434,7 @@ export default function AutoFibOverlay({
                 const medStep = diffs.length ? diffs[Math.floor(diffs.length / 2)] : 60;
                 cachedMatchTolSec = Math.max(30, medStep * 0.55);
             }
-            if (!cachedSwing) return;
+            if (!cachedSwing) { clearOwnerBadges("fib"); return; }
 
             const xBySec = new Map();
             const visSecs = [];
@@ -563,19 +580,27 @@ export default function AutoFibOverlay({
                 }
             }
 
-            // De-overlap right-edge price badges cleanly
-            badgeItems.sort((a, b) => a.labelY - b.labelY);
-            for (let i = 1; i < badgeItems.length; i++) {
-                if (badgeItems[i].labelY - badgeItems[i - 1].labelY < 14) {
-                    badgeItems[i].labelY = badgeItems[i - 1].labelY + 14;
-                }
-            }
+            // Register right-edge price badges with shared coordinator so PDH/PDL, Auto Fib & AVWAP never collide!
+            setOwnerBadges(
+                "fib",
+                badgeItems.map((b) => ({ id: String(b.ratio), rawY: b.y, height: 15 })),
+                plotH
+            );
             for (const b of badgeItems) {
+                const labelY = getResolvedBadgeY("fib", String(b.ratio), b.y);
                 const bx = plotW - b.bw;
+                if (Math.abs(labelY - b.y) > 2) {
+                    ctx.strokeStyle = b.color;
+                    ctx.lineWidth = 0.75;
+                    ctx.beginPath();
+                    ctx.moveTo(bx - 8, b.y);
+                    ctx.lineTo(bx, labelY);
+                    ctx.stroke();
+                }
                 ctx.fillStyle = b.color;
-                ctx.fillRect(bx, b.labelY - 7, b.bw, 14);
+                ctx.fillRect(bx, labelY - 7, b.bw, 14);
                 ctx.fillStyle = "#ffffff";
-                ctx.fillText(b.priceText, bx + 4, b.labelY);
+                ctx.fillText(b.priceText, bx + 4, labelY);
             }
 
             ctx.restore();
@@ -584,6 +609,7 @@ export default function AutoFibOverlay({
         rafId = requestAnimationFrame(draw);
         return () => {
             active = false;
+            clearOwnerBadges("fib");
             cancelAnimationFrame(rafId);
         };
     }, [open, hostRef, containerRef, getActiveChart, getLoadedBars, symbol, resolution, isDark, theme, hidden, stackIndex, prefs]);
@@ -593,7 +619,7 @@ export default function AutoFibOverlay({
     const ui = getUiTheme(theme, isDark);
 
     return (
-        <>
+        <div className={dialogOpen ? "hidden" : ""}>
             <canvas ref={canvasRef} className="pointer-events-none absolute z-[2]" aria-hidden="true" />
 
             <div
@@ -701,6 +727,6 @@ export default function AutoFibOverlay({
                     </div>
                 </div>
             )}
-        </>
+        </div>
     );
 }

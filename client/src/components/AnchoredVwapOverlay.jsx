@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiSettings, FiX } from "react-icons/fi";
 
+import { setOwnerBadges, clearOwnerBadges, getResolvedBadgeY, getBadgeRegistryVersion, hasOpenIframeDialog } from "./overlayBadgeRegistry";
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
 const AVWAP_PREFS_KEY = "bs_tv_avwap_prefs_v1";
 
@@ -59,29 +60,39 @@ function weekKeyOf(ymd) {
     return new Date(Date.UTC(y, m - 1, d - dow)).toISOString().slice(0, 10);
 }
 
-export function findAnchorIndex(bars, anchor = "session") {
+export function findAnchorIndex(bars, anchor = "session", resolution = "5") {
     if (!Array.isArray(bars) || !bars.length) return -1;
     const n = bars.length;
-    if (anchor === "week") {
+    const isIntraday = /^\d+$/.test(String(resolution || "1D"));
+    const effectiveAnchor = !isIntraday && anchor === "session" ? "month" : anchor;
+
+    if (effectiveAnchor === "month") {
+        const curMo = istYmd(bars[n - 1].time).slice(0, 7);
+        for (let i = n - 1; i >= 0; i--) {
+            if (istYmd(bars[i].time).slice(0, 7) !== curMo) return Math.min(n - 1, i + 1);
+        }
+        return Math.max(0, n - 20);
+    }
+    if (effectiveAnchor === "week") {
         const curWk = weekKeyOf(istYmd(bars[n - 1].time));
         for (let i = n - 1; i >= 0; i--) {
             if (weekKeyOf(istYmd(bars[i].time)) !== curWk) return Math.min(n - 1, i + 1);
         }
-        return 0;
+        return Math.max(0, n - 5);
     }
-    if (anchor === "swing_high") {
+    if (effectiveAnchor === "swing_high") {
         const start = Math.max(0, n - 150);
         let best = start;
         for (let i = start; i < n; i++) if (bars[i].high >= bars[best].high) best = i;
         return best;
     }
-    if (anchor === "swing_low") {
+    if (effectiveAnchor === "swing_low") {
         const start = Math.max(0, n - 150);
         let best = start;
         for (let i = start; i < n; i++) if (bars[i].low <= bars[best].low) best = i;
         return best;
     }
-    // Default: "session" -> first bar of the latest IST trading day
+    // Default intraday "session" -> first bar of the latest IST trading day
     const lastDay = istYmd(bars[n - 1].time);
     for (let i = n - 1; i >= 0; i--) {
         if (istYmd(bars[i].time) !== lastDay) return Math.min(n - 1, i + 1);
@@ -246,12 +257,16 @@ export default function AnchoredVwapOverlay({
         sigRef.current = "";
     }, [symbol, resolution, isDark, theme, open, hidden, stackIndex, prefs]);
 
+    const [dialogOpen, setDialogOpen] = useState(false);
+
     useEffect(() => {
-        if (!open) return;
+        if (!open) { clearOwnerBadges("avwap"); return; }
         let rafId = 0;
         let active = true;
         let cachedRect = null;
         let lastRectAt = 0;
+        let lastDialogAt = 0;
+        let lastDialogVal = false;
         let cachedKey = "";
         let cachedSeries = [];
         let cachedSecArr = [];
@@ -271,6 +286,17 @@ export default function AnchoredVwapOverlay({
             if (!canvas || !hostEl || !containerEl || !chart) return;
             const iframe = containerEl.querySelector("iframe");
             if (!iframe) return;
+
+            if (nowTs - lastDialogAt > 180) {
+                lastDialogAt = nowTs;
+                const dOpen = hasOpenIframeDialog(iframe);
+                if (dOpen !== lastDialogVal) {
+                    lastDialogVal = dOpen;
+                    if (dOpen) clearOwnerBadges("avwap");
+                    setDialogOpen(dOpen);
+                }
+            }
+            if (lastDialogVal) return;
 
             let timeScale, panes, pane0, priceScale, pr;
             try {
@@ -338,6 +364,7 @@ export default function AnchoredVwapOverlay({
                 hidden ? 1 : 0, stackIndex,
                 prefs.anchor, prefs.source, prefs.stdevMult,
                 prefs.showBands ? 1 : 0, prefs.showFill ? 1 : 0, prefs.fillOpacity, prefs.showPrices ? 1 : 0,
+                getBadgeRegistryVersion(),
             ].join("|");
 
             if (sig === sigRef.current) return;
@@ -367,12 +394,12 @@ export default function AnchoredVwapOverlay({
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, plotW, plotH);
 
-            if (hidden || bars.length < 2) return;
+            if (hidden || bars.length < 2) { clearOwnerBadges("avwap"); return; }
 
-            const cacheKey = `${bars.length}|${bars[0]?.time || 0}|${lastBar?.time || 0}|${lastBar?.close || 0}|${lastBar?.volume || 0}|${prefs.anchor}|${prefs.source}|${prefs.stdevMult}`;
+            const cacheKey = `${bars.length}|${bars[0]?.time || 0}|${lastBar?.time || 0}|${lastBar?.close || 0}|${lastBar?.volume || 0}|${resolution}|${prefs.anchor}|${prefs.source}|${prefs.stdevMult}`;
             if (cacheKey !== cachedKey) {
                 cachedKey = cacheKey;
-                const aIdx = findAnchorIndex(bars, prefs.anchor);
+                const aIdx = findAnchorIndex(bars, prefs.anchor, resolution);
                 cachedSeries = computeAnchoredVwap(bars, aIdx, { source: prefs.source, stdevMult: prefs.stdevMult });
                 cachedSecArr = bars.map((b) => Math.floor(b.time / 1000));
                 cachedTimeToIdx = new Map();
@@ -495,32 +522,40 @@ export default function AnchoredVwapOverlay({
                 ctx.stroke();
             }
 
-            // 4. Right-edge colored price badges (blue AVWAP, green upper/lower — matching screenshot!)
+            // 4. Right-edge colored price badges (cross-overlay de-overlapped!)
             if (prefs.showPrices && pts.length) {
                 const last = pts[pts.length - 1];
                 ctx.font = '600 10px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
                 ctx.textBaseline = "middle";
                 const badges = [
-                    { y: last.yV, labelY: last.yV, color: colors.vwap, text: last.vwap.toFixed(2) },
+                    { id: "vwap", y: last.yV, color: colors.vwap, text: last.vwap.toFixed(2) },
                 ];
-                if (prefs.showBands) {
-                    badges.push({ y: last.yU, labelY: last.yU, color: colors.band, text: last.upper.toFixed(2) });
-                    badges.push({ y: last.yL, labelY: last.yL, color: colors.band, text: last.lower.toFixed(2) });
+                // Only emit SD band badges when spread is distinct (avoids 3 identical badges on 1-bar anchor!)
+                const hasSpread = prefs.showBands && Math.abs(last.upper - last.lower) > 0.01;
+                if (hasSpread) {
+                    badges.push({ id: "upper", y: last.yU, color: colors.band, text: last.upper.toFixed(2) });
+                    badges.push({ id: "lower", y: last.yL, color: colors.band, text: last.lower.toFixed(2) });
                 }
-                badges.sort((a, b) => a.labelY - b.labelY);
-                for (let i = 1; i < badges.length; i++) {
-                    if (badges[i].labelY - badges[i - 1].labelY < 15) {
-                        badges[i].labelY = badges[i - 1].labelY + 15;
-                    }
-                }
+                setOwnerBadges("avwap", badges.map((b) => ({ id: b.id, rawY: b.y, height: 15 })), plotH);
                 for (const b of badges) {
-                    if (b.labelY < -10 || b.labelY > plotH + 10) continue;
+                    const labelY = getResolvedBadgeY("avwap", b.id, b.y);
+                    if (labelY < -10 || labelY > plotH + 10) continue;
                     const bw = ctx.measureText(b.text).width + 8;
+                    if (Math.abs(labelY - b.y) > 2) {
+                        ctx.strokeStyle = b.color;
+                        ctx.lineWidth = 0.75;
+                        ctx.beginPath();
+                        ctx.moveTo(plotW - bw - 8, b.y);
+                        ctx.lineTo(plotW - bw, labelY);
+                        ctx.stroke();
+                    }
                     ctx.fillStyle = b.color;
-                    ctx.fillRect(plotW - bw, b.labelY - 7, bw, 14);
+                    ctx.fillRect(plotW - bw, labelY - 7, bw, 14);
                     ctx.fillStyle = "#ffffff";
-                    ctx.fillText(b.text, plotW - bw + 4, b.labelY);
+                    ctx.fillText(b.text, plotW - bw + 4, labelY);
                 }
+            } else {
+                clearOwnerBadges("avwap");
             }
 
             ctx.restore();
@@ -529,6 +564,7 @@ export default function AnchoredVwapOverlay({
         rafId = requestAnimationFrame(draw);
         return () => {
             active = false;
+            clearOwnerBadges("avwap");
             cancelAnimationFrame(rafId);
         };
     }, [open, hostRef, containerRef, getActiveChart, getLoadedBars, symbol, resolution, isDark, theme, hidden, stackIndex, prefs]);
@@ -538,7 +574,7 @@ export default function AnchoredVwapOverlay({
     const colors = getThemeColors(theme, isDark, prefs.fillOpacity);
 
     return (
-        <>
+        <div className={dialogOpen ? "hidden" : ""}>
             <canvas ref={canvasRef} className="pointer-events-none absolute z-[3]" aria-hidden="true" />
 
             <div
@@ -562,7 +598,7 @@ export default function AnchoredVwapOverlay({
                 {!hidden && lastVals && (
                     <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] tabular-nums">
                         <span style={{ color: colors.vwap }}>{lastVals.vwap.toFixed(2)}</span>
-                        {prefs.showBands && (
+                        {prefs.showBands && Math.abs(lastVals.upper - lastVals.lower) > 0.01 && (
                             <>
                                 <span style={{ color: colors.band }}>{lastVals.upper.toFixed(2)}</span>
                                 <span style={{ color: colors.band }}>{lastVals.lower.toFixed(2)}</span>
@@ -659,6 +695,6 @@ export default function AnchoredVwapOverlay({
                     </div>
                 </div>
             )}
-        </>
+        </div>
     );
 }

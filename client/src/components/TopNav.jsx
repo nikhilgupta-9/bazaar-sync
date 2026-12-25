@@ -179,7 +179,7 @@ const links = [
     { to: "/option-chain", label: "Option Chain" },
     { to: "/buyers-sellers", label: "Buyers vs Sellers" },
     { to: "/paper-trade", label: "Paper Trade" },
-    { to: "/historical-chart", label: "Historical Chart" },
+    { to: "/historical-chart", label: "AI Chart" },
 ];
 
 // Professional dropdown with smooth hover intent, hitbox bridge, and fintech styling
@@ -380,10 +380,10 @@ export default function TopNav() {
                         trimming padding, since padding alone can't shrink a row
                         below its tallest child. */}
                     <span className="lg:hidden">
-                        <Logo />
+                        <Logo compactIcon />
                     </span>
                     <span className="hidden lg:block">
-                        <Logo size="sm" />
+                        <Logo size="sm" compactIcon />
                     </span>
                 </NavLink>
 

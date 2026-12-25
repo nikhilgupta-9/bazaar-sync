@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiSettings, FiX } from "react-icons/fi";
 import { detectFVG } from "./indicators/smartMoneyCalc";
+import { hasOpenIframeDialog } from "./overlayBadgeRegistry";
 
 const FVG_PREFS_KEY = "bs_tv_fvg_prefs_v2";
 
@@ -210,6 +211,7 @@ export default function FvgOverlay({
     const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
     const [legendPos, setLegendPos] = useState({ left: 10, top: 54 });
     const [gapCount, setGapCount] = useState(0);
+    const [dialogOpen, setDialogOpen] = useState(false);
 
     const settingsOpen = localSettingsOpen || settingsOpenExternal;
     const setSettingsOpen = (val) => {
@@ -254,6 +256,8 @@ export default function FvgOverlay({
         let active = true;
         let cachedRect = null;
         let lastRectAt = 0;
+        let lastDialogAt = 0;
+        let lastDialogVal = false;
         let cachedGapsKey = "";
         let cachedGaps = [];
         let cachedSecArr = [];
@@ -275,6 +279,16 @@ export default function FvgOverlay({
 
             const iframe = containerEl.querySelector("iframe");
             if (!iframe) return;
+
+            if (nowTs - lastDialogAt > 180) {
+                lastDialogAt = nowTs;
+                const dOpen = hasOpenIframeDialog(iframe);
+                if (dOpen !== lastDialogVal) {
+                    lastDialogVal = dOpen;
+                    setDialogOpen(dOpen);
+                }
+            }
+            if (lastDialogVal) return;
 
             let timeScale;
             let panes;
@@ -604,7 +618,7 @@ export default function FvgOverlay({
     const palette = getFvgTheme(theme, isDark, prefs);
 
     return (
-        <>
+        <div className={dialogOpen ? "hidden" : ""}>
             <canvas
                 ref={canvasRef}
                 className="pointer-events-none absolute z-[2]"
@@ -796,6 +810,6 @@ export default function FvgOverlay({
                     </div>
                 </div>
             )}
-        </>
+        </div>
     );
 }

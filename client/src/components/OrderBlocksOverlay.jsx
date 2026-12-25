@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiSettings, FiX } from "react-icons/fi";
 import { detectOrderBlocks } from "./indicators/smartMoneyCalc";
+import { hasOpenIframeDialog } from "./overlayBadgeRegistry";
 
 const OB_PREFS_KEY = "bs_tv_ob_prefs_v1";
 
@@ -229,6 +230,7 @@ export default function OrderBlocksOverlay({
     const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
     const [legendPos, setLegendPos] = useState({ left: 10, top: 74 });
     const [blockCount, setBlockCount] = useState(0);
+    const [dialogOpen, setDialogOpen] = useState(false);
 
     const settingsOpen = localSettingsOpen || settingsOpenExternal;
     const setSettingsOpen = (val) => {
@@ -273,6 +275,8 @@ export default function OrderBlocksOverlay({
         let active = true;
         let cachedRect = null;
         let lastRectAt = 0;
+        let lastDialogAt = 0;
+        let lastDialogVal = false;
         let cachedKey = "";
         let cachedBlocks = [];
         let cachedSecArr = [];
@@ -293,6 +297,16 @@ export default function OrderBlocksOverlay({
 
             const iframe = containerEl.querySelector("iframe");
             if (!iframe) return;
+
+            if (nowTs - lastDialogAt > 180) {
+                lastDialogAt = nowTs;
+                const dOpen = hasOpenIframeDialog(iframe);
+                if (dOpen !== lastDialogVal) {
+                    lastDialogVal = dOpen;
+                    setDialogOpen(dOpen);
+                }
+            }
+            if (lastDialogVal) return;
 
             let timeScale;
             let panes;
@@ -583,7 +597,7 @@ export default function OrderBlocksOverlay({
     const palette = getObTheme(theme, isDark, prefs);
 
     return (
-        <>
+        <div className={dialogOpen ? "hidden" : ""}>
             <canvas
                 ref={canvasRef}
                 className="pointer-events-none absolute z-[2]"
@@ -789,6 +803,6 @@ export default function OrderBlocksOverlay({
                     </div>
                 </div>
             )}
-        </>
+        </div>
     );
 }

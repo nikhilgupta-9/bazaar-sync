@@ -6,14 +6,28 @@
 // classes needed, so the badge/wordmark stay correct in both themes for
 // free. The glyph itself uses fill="currentColor" so it always matches the
 // badge's own text color rather than a hardcoded hex.
-export default function Logo({ size = "md", showTagline = false }) {
+export default function Logo({ size = "md", showTagline = false, compactIcon = false }) {
     const isSm = size === "sm";
+    const badgeClass = compactIcon
+        ? isSm
+            ? "h-7 w-7 rounded-lg"
+            : "h-9 w-9 rounded-lg"
+        : isSm
+            ? "h-10 w-10 rounded-xl"
+            : "h-14 w-14 rounded-xl";
+    const svgClass = compactIcon
+        ? isSm
+            ? "h-4 w-4"
+            : "h-5 w-5"
+        : isSm
+            ? "h-6 w-6"
+            : "h-8 w-8";
     return (
         <div className="flex items-center gap-2.5 select-none">
             <span
-                className={`flex items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 text-white shadow-md shadow-emerald-500/20 ring-1 ring-emerald-400/30 shrink-0 ${isSm ? "h-10 w-10" : "h-14 w-14"}`}
+                className={`flex items-center justify-center bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 text-white shadow-md shadow-emerald-500/20 ring-1 ring-emerald-400/30 shrink-0 ${badgeClass}`}
             >
-                <svg viewBox="0 0 24 24" className={isSm ? "h-6 w-6" : "h-8 w-8"} fill="none">
+                <svg viewBox="0 0 24 24" className={svgClass} fill="none">
                     <rect x="4" y="13" width="3.4" height="7" rx="0.8" fill="currentColor" opacity="0.75" />
                     <rect x="10.3" y="8" width="3.4" height="12" rx="0.8" fill="currentColor" opacity="0.9" />
                     <rect x="16.6" y="4" width="3.4" height="16" rx="0.8" fill="currentColor" />

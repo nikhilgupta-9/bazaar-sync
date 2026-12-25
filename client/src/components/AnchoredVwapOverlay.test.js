@@ -14,6 +14,18 @@ describe("AnchoredVwapOverlay math", () => {
         expect(findAnchorIndex(bars, "session")).toBe(1);
     });
 
+    it("anchors 1D/1W/1M session mode to current month open instead of single last bar", () => {
+        const dailyBars = [
+            { time: Date.parse("2026-11-30T00:00:00Z"), open: 100, high: 102, low: 98, close: 101, volume: 100 },
+            { time: Date.parse("2026-12-01T00:00:00Z"), open: 101, high: 105, low: 100, close: 104, volume: 120 },
+            { time: Date.parse("2026-12-10T00:00:00Z"), open: 104, high: 108, low: 103, close: 107, volume: 150 },
+            { time: Date.parse("2026-12-24T00:00:00Z"), open: 107, high: 110, low: 106, close: 109, volume: 130 },
+        ];
+        expect(findAnchorIndex(dailyBars, "session", "1D")).toBe(1);
+        expect(findAnchorIndex(dailyBars, "session", "1W")).toBe(1);
+        expect(findAnchorIndex(dailyBars, "session", "1M")).toBe(1);
+    });
+
     it("computes exact volume-weighted AVWAP and ±1 SD bands", () => {
         const res = computeAnchoredVwap(bars, 1, { source: "hlc3", stdevMult: 1 });
         expect(res.length).toBe(2);

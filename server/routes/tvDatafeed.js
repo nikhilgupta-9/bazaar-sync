@@ -1125,7 +1125,27 @@ router.get("/history", async (req, res) => {
                 return dayBase + anchorSec + Math.floor(sinceOpen / step) * step;
             });
         } else {
-            const daily = bucketize(raw.map((r) => ({ ...r, t: r.tday })), (t) => t);
+            const dailyRaw = bucketize(raw.map((r) => ({ ...r, t: r.tday })), (t) => t);
+            // Strip trailing duplicate holiday/weekend 1D clone bars (e.g. Christmas Dec 25 echoing Dec 24 OHLC)
+            const daily = [...dailyRaw];
+            while (daily.length >= 2) {
+                const last = daily[daily.length - 1];
+                const prev = daily[daily.length - 2];
+                const lastDow = new Date(last.time * 1000).getUTCDay();
+                const isExactClone =
+                    Math.abs(last.open - prev.open) < 0.001 &&
+                    Math.abs(last.high - prev.high) < 0.001 &&
+                    Math.abs(last.low - prev.low) < 0.001 &&
+                    Math.abs(last.close - prev.close) < 0.001;
+                const sameOrZeroVol =
+                    (Number(last.volume) || 0) === 0 ||
+                    Math.abs((Number(last.volume) || 0) - (Number(prev.volume) || 0)) < 0.001;
+                if (lastDow === 0 || lastDow === 6 || (isExactClone && sameOrZeroVol)) {
+                    daily.pop();
+                } else {
+                    break;
+                }
+            }
             const upperRes = resolution.toUpperCase();
             if (upperRes === "1D" || upperRes === "D") {
                 bars = daily;

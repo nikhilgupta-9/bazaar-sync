@@ -15,6 +15,8 @@
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiSettings, FiX } from "react-icons/fi";
 
+import { setOwnerBadges, clearOwnerBadges, getResolvedBadgeY, getBadgeRegistryVersion, hasOpenIframeDialog } from "./overlayBadgeRegistry";
+
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
 const PDH_PREFS_KEY = "bs_tv_pdh_pdl_prefs_v1";
@@ -251,6 +253,7 @@ export default function PdhPdlOverlay({
     const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
     const [legendPos, setLegendPos] = useState({ left: 10, top: 74 });
     const [dailyVersion, setDailyVersion] = useState(0);
+    const [dialogOpen, setDialogOpen] = useState(false);
 
     const settingsOpen = localSettingsOpen || settingsOpenExternal;
     const setSettingsOpen = (val) => {
@@ -328,11 +331,13 @@ export default function PdhPdlOverlay({
     }, [symbol, resolution, isDark, theme, open, hidden, stackIndex, prefs, dailyVersion]);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open) { clearOwnerBadges("pdh"); return; }
         let rafId = 0;
         let active = true;
         let cachedRect = null;
         let lastRectAt = 0;
+        let lastDialogAt = 0;
+        let lastDialogVal = false;
         let lastLegendLeft = -1;
         let lastLegendTop = -1;
 
@@ -347,6 +352,17 @@ export default function PdhPdlOverlay({
             if (!canvas || !hostEl || !containerEl || !chart) return;
             const iframe = containerEl.querySelector("iframe");
             if (!iframe) return;
+
+            if (nowTs - lastDialogAt > 180) {
+                lastDialogAt = nowTs;
+                const dOpen = hasOpenIframeDialog(iframe);
+                if (dOpen !== lastDialogVal) {
+                    lastDialogVal = dOpen;
+                    if (dOpen) clearOwnerBadges("pdh");
+                    setDialogOpen(dOpen);
+                }
+            }
+            if (lastDialogVal) return;
 
             let timeScale, panes, pane0, priceScale, pr;
             try {
@@ -405,6 +421,7 @@ export default function PdhPdlOverlay({
                 prefs.showDay ? 1 : 0, prefs.showWeek ? 1 : 0, prefs.showMonth ? 1 : 0,
                 prefs.showLabels ? 1 : 0, prefs.showPrices ? 1 : 0, prefs.lineWidth,
                 prefs.dayColor, prefs.weekColor, prefs.monthColor,
+                getBadgeRegistryVersion(),
             ].join("|");
 
             if (sig === sigRef.current) return;
@@ -434,7 +451,7 @@ export default function PdhPdlOverlay({
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, plotW, plotH);
 
-            if (hidden) return;
+            if (hidden) { clearOwnerBadges("pdh"); return; }
 
             // Prefer fetched exact 1D bars; anchor strictly to the chart's latest real trading session!
             const cleanSym = String(symbol || "").trim().toUpperCase();
@@ -442,7 +459,7 @@ export default function PdhPdlOverlay({
             const fallbackDaily = bars.map((b) => ({ ymd: istYmd(b.time), open: b.open, high: b.high, low: b.low, close: b.close }));
             const activeDayYmd = lastBar ? istYmd(lastBar.time) : null;
             const levels = computeHtfLevels([...fetchedDaily, ...fallbackDaily], { activeDayYmd });
-            if (!levels) return;
+            if (!levels) { clearOwnerBadges("pdh"); return; }
 
             // Find exact pixel X for the first visible bar on/after a given IST YYYY-MM-DD
             const findStartX = (startYmd) => {
@@ -532,20 +549,27 @@ export default function PdhPdlOverlay({
                 }
             }
 
-            // De-overlap closely spaced labels (e.g. PDH 25496 vs PWL 25456 when zoomed out).
-            labelItems.sort((a, b) => a.labelY - b.labelY);
-            const MIN_LABEL_GAP = 15;
-            for (let i = 1; i < labelItems.length; i++) {
-                if (labelItems[i].labelY - labelItems[i - 1].labelY < MIN_LABEL_GAP) {
-                    labelItems[i].labelY = labelItems[i - 1].labelY + MIN_LABEL_GAP;
-                }
-            }
+            // Register right-edge labels with shared coordinator so PDH/PDL, Auto Fib & AVWAP never collide!
+            setOwnerBadges(
+                "pdh",
+                labelItems.map((it) => ({ id: it.label, rawY: it.y, height: 15 })),
+                plotH
+            );
             for (const item of labelItems) {
+                const labelY = getResolvedBadgeY("pdh", item.label, item.y);
                 const tx = plotW - item.labelW + 2;
+                if (Math.abs(labelY - item.y) > 2) {
+                    ctx.strokeStyle = item.color;
+                    ctx.lineWidth = 0.75;
+                    ctx.beginPath();
+                    ctx.moveTo(tx - 10, item.y);
+                    ctx.lineTo(tx - 3, labelY);
+                    ctx.stroke();
+                }
                 ctx.fillStyle = palette.ui.tagBg;
-                ctx.fillRect(tx - 3, item.labelY - 7, item.labelW + 2, 14);
+                ctx.fillRect(tx - 3, labelY - 7, item.labelW + 2, 14);
                 ctx.fillStyle = item.color;
-                ctx.fillText(item.text, tx, item.labelY);
+                ctx.fillText(item.text, tx, labelY);
             }
 
             ctx.restore();
@@ -554,6 +578,7 @@ export default function PdhPdlOverlay({
         rafId = requestAnimationFrame(draw);
         return () => {
             active = false;
+            clearOwnerBadges("pdh");
             cancelAnimationFrame(rafId);
         };
     }, [open, hostRef, containerRef, getActiveChart, getLoadedBars, symbol, resolution, isDark, theme, hidden, stackIndex, prefs, dailyVersion]);
@@ -564,7 +589,7 @@ export default function PdhPdlOverlay({
     const activeTags = [prefs.showDay && "D", prefs.showWeek && "W", prefs.showMonth && "M"].filter(Boolean).join(" ");
 
     return (
-        <>
+        <div className={dialogOpen ? "hidden" : ""}>
             <canvas ref={canvasRef} className="pointer-events-none absolute z-[3]" aria-hidden="true" />
 
             {/* Minimal TradingView-style inline legend row */}
@@ -705,6 +730,6 @@ export default function PdhPdlOverlay({
                     </div>
                 </div>
             )}
-        </>
+        </div>
     );
 }
