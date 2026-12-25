@@ -38,6 +38,7 @@ import SymbolSearchModal from "./SymbolSearchModal";
 import OrderFlowFootprintChart from "./OrderFlowFootprintChart";
 import BigTradesOverlay from "./BigTradesOverlay";
 import FvgOverlay from "./FvgOverlay";
+import OrderBlocksOverlay from "./OrderBlocksOverlay";
 import MultiTimeframePanel from "./MultiTimeframePanel";
 import OrderFlowBadge from "./OrderFlowBadge";
 import OptionChainPopup from "./OptionChainPopup";
@@ -513,6 +514,7 @@ export default function TradingViewChart({
     const [candlesHidden, setCandlesHidden] = useState(() => !!persisted?.candlesHidden);
     const [footprintViewOpen, setFootprintViewOpen] = useState(false);
     const [fvgSettingsOpen, setFvgSettingsOpen] = useState(false);
+    const [obSettingsOpen, setObSettingsOpen] = useState(false);
     const [mtfPanelOpen, setMtfPanelOpen] = useState(() => !!persisted?.mtfPanelOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
     const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
@@ -569,20 +571,27 @@ export default function TradingViewChart({
     const [replayIdx, setReplayIdx] = useState(0);
     const [replayTotal, setReplayTotal] = useState(0);
 
+    const savePersistedNow = useCallback(
+        (studiesObj) => {
+            writePersistedTvState(storageKey, {
+                hasSaved: true,
+                indicatorIds: Object.keys(studiesObj).filter((id) => id !== "of_footprint"),
+                ofUserVolume,
+                footprintViewOpen: false,
+                mtfPanelOpen,
+                resolution: activeRes,
+                chartStyle: activeChartStyle,
+                candlesHidden,
+            });
+        },
+        [storageKey, ofUserVolume, mtfPanelOpen, activeRes, activeChartStyle, candlesHidden]
+    );
+
     useEffect(() => {
         activeStudiesRef.current = activeStudies;
         if (!studiesRestoredRef.current) return;
-        writePersistedTvState(storageKey, {
-            hasSaved: true,
-            indicatorIds: Object.keys(activeStudies).filter((id) => id !== "of_footprint"),
-            ofUserVolume,
-            footprintViewOpen: false,
-            mtfPanelOpen,
-            resolution: activeRes,
-            chartStyle: activeChartStyle,
-            candlesHidden,
-        });
-    }, [storageKey, activeStudies, ofUserVolume, footprintViewOpen, mtfPanelOpen, activeRes, activeChartStyle, candlesHidden]);
+        savePersistedNow(activeStudies);
+    }, [activeStudies, savePersistedNow]);
 
     const autoSaveLayoutNow = useCallback(() => {
         if (!restoreSavedLayout) return;
@@ -702,6 +711,10 @@ export default function TradingViewChart({
                     mapped.fvg = "bs_fvg_overlay";
                     continue;
                 }
+                if (id === "order_blocks") {
+                    mapped.order_blocks = "bs_ob_overlay";
+                    continue;
+                }
                 if (pendingRemovesRef.current.has(id)) continue;
                 if (eid != null && entityIds.has(eid)) {
                     mapped[id] = eid;
@@ -711,8 +724,8 @@ export default function TradingViewChart({
             // 2) Match any studies added directly from chart / saved layout by name.
             for (const st of list) {
                 const matchedId = matchStudyIdFromName(st?.name);
-                if (matchedId === "fvg") {
-                    // Remove legacy native line-plot FVG study; FvgOverlay renders shaded zones.
+                if (matchedId === "fvg" || matchedId === "order_blocks") {
+                    // Remove legacy native line-plot FVG/OB studies; overlays render clean shaded zones.
                     if (st.id != null && typeof chart.removeEntity === "function") {
                         try { chart.removeEntity(st.id); } catch { /* safe */ }
                     }
@@ -745,12 +758,14 @@ export default function TradingViewChart({
             if (activeStudiesRef.current[indicator.id] != null || pendingAddsRef.current.has(indicator.id)) {
                 return;
             }
-            // Render Fair Value Gap (FVG) as crisp translucent shaded rectangles via FvgOverlay
-            // instead of TradingView's jagged native line-plot study.
-            if (indicator.id === "fvg") {
-                const next = { ...activeStudiesRef.current, fvg: "bs_fvg_overlay" };
+            // Render FVG & Order Blocks as crisp 60fps translucent shaded overlays
+            // instead of TradingView's jagged native line-plot studies.
+            if (indicator.id === "fvg" || indicator.id === "order_blocks") {
+                const sentinel = indicator.id === "fvg" ? "bs_fvg_overlay" : "bs_ob_overlay";
+                const next = { ...activeStudiesRef.current, [indicator.id]: sentinel };
                 activeStudiesRef.current = next;
                 setActiveStudies(next);
+                savePersistedNow(next);
                 return;
             }
             const chart = getActiveChart();
@@ -782,6 +797,7 @@ export default function TradingViewChart({
                 const next = { ...activeStudiesRef.current, [indicator.id]: createdId };
                 activeStudiesRef.current = next;
                 setActiveStudies(next);
+                savePersistedNow(next);
             };
             const handleFail = (err) => {
                 pendingAddsRef.current.delete(indicator.id);
@@ -812,7 +828,7 @@ export default function TradingViewChart({
             if (chart && typeof chart.removeEntity === "function") {
                 const idsToRemove = new Set();
                 const trackedId = activeStudiesRef.current[id];
-                if (trackedId != null && trackedId !== "bs_fvg_overlay") idsToRemove.add(trackedId);
+                if (trackedId != null && trackedId !== "bs_fvg_overlay" && trackedId !== "bs_ob_overlay") idsToRemove.add(trackedId);
                 if (typeof chart.getAllStudies === "function") {
                     try {
                         for (const st of chart.getAllStudies() || []) {
@@ -837,12 +853,16 @@ export default function TradingViewChart({
             delete next[id];
             activeStudiesRef.current = next;
             setActiveStudies(next);
+            savePersistedNow(next);
 
             if (id === "of_footprint") {
                 setFootprintViewOpen(false);
             }
             if (id === "fvg") {
                 setFvgSettingsOpen(false);
+            }
+            if (id === "order_blocks") {
+                setObSettingsOpen(false);
             }
             if (id === "volume_bars") {
                 setOfUserVolume(false);
@@ -871,9 +891,21 @@ export default function TradingViewChart({
                     const next = { ...activeStudiesRef.current, fvg: "bs_fvg_overlay" };
                     activeStudiesRef.current = next;
                     setActiveStudies(next);
+                    savePersistedNow(next);
                 }
                 setIndicatorsOpen(false);
                 setFvgSettingsOpen(true);
+                return;
+            }
+            if (id === "order_blocks") {
+                if (activeStudiesRef.current.order_blocks == null) {
+                    const next = { ...activeStudiesRef.current, order_blocks: "bs_ob_overlay" };
+                    activeStudiesRef.current = next;
+                    setActiveStudies(next);
+                    savePersistedNow(next);
+                }
+                setIndicatorsOpen(false);
+                setObSettingsOpen(true);
                 return;
             }
             const chart = getActiveChart();
@@ -1543,14 +1575,12 @@ export default function TradingViewChart({
                             stripAutoFootprintStudies(chart);
                             setFootprintViewOpen(false);
                             const existing = syncStudiesFromChart(chart) || {};
-                            if (savedLayout) {
-                                studiesRestoredRef.current = true;
-                                return;
-                            }
+                            // ALWAYS restore persisted indicatorIds (including custom overlays like FVG & Order Blocks
+                            // AND any native indicator missing from TradingView's savedLayout snapshot!).
                             const savedIds = persistedRef.current?.hasSaved && Array.isArray(persistedRef.current.indicatorIds)
                                 ? persistedRef.current.indicatorIds
                                 : null;
-                            if (!savedIds) {
+                            if (!savedIds || !savedIds.length) {
                                 studiesRestoredRef.current = true;
                                 return;
                             }
@@ -1565,6 +1595,10 @@ export default function TradingViewChart({
                             const promises = pending.map((id) => {
                                 if (id === "fvg") {
                                     restoredMap.fvg = "bs_fvg_overlay";
+                                    return Promise.resolve();
+                                }
+                                if (id === "order_blocks") {
+                                    restoredMap.order_blocks = "bs_ob_overlay";
                                     return Promise.resolve();
                                 }
                                 const spec =
@@ -2416,6 +2450,21 @@ export default function TradingViewChart({
                     settingsOpenExternal={fvgSettingsOpen}
                     onSettingsOpenChange={setFvgSettingsOpen}
                     onClose={() => handleRemoveIndicator("fvg")}
+                />
+                <OrderBlocksOverlay
+                    open={activeStudies.order_blocks != null && !footprintViewOpen}
+                    hostRef={chartHostRef}
+                    containerRef={containerRef}
+                    getActiveChart={getActiveChart}
+                    getLoadedBars={() => loadedBarsRef.current}
+                    symbol={cleanSymbol}
+                    resolution={normalizedInterval}
+                    isDark={isDark}
+                    theme={theme}
+                    stackIndex={activeStudies.fvg != null ? 1 : 0}
+                    settingsOpenExternal={obSettingsOpen}
+                    onSettingsOpenChange={setObSettingsOpen}
+                    onClose={() => handleRemoveIndicator("order_blocks")}
                 />
                 {footprintViewOpen && (
                     /* Full takeover — the native TradingView chart (candles, its own
