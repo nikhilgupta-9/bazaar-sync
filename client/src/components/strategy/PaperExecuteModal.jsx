@@ -111,7 +111,7 @@ export default function PaperExecuteModal({ isOpen, onClose, symbol, legs, lotSi
                                                 {leg.action.toUpperCase()}
                                             </span>
                                             <span className="font-semibold text-gray-800 dark:text-gray-200">
-                                                {leg.strike} {leg.type}
+                                                {leg.type === "FUT" ? "FUT" : `${leg.strike} ${leg.type}`}
                                             </span>
                                             <span className="text-gray-400">({leg.expiry})</span>
                                         </div>
@@ -185,22 +185,36 @@ export default function PaperExecuteModal({ isOpen, onClose, symbol, legs, lotSi
                     </div>
                 ) : (
                     <div className="mt-4 space-y-4">
-                        <div className="rounded-xl bg-emerald-50 p-4 border border-emerald-200 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-900 dark:text-emerald-300">
-                            <div className="font-bold text-sm mb-1">Orders Submitted!</div>
-                            <div className="text-xs">
-                                Successfully executed {result.successes.length} of {legs.length} orders in your virtual paper wallet.
+                        {result.successes.length > 0 ? (
+                            <div className="rounded-xl bg-emerald-50 p-4 border border-emerald-200 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-900 dark:text-emerald-300">
+                                <div className="font-bold text-sm mb-1">Orders Submitted!</div>
+                                <div className="text-xs">
+                                    Successfully executed {result.successes.length} of {legs.length} order{legs.length === 1 ? "" : "s"} in your virtual paper wallet.
+                                </div>
                             </div>
-                        </div>
+                        ) : (
+                            <div className="rounded-xl bg-rose-50 p-4 border border-rose-200 text-rose-900 dark:bg-rose-950/30 dark:border-rose-900 dark:text-rose-300">
+                                <div className="font-bold text-sm mb-1">Order Execution Failed</div>
+                                <div className="text-xs">
+                                    0 of {legs.length} order{legs.length === 1 ? "" : "s"} were executed. Please review the error below.
+                                </div>
+                            </div>
+                        )}
 
                         {result.failures.length > 0 && (
                             <div className="rounded-xl bg-rose-50 p-3 border border-rose-200 text-xs text-rose-800 dark:bg-rose-950/30 dark:border-rose-900 dark:text-rose-300">
-                                <div className="font-bold mb-1">Failed legs ({result.failures.length}):</div>
+                                <div className="font-bold mb-1">Failed ({result.failures.length}):</div>
                                 <ul className="list-disc pl-4 space-y-0.5">
-                                    {result.failures.map((f, i) => (
-                                        <li key={i}>
-                                            {f.leg.strike} {f.leg.type} ({f.leg.action.toUpperCase()}): {f.error}
-                                        </li>
-                                    ))}
+                                    {result.failures.map((f, i) => {
+                                        const label = f.leg?.label || (f.leg?.type === "FUT"
+                                            ? `FUT (${String(f.leg?.action || "").toUpperCase()})`
+                                            : `${f.leg?.strike ?? ""} ${f.leg?.type ?? ""} (${String(f.leg?.action || "").toUpperCase()})`.trim());
+                                        return (
+                                            <li key={i}>
+                                                {label}: {f.error}
+                                            </li>
+                                        );
+                                    })}
                                 </ul>
                             </div>
                         )}

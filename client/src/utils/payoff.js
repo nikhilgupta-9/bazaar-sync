@@ -161,37 +161,46 @@ export function computeMaxProfitLoss(legs, curve) {
     const minPnl = Math.round(Math.min(...curve.map((p) => p.pnl)) * 100) / 100;
 
     // Asymptotic slopes:
-    // Upside (spot -> +inf): only CE legs are ITM
-    // Downside (spot -> 0): only PE legs are ITM
+    // Upside (spot -> +inf): only CE/FUT legs scale unboundedly
+    // Downside (spot -> 0): PE legs pay off linearly to 0; long FUT loses down to price=0
     let netCallSlope = 0;
     let netPutSlope = 0;
+    let hasFut = false;
 
     for (const leg of legs) {
         const mult = legMultiplier(leg);
         const sign = leg.action === "buy" ? 1 : -1;
-        if (leg.type === "CE" || leg.type === "FUT") {
-            // A future's value AT price IS the price — as price -> +inf its
-            // P&L is unbounded exactly like a call's upside, and as price ->
-            // 0 it's bounded (floor at -premium*mult for a long, or
-            // +premium*mult for a short) exactly like a call's downside is
-            // bounded at its intrinsic floor of 0. Same classification bucket.
+        if (leg.type === "FUT") {
+            hasFut = true;
+            netCallSlope += sign * mult;
+        } else if (leg.type === "CE") {
             netCallSlope += sign * mult;
         } else if (leg.type === "PE") {
             netPutSlope += sign * mult;
         }
     }
 
-    // If netCallSlope > 0: unbounded upside profit (e.g. Long Call)
-    // If netPutSlope > 0: unbounded downside profit (e.g. Long Put, practically capped at 0 spot but standardly huge)
+    // If netCallSlope > 0: unbounded upside profit (e.g. Long Call / Long Future)
+    // If netPutSlope > 0: unbounded downside profit (standard convention)
     const isProfitUnlimited = netCallSlope > 0 || netPutSlope > 0;
 
-    // If netCallSlope < 0: unbounded upside loss (e.g. Short Call)
+    // If netCallSlope < 0: unbounded upside loss (e.g. Short Call / Short Future)
     // If netPutSlope < 0: unbounded downside loss (e.g. Short Put)
     const isLossUnlimited = netCallSlope < 0 || netPutSlope < 0;
 
+    // When a Long Future (or Covered Call) caps downside only at spot=0,
+    // the chart's -10% edge drastically understates real Max Loss.
+    // Evaluate exact payoff at spot=0 so Risk:Reward isn't misleading.
+    let trueMinPnl = minPnl;
+    if (!isLossUnlimited && hasFut && netCallSlope >= 0) {
+        const evalExp = evaluationExpiryOf(legs);
+        const atZero = Math.round(totalPayoffAtPrice(legs, 0, evalExp) * 100) / 100;
+        if (atZero < trueMinPnl) trueMinPnl = atZero;
+    }
+
     return {
         maxProfit: isProfitUnlimited ? "Unlimited" : maxPnl,
-        maxLoss: isLossUnlimited ? "Unlimited" : minPnl,
+        maxLoss: isLossUnlimited ? "Unlimited" : trueMinPnl,
     };
 }
 
@@ -480,8 +489,9 @@ export function computeMarginDetails(legs, spot, symbol, options = {}) {
                     const nakedForPair = notional * pairLots * totalPct;
                     if (isSameExpiry) {
                         if (isDebitSpread) {
-                            // Debit spread: covered by long leg, nominal execution margin buffer ~1.5% of notional
-                            pairMargin = notional * pairLots * 0.015;
+                            // Debit spread: max loss is strictly capped at the net debit paid,
+                            // so no additional SPAN/exposure margin is blocked beyond fundsRequired.
+                            pairMargin = 0;
                         } else {
                             // Credit spread: Strike Difference * lotSize + base buffer (~1.2% of notional)
                             const spreadLoss = strikeDiff * lotSize * pairLots;
@@ -583,8 +593,11 @@ export function computeNetGreeks(legs) {
         (net, leg) => {
             const sign = leg.action === "buy" ? 1 : -1;
             const mult = legMultiplier(leg);
+            // Futures always carry unit positive underlying delta; `sign` applies Buy/Sell.
+            // Guard protects against any legacy saved FUT leg carrying delta=-1.
+            const deltaUnit = leg.type === "FUT" ? 1 : (leg.delta ?? 0);
             return {
-                delta: net.delta + sign * (leg.delta ?? 0) * mult,
+                delta: net.delta + sign * deltaUnit * mult,
                 gamma: net.gamma + sign * (leg.gamma ?? 0) * mult,
                 theta: net.theta + sign * (leg.theta ?? 0) * mult,
                 vega: net.vega + sign * (leg.vega ?? 0) * mult,

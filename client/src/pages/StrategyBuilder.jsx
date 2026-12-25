@@ -551,7 +551,9 @@ export default function StrategyBuilder() {
                     qty: 1,
                     lotSize: data?.lotSize || 1,
                     iv: null,
-                    delta: action === "buy" ? 1 : -1,
+                    // Unsigned by action — computeNetGreeks() applies +1 for buy / -1 for sell,
+                    // and toggleLegSide() flips leg.action without rewriting delta.
+                    delta: 1,
                     gamma: 0,
                     theta: 0,
                     vega: 0,
@@ -639,6 +641,15 @@ export default function StrategyBuilder() {
     const [overallSlTg, setOverallSlTg] = useState({ sl: "", tg: "" });
     const overallAlertedRef = useRef(null);
 
+    useEffect(() => {
+        if (!overallSlTgOpen) return;
+        const onKey = (e) => {
+            if (e.key === "Escape") setOverallSlTgOpen(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [overallSlTgOpen]);
+
     const orderedLegs = useMemo(() => (legsTopFirst ? legs : [...legs].reverse()), [legs, legsTopFirst]);
 
     // Positions table checkbox — doesn't delete the leg, just excludes it
@@ -664,7 +675,8 @@ export default function StrategyBuilder() {
         setLegs((prev) => prev.map((l) => ({ ...l, qty: n })));
     }
     const commonLots = legs.length && legs.every((l) => l.qty === legs[0].qty) ? legs[0].qty : null;
-    const totalLots = legs.reduce((sum, l) => sum + l.qty, 0);
+    const activeLegs = useMemo(() => legs.filter((l) => l.active !== false), [legs]);
+    const totalLots = activeLegs.reduce((sum, l) => sum + l.qty, 0);
 
     // Looks up the rows for whichever expiry a leg actually belongs to —
     // reuses the already-loaded chain if it's the same expiry being viewed,
@@ -688,10 +700,19 @@ export default function StrategyBuilder() {
             return;
         }
         const rows = await rowsForExpiry(newExpiry);
+        if (newExpiry !== data?.selectedExpiry) {
+            setExpiryRowsCache((prev) => {
+                const next = new Map(prev);
+                const byStrike = new Map();
+                for (const r of rows) byStrike.set(Number(r.strike), r);
+                next.set(newExpiry, byStrike);
+                return next;
+            });
+        }
         const row = rows.find((r) => r.strike === leg.strike);
         const side = row && (leg.type === "CE" ? row.ce : row.pe);
         if (!side || side.ltp == null) return; // strike doesn't trade at that expiry — leave leg unchanged
-        updateLeg(id, { expiry: newExpiry, premium: side.ltp, iv: side.iv, delta: side.delta, gamma: side.gamma, theta: side.theta, vega: side.vega });
+        updateLeg(id, { expiry: newExpiry, premium: side.ltp, ltpOverride: null, iv: side.iv, delta: side.delta, gamma: side.gamma, theta: side.theta, vega: side.vega });
     }
 
     async function rollLegStrike(id, direction) {
@@ -704,7 +725,7 @@ export default function StrategyBuilder() {
         const nextRow = sorted[idx + direction];
         const side = nextRow && (leg.type === "CE" ? nextRow.ce : nextRow.pe);
         if (!side || side.ltp == null) return; // no adjacent strike in that direction
-        updateLeg(id, { strike: nextRow.strike, premium: side.ltp, iv: side.iv, delta: side.delta, gamma: side.gamma, theta: side.theta, vega: side.vega });
+        updateLeg(id, { strike: nextRow.strike, premium: side.ltp, ltpOverride: null, iv: side.iv, delta: side.delta, gamma: side.gamma, theta: side.theta, vega: side.vega });
     }
 
     // Re-bases the entry price to the current LTP (zeroes out this leg's
@@ -908,41 +929,51 @@ export default function StrategyBuilder() {
         [futuresList, data?.futurePrice]
     );
 
+    const [expiryRowsCache, setExpiryRowsCache] = useState(() => new Map());
+
+    const rowForLeg = useCallback((leg) => {
+        if (!leg || leg.type === "FUT") return null;
+        if (!leg.expiry || leg.expiry === data?.selectedExpiry) {
+            return rowByStrike.get(leg.strike) || null;
+        }
+        const cached = expiryRowsCache.get(leg.expiry);
+        return cached ? (cached.get(Number(leg.strike)) || null) : null;
+    }, [data?.selectedExpiry, rowByStrike, expiryRowsCache]);
+
     const legLivePnl = useCallback((leg) => {
-        const row = rowByStrike.get(leg.strike);
+        const row = rowForLeg(leg);
         const liveLtp = leg.type === "FUT"
             ? (futureLegLtp(leg) ?? leg.premium)
-            : (row ? (leg.type === "CE" ? row.ce.ltp : row.pe.ltp) : null);
+            : (row ? (leg.type === "CE" ? row.ce.ltp : row.pe.ltp) : leg.premium);
         const currentLtp = leg.ltpOverride ?? liveLtp;
         if (currentLtp == null) return null;
         const diff = leg.action === "buy" ? currentLtp - leg.premium : leg.premium - currentLtp;
         return diff * legMultiplier(leg);
-    }, [rowByStrike, futureLegLtp]);
+    }, [rowForLeg, futureLegLtp]);
 
     // Same current-LTP resolution as legLivePnl above, but returning the raw
     // price itself (not a P&L) — the SL/TG watch below needs the actual
     // price to compare against slPrice/tgPrice, same convention as
     // Simulator.jsx's `slTgCrossing`.
     const legLiveLtp = useCallback((leg) => {
-        const row = rowByStrike.get(leg.strike);
+        const row = rowForLeg(leg);
         const liveLtp = leg.type === "FUT"
             ? (futureLegLtp(leg) ?? leg.premium)
-            : (row ? (leg.type === "CE" ? row.ce.ltp : row.pe.ltp) : null);
+            : (row ? (leg.type === "CE" ? row.ce.ltp : row.pe.ltp) : leg.premium);
         return leg.ltpOverride ?? liveLtp;
-    }, [rowByStrike, futureLegLtp]);
+    }, [rowForLeg, futureLegLtp]);
 
-    // Combined live P&L across all legs, for the Strategy Chart tab's
-    // session trend line — null until every leg's current LTP is known.
+    // Combined live P&L across ACTIVE (checked) legs, matching Margin/Greeks/POP/Payoff.
     const totalLivePnl = useMemo(() => {
-        if (!legs.length) return null;
+        if (!activeLegs.length) return null;
         let sum = 0;
-        for (const leg of legs) {
+        for (const leg of activeLegs) {
             const v = legLivePnl(leg);
             if (v == null) return null;
             sum += v;
         }
         return sum;
-    }, [legs, legLivePnl]);
+    }, [activeLegs, legLivePnl]);
 
     // Overall SL/TG watch — fires once per (sl, tg) pair when totalLivePnl
     // crosses either threshold, same "alert only" convention as the per-leg
@@ -966,12 +997,9 @@ export default function StrategyBuilder() {
         }
     }, [totalLivePnl, overallSlTg]);
 
-    // Legs the Positions table checkbox has left checked — the payoff curve,
-    // Greeks, POP, and max-profit/loss below are recalculated from only
-    // these, so unchecking a leg removes it from every metric without
-    // deleting the row (see toggleLegActive). Live P&L per row/total stays
-    // based on ALL legs, same convention as Simulator.jsx.
-    const activeLegs = useMemo(() => legs.filter((l) => l.active !== false), [legs]);
+    // Legs the Positions table checkbox has left checked — payoff curve,
+    // Greeks, POP, max-profit/loss, what-if simulator, P&L KPI, Qty, and Paper
+    // Execute all use `activeLegs` (declared above near totalLots).
 
     // Exchange margin from NSE's SPAN file (server-side). While a quote is pending or SPAN
     // can't price the legs, the payoff.js estimate below is shown instead, labelled "Estimate".
@@ -1088,33 +1116,34 @@ export default function StrategyBuilder() {
     // snapshot fall back to intrinsic value (no time value) rather than being
     // silently dropped from the total.
     const whatIfResult = useMemo(() => {
-        if (!payoffSettingsOpen || !legs.length || !data?.spotPrice) return null;
-        const evaluationExpiry = evaluationExpiryOf(legs) || data.selectedExpiry;
+        if (!payoffSettingsOpen || !activeLegs.length || !data?.spotPrice) return null;
+        const evaluationExpiry = evaluationExpiryOf(activeLegs) || data.selectedExpiry;
         const simSpot = data.spotPrice * (1 + whatIfSpotPct / 100);
         const baseMs = dataLoadedAt || staleNow || 0;
         const simMs = baseMs + whatIfDaysForward * 24 * 60 * 60 * 1000;
 
         let pnl = 0;
-        for (const leg of legs) {
-            const t = Math.max(
-                yearsToExpiry(leg.expiry || evaluationExpiry, simMs),
-                1 / (365 * 24 * 4) // floor at 15 minutes, matches blackScholes.js's own convention
-            );
+        for (const leg of activeLegs) {
             let theoPrice;
-            if (leg.iv != null) {
-                const vol = Math.max(0.01, (leg.iv + whatIfIvShift) / 100);
-                theoPrice = bsPrice({ spot: simSpot, strike: leg.strike, t, vol, right: leg.type });
+            if (leg.type === "FUT") {
+                // Futures track the simulated spot linearly — never put intrinsic value!
+                theoPrice = simSpot;
             } else {
-                theoPrice = Math.max(0, leg.type === "CE" ? simSpot - leg.strike : leg.strike - simSpot);
+                const t = Math.max(
+                    yearsToExpiry(leg.expiry || evaluationExpiry, simMs),
+                    1 / (365 * 24 * 4) // floor at 15 minutes, matches blackScholes.js's own convention
+                );
+                if (leg.iv != null) {
+                    const vol = Math.max(0.01, (leg.iv + whatIfIvShift) / 100);
+                    theoPrice = bsPrice({ spot: simSpot, strike: leg.strike, t, vol, right: leg.type });
+                } else {
+                    theoPrice = Math.max(0, leg.type === "CE" ? simSpot - leg.strike : leg.strike - simSpot);
+                }
             }
-            // qty * lotSize (legMultiplier), never qty alone — every other
-            // P&L number on this page already does; this what-if readout was
-            // the last spot still missing the lot-size multiplier (so it was
-            // understating P&L ~50-75x for index options).
             pnl += (leg.action === "buy" ? theoPrice - leg.premium : leg.premium - theoPrice) * legMultiplier(leg);
         }
         return { simSpot, pnl };
-    }, [payoffSettingsOpen, legs, data, whatIfSpotPct, whatIfDaysForward, whatIfIvShift, dataLoadedAt, staleNow]);
+    }, [payoffSettingsOpen, activeLegs, data, whatIfSpotPct, whatIfDaysForward, whatIfIvShift, dataLoadedAt, staleNow]);
 
     const daysToExpiry = data?.selectedExpiry ? Math.max(1, daysUntilExpiry(data.selectedExpiry)) : 30;
 
@@ -2329,12 +2358,11 @@ export default function StrategyBuilder() {
                                                     breakevens.map((be, idx) => {
                                                         const pct = data?.spotPrice ? ((be - data.spotPrice) / data.spotPrice) * 100 : null;
                                                         return (
-                                                            <div key={idx} className="flex items-center gap-1 font-mono">
-                                                                {idx > 0 && <span className="text-gray-400 font-normal">-</span>}
+                                                            <div key={idx} className="flex items-center gap-1 font-mono whitespace-nowrap">
                                                                 <span>{Math.round(be).toLocaleString("en-IN")}</span>
                                                                 {pct != null && (
                                                                     <span className="text-label font-normal text-fg-muted">
-                                                                        ({pct >= 0 ? "" : ""}{pct.toFixed(pct < 0 ? 1 : 2)}%)
+                                                                        ({pct >= 0 ? "+" : ""}{pct.toFixed(pct < 0 ? 1 : 2)}%)
                                                                     </span>
                                                                 )}
                                                             </div>
@@ -2714,7 +2742,7 @@ export default function StrategyBuilder() {
                                                                     value={leg.premium}
                                                                     onChange={(e) => updateLeg(leg.id, { premium: Math.max(0, Number(e.target.value) || 0) })}
                                                                     title="Entry price — editable"
-                                                                    className="w-14 rounded-[5px] border border-line bg-surface-muted px-1.5 py-1 text-right tabular-nums text-gray-800 dark:text-gray-200 focus:border-blue-600 dark:border-blue-400 outline-none text-xs font-semibold"
+                                                                    className="w-24 rounded-[5px] border border-line bg-surface-muted px-1.5 py-1 text-right tabular-nums text-gray-800 dark:text-gray-200 focus:border-blue-600 dark:border-blue-400 outline-none text-xs font-semibold"
                                                                 />
                                                             </td>
                                                             <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-right">
@@ -2725,7 +2753,7 @@ export default function StrategyBuilder() {
                                                                     value={currentLtp ?? ""}
                                                                     onChange={(e) => updateLeg(leg.id, { ltpOverride: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0) })}
                                                                     title="LTP — editable"
-                                                                    className={`w-14 rounded-[5px] border px-1.5 py-1 text-right tabular-nums outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-semibold ${leg.ltpOverride != null ? "border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-fg" : "border-line bg-surface-muted text-fg"}`}
+                                                                    className={`w-24 rounded-[5px] border px-1.5 py-1 text-right tabular-nums outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-semibold ${leg.ltpOverride != null ? "border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-fg" : "border-line bg-surface-muted text-fg"}`}
                                                                 />
                                                             </td>
                                                             <td className={`px-1.5 sm:px-2 py-1.5 sm:py-2 text-right font-bold tabular-nums text-xs ${livePnl != null && livePnl < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
@@ -2978,7 +3006,7 @@ export default function StrategyBuilder() {
                     isOpen={paperExecuteOpen}
                     onClose={() => setPaperExecuteOpen(false)}
                     symbol={symbol}
-                    legs={legs}
+                    legs={activeLegs}
                     lotSize={data?.lotSize}
                     requiredFunds={fundsRequired}
                     requiredMargin={estMargin}

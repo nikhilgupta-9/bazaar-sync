@@ -318,4 +318,38 @@ describe("computePOP (Probability of Profit)", () => {
     });
 });
 
+describe("FUT and debit spread pro-trader regressions", () => {
+    it("gives negative delta for short FUT even with legacy delta=-1", () => {
+        const shortFut = [leg({ action: "sell", type: "FUT", strike: 25000, premium: 25000, qty: 1, lotSize: 65, delta: -1 })];
+        expect(computeNetGreeks(shortFut).delta).toBe(-65);
+
+        const shortFutUnsigned = [leg({ action: "sell", type: "FUT", strike: 25000, premium: 25000, qty: 1, lotSize: 65, delta: 1 })];
+        expect(computeNetGreeks(shortFutUnsigned).delta).toBe(-65);
+
+        const longFut = [leg({ action: "buy", type: "FUT", strike: 25000, premium: 25000, qty: 1, lotSize: 65, delta: 1 })];
+        expect(computeNetGreeks(longFut).delta).toBe(65);
+    });
+
+    it("computes Covered Call max loss down to spot=0 instead of -10% chart edge", () => {
+        const coveredCall = [
+            leg({ action: "buy", type: "FUT", strike: 25000, premium: 25000, qty: 1, lotSize: 65, delta: 1, expiry: "2026-12-29" }),
+            leg({ action: "sell", type: "CE", strike: 25200, premium: 100, qty: 1, lotSize: 65, delta: 0.4, expiry: "2026-12-29" }),
+        ];
+        const curve = computePayoffCurve(coveredCall, { minPrice: 22500, maxPrice: 27500, steps: 100 });
+        const { maxProfit, maxLoss } = computeMaxProfitLoss(coveredCall, curve);
+        expect(maxProfit).toBe((200 + 100) * 65);
+        expect(maxLoss).toBe((-25000 + 100) * 65);
+    });
+
+    it("sets heuristic margin of same-expiry NSE debit spread to 0 (fundsRequired = net debit)", () => {
+        const debitSpread = [
+            leg({ action: "buy", type: "CE", strike: 25000, premium: 200, qty: 1, lotSize: 65, expiry: "2026-12-29" }),
+            leg({ action: "sell", type: "CE", strike: 25200, premium: 100, qty: 1, lotSize: 65, expiry: "2026-12-29" }),
+        ];
+        const m = computeMarginDetails(debitSpread, 25000, "NIFTY");
+        expect(m.estMargin).toBe(0);
+        expect(m.fundsRequired).toBe(100 * 65);
+    });
+});
+
 

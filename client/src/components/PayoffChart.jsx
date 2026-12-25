@@ -439,10 +439,10 @@ export default function PayoffChart({
                             together, and both rows clear the Spot label above them. */}
                         {showSd && expectedMove && (
                             <>
-                                <ReferenceLine yAxisId="pnl" x={expectedMove.minus2sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "-2SD", position: "insideTopLeft", offset: 8, fill: textColor, fontSize: 10, fontWeight: 700 }} />
-                                <ReferenceLine yAxisId="pnl" x={expectedMove.minus1sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "-1SD", position: "insideTopLeft", offset: 22, fill: textColor, fontSize: 10, fontWeight: 700 }} />
-                                <ReferenceLine yAxisId="pnl" x={expectedMove.plus1sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "+1SD", position: "insideTopRight", offset: 22, fill: textColor, fontSize: 10, fontWeight: 700 }} />
-                                <ReferenceLine yAxisId="pnl" x={expectedMove.plus2sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "+2SD", position: "insideTopRight", offset: 8, fill: textColor, fontSize: 10, fontWeight: 700 }} />
+                                <ReferenceLine yAxisId="pnl" x={expectedMove.minus2sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "-2SD", position: "insideTopLeft", offset: 6, dy: 2, fill: textColor, fontSize: 10, fontWeight: 700 }} />
+                                <ReferenceLine yAxisId="pnl" x={expectedMove.minus1sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "-1SD", position: "insideTopLeft", offset: 6, dy: 16, fill: textColor, fontSize: 10, fontWeight: 700 }} />
+                                <ReferenceLine yAxisId="pnl" x={expectedMove.plus1sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "+1SD", position: "insideTopRight", offset: 6, dy: 30, fill: textColor, fontSize: 10, fontWeight: 700 }} />
+                                <ReferenceLine yAxisId="pnl" x={expectedMove.plus2sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "+2SD", position: "insideTopRight", offset: 6, dy: 2, fill: textColor, fontSize: 10, fontWeight: 700 }} />
                             </>
                         )}
 

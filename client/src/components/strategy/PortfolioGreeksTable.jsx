@@ -41,8 +41,11 @@ export default function PortfolioGreeksTable({ legs, netGreeks }) {
             <tbody className="divide-y divide-gray-200 dark:divide-white/5">
                 {legs.map((leg) => {
                     const qty = leg.qty * (leg.lotSize || 1);
+                    const sign = leg.action === "buy" ? 1 : -1;
+                    const fmtSigned = (v, d = 3) => (v == null || Number.isNaN(Number(v)) ? "-" : (sign * Number(v)).toFixed(d));
+                    const isMuted = leg.active === false;
                     return (
-                        <tr key={leg.id} className="hover:bg-gray-50/40 dark:hover:bg-white/5 transition-colors">
+                        <tr key={leg.id} className={`hover:bg-gray-50/40 dark:hover:bg-white/5 transition-colors ${isMuted ? "opacity-45 line-through" : ""}`}>
                             <td className="px-2 py-2.5 text-center">
                                 <span className={`inline-block w-5 text-center rounded text-[0.625rem] font-black text-white ${leg.action === "buy" ? "bg-emerald-600" : "bg-rose-600"}`}>
                                     {leg.action === "buy" ? "B" : "S"}
@@ -56,10 +59,10 @@ export default function PortfolioGreeksTable({ legs, netGreeks }) {
                                 <span className={leg.type === "CE" ? "text-emerald-600 dark:text-emerald-400" : leg.type === "PE" ? "text-purple-600 dark:text-purple-400" : "text-amber-700 dark:text-amber-400"}>{leg.type}</span>
                             </td>
                             <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{leg.iv != null ? `${leg.iv}%` : "-"}</td>
-                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{leg.delta ?? "-"}</td>
-                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{leg.theta ?? "-"}</td>
-                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{leg.gamma ?? "-"}</td>
-                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{leg.vega ?? "-"}</td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{fmtSigned(leg.delta, 3)}</td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{fmtSigned(leg.theta, 2)}</td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{fmtSigned(leg.gamma, 6)}</td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600 dark:text-gray-400 font-mono">{fmtSigned(leg.vega, 2)}</td>
                         </tr>
                     );
                 })}
