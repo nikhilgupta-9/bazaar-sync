@@ -5,24 +5,27 @@
 //
 // Rules implemented directly from user's flowchart:
 //   1. Every Tuesday 3:30 PM IST (entry snapshot ~15:25–15:30):
-//        - SELL 1 lot CE (~0.30 Delta, near weekly expiry)
-//        - SELL 1 lot PE (~-0.30 Delta, near weekly expiry)
-//        - BUY  1 lot CE (~0.30 Delta, next/far hedge expiry)
-//        - BUY  1 lot PE (~-0.30 Delta, next/far hedge expiry)
-//   2. Monitor SELL legs:
+//        - SELL 1 lot CE (~0.30 Delta, NEXT TUESDAY expiry)
+//        - SELL 1 lot PE (~-0.30 Delta, NEXT TUESDAY expiry)
+//        - BUY  1 lot CE (~0.30 Delta, MONTH LAST expiry — No Target / SL)
+//        - BUY  1 lot PE (~-0.30 Delta, MONTH LAST expiry — No Target / SL)
+//   2. Monitor both SELL legs continuously:
 //        - When ANY sell leg decays >= 50% (ltp <= 0.50 * entryPrice):
-//            * Book profit on that decayed sell leg
+//            * BUY BACK decayed sell leg & book profit
 //            * Read opposite active sell leg's current premium (oppLtp)
 //            * Target new sell premium = 50% of oppLtp
-//            * Try SELL 2 lots @ ~50% oppLtp + BUY 2 lots ₹5–₹10 OTM hedge
-//            * Check total strategy margin <= capitalCap (default ₹4,00,000)
-//                - If <= ₹4L -> EXECUTE 2-lot adjustment
-//                - If >  ₹4L -> FALLBACK: SELL 1 lot @ oppLtp + BUY 1 lot ₹5–₹10 OTM hedge
-//                               check total margin <= ₹4L -> EXECUTE
-//            * New sell leg gets its own 50% decay target; repeat loop
-//   3. Monday 2:00 PM IST:
-//        - YES -> close all open positions & stop strategy
-//        - NO  -> continue monitoring
+//            * Hedge FIRST, then SELL:
+//                - Try BUY 2L ₹5–₹10 OTM hedge + SELL 2L @ ~50% oppLtp
+//                - Check total margin <= ₹4,00,000 (hard limit)
+//                    * YES -> EXECUTE 2L SELL + Hedge
+//                    * NO  -> Fallback: BUY 1L hedge + SELL 1L @ oppLtp
+//                             Check total margin <= ₹4,00,000
+//                               * YES -> EXECUTE 1L SELL + Hedge
+//                               * NO  -> DO NOT force order (maintain ₹4L limit)
+//            * Set 50% decay target on every new SELL leg; repeat loop
+//   3. Next Monday 2:00 PM IST:
+//        - NO  -> continue monitoring & re-entry
+//        - YES -> stop new entries, square-off ALL open positions, cycle complete
 
 const { pool } = require("../config/db");
 const historyStore = require("./historyStore");
@@ -67,6 +70,27 @@ function addDaysStr(dateStr, days) {
     const [y, m, d] = String(dateStr).slice(0, 10).split("-").map(Number);
     const dt = new Date(Date.UTC(y, m - 1, d + days));
     return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Pick the Month Last Expiry (matching official BazaarSync strategy infographic):
+ * given sorted expiries and the selected sell expiry, returns the LAST available
+ * expiry in the same calendar month (strictly after `sellExpiry`). If `sellExpiry`
+ * is already the month's last expiry, picks the LAST available expiry of the NEXT month.
+ */
+function pickMonthLastExpiry(expiries, sellExpiry) {
+    const sorted = [...new Set((expiries || []).map((e) => String(e).slice(0, 10)).filter(Boolean))].sort();
+    const afterSell = sorted.filter((e) => e > sellExpiry);
+    if (!afterSell.length) return addDaysStr(sellExpiry, 21);
+
+    const sellMonth = String(sellExpiry).slice(0, 7);
+    const sameMonthAfter = afterSell.filter((e) => e.slice(0, 7) === sellMonth);
+    if (sameMonthAfter.length) {
+        return sameMonthAfter[sameMonthAfter.length - 1];
+    }
+    const nextMonth = afterSell[0].slice(0, 7);
+    const nextMonthAll = afterSell.filter((e) => e.slice(0, 7) === nextMonth);
+    return nextMonthAll[nextMonthAll.length - 1];
 }
 
 /**
@@ -284,7 +308,7 @@ function runTuesdayDecayLoop({
     events.push({
         time: t0Label,
         step: "INITIAL_ENTRY",
-        message: `Tue 3:30 PM Entry — Sell 1L ${ceSellRow.strike} CE @ ₹${round2(ceSellRow.ce_ltp)} & 1L ${peSellRow.strike} PE @ ₹${round2(peSellRow.pe_ltp)} (${sellExpiry}) + Buy 1L ${ceBuyRow.strike} CE & 1L ${peBuyRow.strike} PE (${buyExpiry}) · Margin ₹${Math.round(initMargin).toLocaleString("en-IN")}`,
+        message: `Tue 3:30 PM Entry — BUY 1L ${ceBuyRow.strike} CE & 1L ${peBuyRow.strike} PE (Month Last: ${buyExpiry}, No Target/SL) + SELL 1L ${ceSellRow.strike} CE @ ₹${round2(ceSellRow.ce_ltp)} & 1L ${peSellRow.strike} PE @ ₹${round2(peSellRow.pe_ltp)} (Next Tue: ${sellExpiry}) · Margin ₹${Math.round(initMargin).toLocaleString("en-IN")}`,
         margin: initMargin,
     });
 
@@ -365,30 +389,31 @@ function runTuesdayDecayLoop({
                         const margin2 = estimateBasketMargin(hypothetical, snap.spot, symbol);
 
                         if (margin2 <= capitalCap) {
-                            openLeg({ action: "sell", right: decayed.right, strike: cand2Sell.strike, expiry: sellExpiry, lots: 2, entryPrice: sell2Price, timeLabel: tLabel, role: "ROLL_SELL", sourceRows: snap.sellRows });
+                            // Rule: Hedge FIRST, then new SELL!
                             if (cand2Hedge) {
                                 openLeg({ action: "buy", right: decayed.right, strike: cand2Hedge.strike, expiry: sellExpiry, lots: 2, entryPrice: hedge2Price, timeLabel: tLabel, role: "ROLL_HEDGE", sourceRows: snap.sellRows });
                             }
+                            openLeg({ action: "sell", right: decayed.right, strike: cand2Sell.strike, expiry: sellExpiry, lots: 2, entryPrice: sell2Price, timeLabel: tLabel, role: "ROLL_SELL", sourceRows: snap.sellRows });
                             peakMargin = Math.max(peakMargin, margin2);
                             adjustments++;
                             executed = true;
                             events.push({
                                 time: tLabel,
                                 step: "EXECUTE_2LOT",
-                                message: `Margin ≤ ₹${(capitalCap / 100000).toFixed(1)}L (₹${Math.round(margin2).toLocaleString("en-IN")}) → SOLD 2L ${cand2Sell.strike} ${decayed.right} @ ₹${round2(sell2Price)} (target ~50% of opp ₹${oppLtp})${cand2Hedge ? ` + BUY 2L ${cand2Hedge.strike} ${decayed.right} hedge @ ₹${round2(hedge2Price)}` : ""}`,
+                                message: `Margin ≤ ₹${(capitalCap / 100000).toFixed(1)}L (₹${Math.round(margin2).toLocaleString("en-IN")}) → Hedge First: ${cand2Hedge ? `BUY 2L ${cand2Hedge.strike} ${decayed.right} @ ₹${round2(hedge2Price)} → ` : ""}SELL 2L ${cand2Sell.strike} ${decayed.right} @ ₹${round2(sell2Price)} (50% of opp ₹${oppLtp})`,
                                 margin: margin2,
                             });
                         } else {
                             events.push({
                                 time: tLabel,
                                 step: "MARGIN_EXCEEDED_2LOT",
-                                message: `2-lot margin ₹${Math.round(margin2).toLocaleString("en-IN")} > ₹${(capitalCap / 100000).toFixed(1)}L cap → falling back to 1 lot @ opposite premium (₹${oppLtp})`,
+                                message: `2-lot margin ₹${Math.round(margin2).toLocaleString("en-IN")} > ₹${(capitalCap / 100000).toFixed(1)}L hard limit → fallback: 1 lot @ opposite premium (₹${oppLtp})`,
                                 margin: margin2,
                             });
                         }
                     }
 
-                    // Fallback: SELL 1 LOT at opposite current premium + required hedge
+                    // Fallback: Hedge FIRST, then SELL 1 LOT at opposite current premium
                     if (!executed) {
                         const cand1Sell = pickPremiumStrike(snap.sellRows, decayed.right, oppLtp);
                         const cand1Hedge = cand1Sell ? pickHedgeStrike(snap.sellRows, decayed.right, cand1Sell.strike, hedgeMin, hedgeMax) : null;
@@ -402,23 +427,24 @@ function runTuesdayDecayLoop({
                             ];
                             const margin1 = estimateBasketMargin(hypothetical1, snap.spot, symbol);
                             if (margin1 <= capitalCap) {
-                                openLeg({ action: "sell", right: decayed.right, strike: cand1Sell.strike, expiry: sellExpiry, lots: 1, entryPrice: sell1Price, timeLabel: tLabel, role: "ROLL_SELL", sourceRows: snap.sellRows });
+                                // Rule: Hedge FIRST, then new SELL!
                                 if (cand1Hedge) {
                                     openLeg({ action: "buy", right: decayed.right, strike: cand1Hedge.strike, expiry: sellExpiry, lots: 1, entryPrice: hedge1Price, timeLabel: tLabel, role: "ROLL_HEDGE", sourceRows: snap.sellRows });
                                 }
+                                openLeg({ action: "sell", right: decayed.right, strike: cand1Sell.strike, expiry: sellExpiry, lots: 1, entryPrice: sell1Price, timeLabel: tLabel, role: "ROLL_SELL", sourceRows: snap.sellRows });
                                 peakMargin = Math.max(peakMargin, margin1);
                                 adjustments++;
                                 events.push({
                                     time: tLabel,
                                     step: "EXECUTE_1LOT",
-                                    message: `Fallback Margin ≤ ₹${(capitalCap / 100000).toFixed(1)}L (₹${Math.round(margin1).toLocaleString("en-IN")}) → SOLD 1L ${cand1Sell.strike} ${decayed.right} @ ₹${round2(sell1Price)}${cand1Hedge ? ` + BUY 1L ${cand1Hedge.strike} ${decayed.right} hedge @ ₹${round2(hedge1Price)}` : ""}`,
+                                    message: `Fallback Margin ≤ ₹${(capitalCap / 100000).toFixed(1)}L (₹${Math.round(margin1).toLocaleString("en-IN")}) → Hedge First: ${cand1Hedge ? `BUY 1L ${cand1Hedge.strike} ${decayed.right} @ ₹${round2(hedge1Price)} → ` : ""}SELL 1L ${cand1Sell.strike} ${decayed.right} @ ₹${round2(sell1Price)}`,
                                     margin: margin1,
                                 });
                             } else {
                                 events.push({
                                     time: tLabel,
                                     step: "SKIP_MARGIN_CAP",
-                                    message: `Even 1-lot fallback exceeded cap (₹${Math.round(margin1).toLocaleString("en-IN")} > ₹${(capitalCap / 100000).toFixed(1)}L) — holding remaining legs.`,
+                                    message: `Order NOT forced — even 1L + Hedge (₹${Math.round(margin1).toLocaleString("en-IN")}) exceeds ₹${(capitalCap / 100000).toFixed(1)}L hard limit.`,
                                     margin: margin1,
                                 });
                             }
@@ -572,10 +598,10 @@ async function evaluateTuesdayDecayAlgo({
         : (completedTuesdays[0] || tuesdayBacktestDates[0] || recentTuesdays[0] || todayIst);
     let isBacktestMode = backtestDates.includes(selectedDate) && selectedDate < todayIst;
 
-    // Choose near sell expiry & far/next-week buy hedge expiry
+    // Choose Next Tuesday SELL expiry & Month Last BUY expiry
     const expiries = liveChain?.expiries || [];
     let sellExpiry = expiries.find((e) => e > selectedDate) || addDaysStr(selectedDate, 7);
-    let buyExpiry = expiries.find((e) => e > sellExpiry) || addDaysStr(sellExpiry, 7);
+    let buyExpiry = pickMonthLastExpiry(expiries, sellExpiry);
 
     // Helper: load REAL stored multi-day snapshots for a given Tuesday cycle.
     async function tryLoadStoredCycle(tueDate) {
@@ -587,7 +613,7 @@ async function evaluateTuesdayDecayAlgo({
         const storedExps = (expRows || []).map((r) => String(r.expiry).slice(0, 10)).filter((e) => e > tueDate);
         if (storedExps.length < 2) return null;
         const sExp = storedExps[0];
-        const bExp = storedExps[1];
+        const bExp = pickMonthLastExpiry(storedExps, sExp);
         const cycleDates = [];
         for (let off = 0; off <= 6; off++) {
             const d = addDaysStr(tueDate, off);
@@ -716,6 +742,7 @@ module.exports = {
     pickDeltaStrike,
     pickPremiumStrike,
     pickHedgeStrike,
+    pickMonthLastExpiry,
     estimateBasketMargin,
     runTuesdayDecayLoop,
     evaluateTuesdayDecayAlgo,

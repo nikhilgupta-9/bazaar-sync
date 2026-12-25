@@ -124,7 +124,7 @@ export default function TuesdayAlgoTrading() {
                             )}
                         </div>
                         <p className="mt-1 text-xs sm:text-sm text-fg-muted">
-                            Tue 3:30 PM Double Diagonal (0.30 Δ) → 50% decay profit booking &amp; 2L/1L rolling within margin cap → Mon 2:00 PM stop.
+                            Dynamic Premium Balancing · Tue 3:30 PM (Sell Next Tue 0.30 Δ + Buy Month Last 0.30 Δ) → 50% Decay Loop (Hedge First) → Mon 2:00 PM Square-Off.
                         </p>
                     </div>
 
@@ -300,8 +300,8 @@ export default function TuesdayAlgoTrading() {
 
                         <div className="rounded-xl border border-line bg-surface p-3.5">
                             <div className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">Cycle Expiries</div>
-                            <div className="mt-1 text-sm font-bold text-fg tabular-nums">Sell: {data.sellExpiry}</div>
-                            <div className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums">Buy: {data.buyExpiry}</div>
+                            <div className="mt-1 text-sm font-bold text-rose-600 dark:text-rose-400 tabular-nums">Sell (Next Tue): {data.sellExpiry}</div>
+                            <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">Buy (Month Last): {data.buyExpiry}</div>
                         </div>
 
                         <div className="rounded-xl border border-line bg-surface p-3.5 col-span-2 lg:col-span-1">
@@ -322,10 +322,10 @@ export default function TuesdayAlgoTrading() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
                         {[
-                            { n: "1", title: "Tue 3:30 PM Entry", desc: "Sell 1L CE & PE (0.30 Δ near) + Buy 1L CE & PE (0.30 Δ far hedge)" },
-                            { n: "2", title: `Any Sell ${decayPct}% Decay`, desc: "Book profit on decayed leg & check opposite sell premium" },
-                            { n: "3", title: `Roll ≤ ${fmtMargin(capitalCap)}`, desc: `Try 2L @ 50% opp + ₹${hedgeMin}-${hedgeMax} hedge; else 1L @ opp + hedge` },
-                            { n: "4", title: "Mon 2:00 PM Cutoff", desc: "Exit all open legs & stop strategy loop until next Tuesday" },
+                            { n: "1", title: "Tue 3:30 PM (4 Legs)", desc: "SELL 1L CE & PE (0.30 Δ, Next Tuesday) · BUY 1L CE & PE (0.30 Δ, Month Last — No Target/SL)" },
+                            { n: "2", title: `Sell ${decayPct}% Decay?`, desc: "Buy back decayed SELL & book profit · Check opposite side's current premium (ex: ₹100 → ₹50)" },
+                            { n: "3", title: `Hedge First ≤ ${fmtMargin(capitalCap)}`, desc: `BUY ₹${hedgeMin}-₹${hedgeMax} OTM hedge first → Try 2L @ 50% opp; if > cap, 1L @ opp; else skip` },
+                            { n: "4", title: "Mon 2:00 PM Cutoff", desc: "Stop new entries, square-off ALL open positions & complete weekly cycle" },
                         ].map((s) => (
                             <div key={s.n} className="rounded-lg border border-line bg-surface-raised p-2.5">
                                 <div className="flex items-center gap-1.5 font-bold text-fg">
@@ -337,6 +337,40 @@ export default function TuesdayAlgoTrading() {
                                 <p className="mt-1 text-[11px] text-fg-muted leading-snug">{s.desc}</p>
                             </div>
                         ))}
+                    </div>
+                </div>
+
+                {/* Official Key Rules / Highlights / Important Points */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-xl border border-line bg-surface p-3.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-2">Key Rules</div>
+                        <ul className="space-y-1 text-fg-muted">
+                            <li><strong className="text-fg">SELL Target:</strong> {decayPct}% Premium Decay</li>
+                            <li><strong className="text-fg">BUY Target:</strong> No Target / No SL</li>
+                            <li><strong className="text-fg">Re-entry:</strong> 50% of opposite current premium</li>
+                            <li><strong className="text-fg">Hedge:</strong> ₹{hedgeMin}–₹{hedgeMax} OTM (qty as per margin)</li>
+                            <li><strong className="text-fg">Max Margin:</strong> {fmtMargin(capitalCap)} Hard Limit</li>
+                        </ul>
+                    </div>
+                    <div className="rounded-xl border border-line bg-surface p-3.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-2">Strategy Highlights</div>
+                        <ul className="space-y-1 text-fg-muted">
+                            <li>Next Tuesday CE/PE — SELL (0.30 Δ)</li>
+                            <li>Month Last Expiry CE/PE — BUY (0.30 Δ)</li>
+                            <li>Dynamic 2 Lot / 1 Lot SELL scaling</li>
+                            <li>₹{hedgeMin}–₹{hedgeMax} OTM hedge protection</li>
+                            <li>Weekly repeating cycle (Tue → Mon)</li>
+                        </ul>
+                    </div>
+                    <div className="rounded-xl border border-line bg-surface p-3.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 mb-2">Important Points</div>
+                        <ul className="space-y-1 text-fg-muted">
+                            <li>{fmtMargin(capitalCap)} hard limit — never force order</li>
+                            <li><strong>Hedge pehle lagayein</strong>, phir new SELL karein</li>
+                            <li>1L + Hedge bhi cap se upar ho to skip karein</li>
+                            <li>BUY positions par koi Target / SL nahi</li>
+                            <li>Monday 2:00 PM tak sabhi positions close</li>
+                        </ul>
                     </div>
                 </div>
 
@@ -395,7 +429,7 @@ export default function TuesdayAlgoTrading() {
                                             <td className="px-3 py-2 text-center font-semibold tabular-nums">{leg.lots}</td>
                                             <td className="px-3 py-2 text-right font-mono tabular-nums">₹{leg.entryPrice}</td>
                                             <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                                                {leg.decayTarget != null ? `₹${leg.decayTarget}` : "—"}
+                                                {leg.decayTarget != null ? `₹${leg.decayTarget}` : <span className="text-[10px] text-fg-subtle">No Target / SL</span>}
                                             </td>
                                             <td className="px-3 py-2 text-right font-mono tabular-nums">₹{leg.exitPrice ?? leg.currentPrice}</td>
                                             <td className={`px-3 py-2 text-right font-mono font-bold tabular-nums ${leg.realizedPnl >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>

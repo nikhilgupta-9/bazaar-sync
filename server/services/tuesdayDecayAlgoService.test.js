@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import svc from "../services/tuesdayDecayAlgoService.js";
 
-const { pickDeltaStrike, pickHedgeStrike, runTuesdayDecayLoop } = svc;
+const { pickDeltaStrike, pickHedgeStrike, pickMonthLastExpiry, runTuesdayDecayLoop } = svc;
 
 function mockChain(spot, strikes, priceFn, deltaFn) {
     return strikes.map((strike) => ({
@@ -16,6 +16,11 @@ function mockChain(spot, strikes, priceFn, deltaFn) {
 
 describe("tuesdayDecayAlgoService", () => {
     const strikes = [24500, 24600, 24700, 24800, 24900, 25000, 25100, 25200, 25300, 25400, 25500, 25600, 25700];
+
+    it("selects Month Last Expiry for BUY legs (matching infographic)", () => {
+        expect(pickMonthLastExpiry(["2026-11-09", "2026-11-17", "2026-11-23", "2026-12-01"], "2026-11-09")).toBe("2026-11-23");
+        expect(pickMonthLastExpiry(["2026-11-23", "2026-12-01", "2026-12-15", "2026-12-29"], "2026-11-23")).toBe("2026-12-29");
+    });
 
     it("selects 0.30 Delta strikes and ₹5-₹10 OTM buy hedge", () => {
         const rows = mockChain(
