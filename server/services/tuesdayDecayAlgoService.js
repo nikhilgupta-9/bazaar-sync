@@ -482,8 +482,8 @@ function buildSyntheticCycleSnapshots({ startDate, spot, step, sellExpiry, buyEx
     for (let i = -25; i <= 25; i++) strikes.push(atm + i * step);
 
     const buildRows = (s, dateStr, timeStr, expStr) => {
-        const nowMs = Date.parse(`${dateStr}T${timeStr}+05:30`);
-        const t = Math.max(bs.yearsToExpiry(expStr, nowMs), 1 / (365 * 24 * 4));
+        const nowDate = new Date(`${dateStr}T${timeStr}+05:30`);
+        const t = Math.max(bs.yearsToExpiry(expStr, nowDate), 1 / (365 * 24 * 4));
         return strikes.map((k) => {
             const cePrice = bs.bsPrice({ spot: s, strike: k, t, vol: iv, right: "CE" });
             const pePrice = bs.bsPrice({ spot: s, strike: k, t, vol: iv, right: "PE" });
@@ -586,7 +586,7 @@ async function evaluateTuesdayDecayAlgo({
                 `SELECT DISTINCT expiry FROM option_chain_history WHERE symbol = ? AND trade_date = ? ORDER BY expiry ASC`,
                 [cfg.symbol, selectedDate]
             );
-            const storedExps = (expRows || []).map((r) => String(r.expiry).slice(0, 10)).filter((e) => e >= selectedDate);
+            const storedExps = (expRows || []).map((r) => String(r.expiry).slice(0, 10)).filter((e) => e > selectedDate);
             if (storedExps.length >= 2) {
                 sellExpiry = storedExps[0];
                 buyExpiry = storedExps[1];
