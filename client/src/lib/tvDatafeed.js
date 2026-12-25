@@ -11,7 +11,7 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 const TV_BASE = `${API_URL}/api/tv`;
 const IST_OFFSET_SEC = 5.5 * 3600;
 
-function computeTickBucketMs(lttMs, resolution, isMcx = false) {
+export function computeTickBucketMs(lttMs, resolution, { isMcx = false, isOption = false, isCrypto = false } = {}) {
     const resStr = String(resolution || "1D");
     const isIntraday = /^\d+$/.test(resStr);
     const istSec = Math.floor(lttMs / 1000) + IST_OFFSET_SEC;
@@ -21,11 +21,79 @@ function computeTickBucketMs(lttMs, resolution, isMcx = false) {
     }
     const mins = Math.max(1, parseInt(resStr, 10) || 1);
     const step = mins * 60;
-    const anchorSec = isMcx ? 9 * 3600 : 9 * 3600 + 15 * 60;
+    const anchorSec = isCrypto ? 0 : isMcx ? 9 * 3600 : 9 * 3600 + 15 * 60;
+    const closeSec = isCrypto ? 86400 : isMcx ? 23 * 3600 + 55 * 60 : isOption ? 15 * 3600 + 45 * 60 : 15 * 3600 + 30 * 60;
     const dayBase = Math.floor(istSec / 86400) * 86400;
-    const sinceOpen = Math.max(0, istSec - dayBase - anchorSec);
+    const secOfDay = istSec - dayBase;
+    // Drop pre-open and post-close/auction ticks so they never corrupt 09:15 or create ghost 15:30 bars.
+    if (!isCrypto && (secOfDay < anchorSec || secOfDay >= closeSec)) {
+        return null;
+    }
+    const sinceOpen = secOfDay - anchorSec;
     const bucketIst = dayBase + anchorSec + Math.floor(sinceOpen / step) * step;
     return (bucketIst - IST_OFFSET_SEC) * 1000;
+}
+
+/**
+ * Select all REST bars that should be emitted to TradingView in strict ascending order.
+ * Fixes the classic live-gap bug where only `bars[bars.length - 1]` was emitted after a
+ * tab sleep or WS drop, silently leaving permanent holes for skipped intermediate minutes.
+ */
+export function selectBarsToEmit(bars, floorTime = 0) {
+    if (!Array.isArray(bars) || !bars.length) return { toEmit: [], hasEarlierGap: false };
+    const sorted = [...bars].sort((a, b) => a.time - b.time);
+    const toEmit = sorted.filter((b) => b.time >= floorTime);
+    const hasEarlierGap = floorTime > 0 && sorted.some((b) => b.time < floorTime && b.time >= floorTime - 4 * 3600 * 1000);
+    return { toEmit, hasEarlierGap };
+}
+
+/**
+ * Merge a REST bar with an actively forming WS bar without snapping back fresher WS ticks
+ * or clipping a wider live high/low wick.
+ */
+export function mergeFormingBar(wsBar, restBar, wsUpdatedAfterReqStart) {
+    if (!wsBar || wsBar.time !== restBar.time) return { ...restBar };
+    return {
+        time: restBar.time,
+        open: restBar.open,
+        high: Math.max(wsBar.high, restBar.high),
+        low: Math.min(wsBar.low, restBar.low),
+        close: wsUpdatedAfterReqStart ? wsBar.close : restBar.close,
+        volume: Math.max(Number(wsBar.volume) || 0, Number(restBar.volume) || 0),
+    };
+}
+
+/**
+ * Advance a live WS bar safely: only carry `open = liveBar.close` when the new bucket is
+ * immediately contiguous to the prior bar (`bucketMs === liveBar.time + stepMs`).
+ * Across overnight or disconnect gaps, start cleanly at `ltp` so no fake stretched body forms.
+ */
+export function advanceLiveTickBar({ liveBar, bucketMs, ltp, volDelta = 0, isIntraday = true, stepMs = 60000 }) {
+    if (!liveBar || bucketMs > liveBar.time) {
+        const isContiguous = Boolean(liveBar && isIntraday && bucketMs === liveBar.time + stepMs);
+        const openPrice = isContiguous ? liveBar.close : ltp;
+        return {
+            bar: {
+                time: bucketMs,
+                open: openPrice,
+                high: Math.max(openPrice, ltp),
+                low: Math.min(openPrice, ltp),
+                close: ltp,
+                volume: volDelta,
+            },
+            hasGap: Boolean(liveBar && isIntraday && bucketMs > liveBar.time + stepMs),
+        };
+    }
+    return {
+        bar: {
+            ...liveBar,
+            high: Math.max(liveBar.high, ltp),
+            low: Math.min(liveBar.low, ltp),
+            close: ltp,
+            volume: (Number(liveBar.volume) || 0) + volDelta,
+        },
+        hasGap: false,
+    };
 }
 
 async function getJson(path) {
@@ -408,16 +476,21 @@ export function createBazaarDatafeed(options = {}) {
                   : Math.max(step * 2, 3 * 86400);
             const cleanTicker = String(tickerName || "").toUpperCase().replace(/^(NSE|BSE|NFO|BFO|MCX):/, "").trim();
             const isMcxSym = String(symbolInfo.exchange || "").toUpperCase() === "MCX";
+            const isOptSym = String(symbolInfo.type || "").toLowerCase() === "option" && !cleanTicker.endsWith("_FUT");
+            const stepMs = step * 1000;
             let lastTime = lastBarTimes.get(seriesKey) || 0;
             let liveBar = lastBarCache.get(seriesKey) ? { ...lastBarCache.get(seriesKey) } : null;
             let prevVtt = null;
+            let prevTickDay = null;
             let lastWsTickAt = 0;
+            let lastEmittedSet = new Set(); // tracks bar timestamps seen in REST polls to detect holes
+            let lastGapResetAt = 0;
             let marketOpen = true; // assume open until server says closed via tv:status
 
             // One REST reconcile at a time. When Upstox WS V3 is actively pushing
             // per-second ticks, REST runs gently (every 30s) just to reconcile official
-            // completed candle OHLCV. When market is closed or WS drops, REST serves
-            // clean historical minute bars automatically.
+            // completed candle OHLCV — AND triggers immediately whenever WS detects a
+            // skipped bucket gap so live charts never leave holes.
             const sub = {
                 timer: null,
                 active: true,
@@ -433,26 +506,50 @@ export function createBazaarDatafeed(options = {}) {
                 if (getReplayCutoff && getReplayCutoff() != null) return;
                 if (sub.inFlight && Date.now() - sub.startedAt < 60000) return;
                 const wsHealthy = Date.now() - lastWsTickAt < 5000;
-                // Skip redundant REST fetches while live WS is flowing unless forced reconcile
                 if (!force && wsHealthy && !isCrypto) return;
                 sub.inFlight = true;
-                sub.startedAt = Date.now();
-                const now = Math.floor(Date.now() / 1000);
+                const reqStartedAt = Date.now();
+                sub.startedAt = reqStartedAt;
+                const now = Math.floor(reqStartedAt / 1000);
                 const from = now - lookbackSec;
                 const load = strat ? strategyBars(strat, resolution, from, now + 60) : fetchHistoryBars(tickerName, resolution, from, now + 60);
                 load
                     .then(({ bars }) => {
                         if (!sub.active) return;
                         if (getReplayCutoff && getReplayCutoff() != null) return;
-                        const bar = bars[bars.length - 1];
-                        if (!bar) return;
+                        if (!bars.length) return;
+
+                        // Keep overlay cache (FVG / Order Blocks / Big Trades) synced with live bars.
+                        if (notifyBarsLoaded) {
+                            notifyBarsLoaded(bars, tickerName, resolution);
+                        }
+
                         const floorTime = Math.max(lastTime, lastBarTimes.get(seriesKey) || 0);
-                        if (bar.time < floorTime) return;
-                        lastTime = bar.time;
-                        liveBar = { ...bar };
-                        lastBarTimes.set(seriesKey, bar.time);
-                        lastBarCache.set(seriesKey, { ...bar });
-                        onRealtimeCallback(bar);
+                        // Detect if REST has missing bars STRICTLY earlier than current floorTime (e.g. WS jumped ahead during blip).
+                        if (isIntraday && floorTime > 0 && lastEmittedSet.size > 0) {
+                            const missingEarlier = bars.some((b) => b.time < floorTime && b.time >= floorTime - stepMs * 15 && !lastEmittedSet.has(b.time));
+                            if (missingEarlier && Date.now() - lastGapResetAt > 15000 && typeof sub.onResetCache === "function") {
+                                lastGapResetAt = Date.now();
+                                bars.forEach((b) => lastEmittedSet.add(b.time));
+                                sub.onResetCache();
+                                return;
+                            }
+                        }
+
+                        const { toEmit } = selectBarsToEmit(bars, floorTime);
+                        const wsUpdatedAfterReq = lastWsTickAt > reqStartedAt;
+                        for (const rawBar of toEmit) {
+                            const merged = mergeFormingBar(liveBar, rawBar, wsUpdatedAfterReq);
+                            lastTime = merged.time;
+                            liveBar = { ...merged };
+                            lastBarTimes.set(seriesKey, merged.time);
+                            lastBarCache.set(seriesKey, { ...merged });
+                            lastEmittedSet.add(merged.time);
+                            onRealtimeCallback({ ...merged });
+                        }
+                        if (lastEmittedSet.size > 500) {
+                            lastEmittedSet = new Set([...lastEmittedSet].sort((a, b) => a - b).slice(-300));
+                        }
                     })
                     .catch(() => {})
                     .finally(() => {
@@ -473,15 +570,25 @@ export function createBazaarDatafeed(options = {}) {
                         if (getReplayCutoff && getReplayCutoff() != null) return;
                         const ltp = Number(tk.ltp);
                         if (!(ltp > 0)) return;
+
+                        const lttMs = Number(tk.lttMs) || Date.now();
+                        const bucketMs = computeTickBucketMs(lttMs, resolution, { isMcx: isMcxSym, isOption: isOptSym, isCrypto: false });
+                        // Ignore pre-open / post-close ticks cleanly.
+                        if (bucketMs == null) return;
+
                         lastWsTickAt = Date.now();
                         marketOpen = true;
 
-                        const lttMs = Number(tk.lttMs) || Date.now();
-                        const bucketMs = computeTickBucketMs(lttMs, resolution, isMcxSym);
                         const floorTime = Math.max(lastTime, lastBarTimes.get(seriesKey) || 0);
                         if (bucketMs < floorTime) return;
 
-                        // Compute incremental volume from Upstox cumulative vtt (indices stay 0)
+                        // Reset cumulative day volume tracker on new IST trading day.
+                        const istDay = new Date(lttMs + IST_OFFSET_SEC * 1000).toISOString().slice(0, 10);
+                        if (prevTickDay !== istDay) {
+                            prevTickDay = istDay;
+                            prevVtt = null;
+                        }
+
                         let volDelta = 0;
                         if (tk.vtt != null && Number(tk.vtt) > 0) {
                             const vtt = Number(tk.vtt);
@@ -491,29 +598,28 @@ export function createBazaarDatafeed(options = {}) {
                             prevVtt = vtt;
                         }
 
-                        if (!liveBar || bucketMs > liveBar.time) {
-                            liveBar = {
-                                time: bucketMs,
-                                open: liveBar && isIntraday ? liveBar.close : ltp,
-                                high: Math.max(liveBar && isIntraday ? liveBar.close : ltp, ltp),
-                                low: Math.min(liveBar && isIntraday ? liveBar.close : ltp, ltp),
-                                close: ltp,
-                                volume: volDelta,
-                            };
-                        } else {
-                            liveBar = {
-                                ...liveBar,
-                                high: Math.max(liveBar.high, ltp),
-                                low: Math.min(liveBar.low, ltp),
-                                close: ltp,
-                                volume: (Number(liveBar.volume) || 0) + volDelta,
-                            };
-                        }
-
+                        const { bar: nextBar, hasGap } = advanceLiveTickBar({
+                            liveBar,
+                            bucketMs,
+                            ltp,
+                            volDelta,
+                            isIntraday,
+                            stepMs,
+                        });
+                        liveBar = nextBar;
                         lastTime = liveBar.time;
                         lastBarTimes.set(seriesKey, liveBar.time);
                         lastBarCache.set(seriesKey, { ...liveBar });
+                        lastEmittedSet.add(liveBar.time);
+                        if (notifyBarsLoaded) {
+                            notifyBarsLoaded([{ ...liveBar }], tickerName, resolution);
+                        }
                         onRealtimeCallback({ ...liveBar });
+
+                        // If WS skipped 1+ candles (disconnect / tab sleep), immediately fetch REST to fill the hole.
+                        if (hasGap) {
+                            poll(true);
+                        }
                     };
                     const join = () => socket.emit("tv:subscribe", { symbol: cleanTicker });
 

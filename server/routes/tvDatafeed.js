@@ -918,9 +918,11 @@ router.get("/history", async (req, res) => {
                     futureMinuteRows(opt, fromDate, toDate).catch(() => []),
                 ]);
                 if (upstoxBars.length && dbBars.length) {
-                    const upstoxDays = new Set(upstoxBars.map((b) => b.day));
-                    const olderDb = dbBars.filter((b) => !upstoxDays.has(epochToDateStr(b.tday)));
-                    raw = [...olderDb, ...upstoxBars].sort((a, b) => a.t - b.t);
+                    // Merge per-minute so any single missing minute in Upstox is filled from DB ticks.
+                    const byMin = new Map();
+                    for (const b of dbBars) byMin.set(b.t, b);
+                    for (const b of upstoxBars) byMin.set(b.t, b);
+                    raw = [...byMin.values()].sort((a, b) => a.t - b.t);
                 } else {
                     raw = upstoxBars.length ? upstoxBars : dbBars;
                 }
@@ -931,13 +933,11 @@ router.get("/history", async (req, res) => {
                 ]);
                 if (upstoxBars.length > 0) {
                     if (dbBars.length > 0 && intradayMin != null) {
-                        // Prefer Upstox's full-session 1-minute candles & exact volume; fill any older dates from DB.
-                        const upstoxDays = new Set(upstoxBars.map((b) => b.day));
-                        const olderDb = dbBars.filter((b) => {
-                            const dKey = epochToDateStr(b.tday);
-                            return !upstoxDays.has(dKey);
-                        });
-                        raw = [...olderDb, ...upstoxBars].sort((a, b) => a.t - b.t);
+                        // Prefer Upstox's 1-minute candles per minute, filling any missing minutes from live DB ticks.
+                        const byMin = new Map();
+                        for (const b of dbBars) byMin.set(b.t, b);
+                        for (const b of upstoxBars) byMin.set(b.t, b);
+                        raw = [...byMin.values()].sort((a, b) => a.t - b.t);
                     } else {
                         raw = upstoxBars;
                     }
@@ -975,9 +975,12 @@ router.get("/history", async (req, res) => {
                 if (upstoxBars.length > 0) {
                     if (intradayMin != null) {
                         if (minuteBarsInRaw.length > 0) {
-                            const upstoxDays = new Set(upstoxBars.map((b) => epochToDateStr(b.tday)));
-                            const olderDb = minuteBarsInRaw.filter((b) => !upstoxDays.has(epochToDateStr(b.tday)));
-                            raw = [...olderDb, ...upstoxBars].sort((a, b) => a.t - b.t);
+                            // Merge per-minute (never drop an entire day of live_index_ticks!)
+                            // so if Upstox lags 1–3 min intraday, live DB ticks fill those exact holes seamlessly.
+                            const byMin = new Map();
+                            for (const b of minuteBarsInRaw) byMin.set(b.t, b);
+                            for (const b of upstoxBars) byMin.set(b.t, b);
+                            raw = [...byMin.values()].sort((a, b) => a.t - b.t);
                         } else {
                             raw = upstoxBars;
                         }
