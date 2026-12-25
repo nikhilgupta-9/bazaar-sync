@@ -37,6 +37,7 @@ import IndicatorsModal from "./indicators/IndicatorsModal";
 import SymbolSearchModal from "./SymbolSearchModal";
 import OrderFlowFootprintChart from "./OrderFlowFootprintChart";
 import BigTradesOverlay from "./BigTradesOverlay";
+import FvgOverlay from "./FvgOverlay";
 import MultiTimeframePanel from "./MultiTimeframePanel";
 import OrderFlowBadge from "./OrderFlowBadge";
 import OptionChainPopup from "./OptionChainPopup";
@@ -511,6 +512,7 @@ export default function TradingViewChart({
     const [openTfGroups, setOpenTfGroups] = useState({ MINUTES: true, HOURS: true, DAYS: true });
     const [candlesHidden, setCandlesHidden] = useState(() => !!persisted?.candlesHidden);
     const [footprintViewOpen, setFootprintViewOpen] = useState(false);
+    const [fvgSettingsOpen, setFvgSettingsOpen] = useState(false);
     const [mtfPanelOpen, setMtfPanelOpen] = useState(() => !!persisted?.mtfPanelOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
     const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
@@ -690,13 +692,37 @@ export default function TradingViewChart({
         if (!chart || typeof chart.getAllStudies !== "function") return {};
         try {
             const list = chart.getAllStudies() || [];
+            const entityIds = new Set(list.map((s) => s?.id).filter((x) => x != null));
             const mapped = {};
+
+            // 1) Preserve already-tracked studies whose exact TradingView entity ID still exists
+            //    so toggle ON/OFF state NEVER drifts even if TradingView formats a study name differently.
+            for (const [id, eid] of Object.entries(activeStudiesRef.current || {})) {
+                if (id === "fvg") {
+                    mapped.fvg = "bs_fvg_overlay";
+                    continue;
+                }
+                if (pendingRemovesRef.current.has(id)) continue;
+                if (eid != null && entityIds.has(eid)) {
+                    mapped[id] = eid;
+                }
+            }
+
+            // 2) Match any studies added directly from chart / saved layout by name.
             for (const st of list) {
                 const matchedId = matchStudyIdFromName(st?.name);
-                if (matchedId && mapped[matchedId] == null) {
+                if (matchedId === "fvg") {
+                    // Remove legacy native line-plot FVG study; FvgOverlay renders shaded zones.
+                    if (st.id != null && typeof chart.removeEntity === "function") {
+                        try { chart.removeEntity(st.id); } catch { /* safe */ }
+                    }
+                    continue;
+                }
+                if (matchedId && !pendingRemovesRef.current.has(matchedId) && mapped[matchedId] == null) {
                     mapped[matchedId] = st.id;
                 }
             }
+
             activeStudiesRef.current = mapped;
             setActiveStudies(mapped);
             return mapped;
@@ -717,6 +743,14 @@ export default function TradingViewChart({
             if (!indicator?.id) return;
             pendingRemovesRef.current.delete(indicator.id);
             if (activeStudiesRef.current[indicator.id] != null || pendingAddsRef.current.has(indicator.id)) {
+                return;
+            }
+            // Render Fair Value Gap (FVG) as crisp translucent shaded rectangles via FvgOverlay
+            // instead of TradingView's jagged native line-plot study.
+            if (indicator.id === "fvg") {
+                const next = { ...activeStudiesRef.current, fvg: "bs_fvg_overlay" };
+                activeStudiesRef.current = next;
+                setActiveStudies(next);
                 return;
             }
             const chart = getActiveChart();
@@ -778,7 +812,7 @@ export default function TradingViewChart({
             if (chart && typeof chart.removeEntity === "function") {
                 const idsToRemove = new Set();
                 const trackedId = activeStudiesRef.current[id];
-                if (trackedId != null) idsToRemove.add(trackedId);
+                if (trackedId != null && trackedId !== "bs_fvg_overlay") idsToRemove.add(trackedId);
                 if (typeof chart.getAllStudies === "function") {
                     try {
                         for (const st of chart.getAllStudies() || []) {
@@ -807,9 +841,14 @@ export default function TradingViewChart({
             if (id === "of_footprint") {
                 setFootprintViewOpen(false);
             }
+            if (id === "fvg") {
+                setFvgSettingsOpen(false);
+            }
             if (id === "volume_bars") {
                 setOfUserVolume(false);
             }
+            // Release remove tombstone shortly after so re-enabling works cleanly.
+            setTimeout(() => pendingRemovesRef.current.delete(id), 150);
         },
         [getActiveChart]
     );
@@ -827,6 +866,16 @@ export default function TradingViewChart({
 
     const handleOpenStudySettings = useCallback(
         (id) => {
+            if (id === "fvg") {
+                if (activeStudiesRef.current.fvg == null) {
+                    const next = { ...activeStudiesRef.current, fvg: "bs_fvg_overlay" };
+                    activeStudiesRef.current = next;
+                    setActiveStudies(next);
+                }
+                setIndicatorsOpen(false);
+                setFvgSettingsOpen(true);
+                return;
+            }
             const chart = getActiveChart();
             const entityId = activeStudiesRef.current[id];
             if (!chart) return;
@@ -1514,6 +1563,10 @@ export default function TradingViewChart({
                             }
                             const restoredMap = { ...existing };
                             const promises = pending.map((id) => {
+                                if (id === "fvg") {
+                                    restoredMap.fvg = "bs_fvg_overlay";
+                                    return Promise.resolve();
+                                }
                                 const spec =
                                     ORDER_FLOW_STUDIES.find((o) => o.id === id) ||
                                     INDICATORS.find((i) => i.id === id) ||
@@ -2349,6 +2402,20 @@ export default function TradingViewChart({
                     resolution={normalizedInterval}
                     isDark={isDark}
                     theme={theme}
+                />
+                <FvgOverlay
+                    open={activeStudies.fvg != null && !footprintViewOpen}
+                    hostRef={chartHostRef}
+                    containerRef={containerRef}
+                    getActiveChart={getActiveChart}
+                    getLoadedBars={() => loadedBarsRef.current}
+                    symbol={cleanSymbol}
+                    resolution={normalizedInterval}
+                    isDark={isDark}
+                    theme={theme}
+                    settingsOpenExternal={fvgSettingsOpen}
+                    onSettingsOpenChange={setFvgSettingsOpen}
+                    onClose={() => handleRemoveIndicator("fvg")}
                 />
                 {footprintViewOpen && (
                     /* Full takeover — the native TradingView chart (candles, its own
