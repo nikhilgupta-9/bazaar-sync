@@ -3,23 +3,25 @@
 // Tuesday Decay Roll Strategy (Weekly 0.3-Delta Strangle) — Paper/Simulated Cycle Tracker.
 // Uses Bazaar Sync's existing `mysql2` pool (Sequelize is not installed in this repo).
 //
-// Exact Business Rules:
-//   Step 1 (Weekly Tuesday roll):
-//     - SELL 1 lot CE + 1 lot PE (~0.3 delta) on NEXT TUESDAY's weekly expiry
+// Exact Business Rules (matching official flowchart):
+//   Step 1 (Tuesday 3:30 PM Initial Entry):
+//     - NEXT TUESDAY EXPIRY: SELL 1 lot CE + 1 lot PE (~0.30 delta)
 //       -> role='ORIGINAL_SELL', status='OPEN', target_premium = entry_premium * 0.5
-//     - BUY BACK (close) 1 lot CE + 1 lot PE (~0.3 delta) on CURRENT MONTH's LAST weekly expiry
-//       -> role='BUYBACK_CLOSE', status='CLOSED', target_premium=0 (no target, no SL)
-//   Step 2 (Exit rule for sold legs):
-//     - Independent 50% decay target per sold leg from its own entry_premium. No SL.
+//     - MONTH LAST-WEEK EXPIRY: BUY 1 lot CE + 1 lot PE (~0.30 delta)
+//       -> role='LONG_HEDGE_BUY', status='OPEN', target_premium=0 (NO SL / NO PROFIT BOOKING)
+//   Step 2 (Monitor all CE & PE SELL positions):
+//     - Independent 50% decay target per sold leg from its own entry_premium.
 //     - Opposite leg's target_premium stays UNCHANGED.
-//   Step 3 (Rebalance after a profit-booked leg):
-//     - Read opposite OPEN leg's current_premium -> oppositeCurrentPremium.
-//     - Re-sell booked side as 2 LOTS at strike with premium ≈ oppositeCurrentPremium / 2.
-//     - role='REBALANCE_SELL', parent_leg_id=bookedLeg.id, fresh target_premium = entry_premium * 0.5.
-//     - If no exact strike matches, pick closest available and log deviation.
+//   Step 3 (Adjustment on 50% decay hit):
+//     - Book THAT decayed sell leg at 50% decay.
+//     - Read opposite active SELL leg's current_premium -> oppositeCurrentPremium.
+//     - Calculated premium = oppositeCurrentPremium / 2.
+//     - SELL 2 LOTS at calculated premium (execution premium can be slightly HIGHER,
+//       e.g. opposite=₹200 -> ₹100 calculated -> ₹103 also acceptable).
+//     - NEW POSITION TARGET = 50% of TRIGGERING position's ORIGINAL (entry) premium.
+//     - role='REBALANCE_SELL', parent_leg_id=bookedLeg.id.
 //   Step 4 (Repeat until Monday 11:00 AM IST):
-//     - Cycle stops at ends_at (Monday 11:00 AM IST) and status becomes 'COMPLETED'.
-//     - No rebalances allowed after ends_at even if a late tick arrives.
+//     - Stop new adjustments & end adjustment cycle at Monday 11:00 AM IST (status='COMPLETED').
 
 const { pool } = require("../config/db");
 const optionChainService = require("./optionChainService");
@@ -171,15 +173,30 @@ function findStrikeNearDelta({ rows, optionType, targetDelta = 0.3, spot = 0 }) 
     };
 }
 
-function findStrikeNearPremium({ rows, optionType, targetPremium, logger = console }) {
+function findStrikeNearPremium({ rows, optionType, targetPremium, preferHigher = true, logger = console }) {
     const valid = (rows || []).filter((r) => getRowPremium(r, optionType) > 0);
     if (!valid.length) return null;
     const goal = Number(targetPremium);
-    const chosen = valid.reduce((best, r) => {
-        const diff = Math.abs(getRowPremium(r, optionType) - goal);
-        const bestDiff = Math.abs(getRowPremium(best, optionType) - goal);
-        return diff < bestDiff ? r : best;
-    });
+
+    // Flowchart rule: execution premium can be slightly HIGHER (e.g. opp ₹200 ÷ 2 = ₹100 -> ₹103 OK).
+    // Prefer closest strike with premium >= goal; fall back to closest overall if none >= goal exists.
+    let chosen;
+    if (preferHigher) {
+        const atOrAbove = valid.filter((r) => getRowPremium(r, optionType) >= goal);
+        if (atOrAbove.length) {
+            chosen = atOrAbove.reduce((best, r) =>
+                getRowPremium(r, optionType) < getRowPremium(best, optionType) ? r : best
+            );
+        }
+    }
+    if (!chosen) {
+        chosen = valid.reduce((best, r) => {
+            const diff = Math.abs(getRowPremium(r, optionType) - goal);
+            const bestDiff = Math.abs(getRowPremium(best, optionType) - goal);
+            return diff < bestDiff ? r : best;
+        });
+    }
+
     const premium = round2(getRowPremium(chosen, optionType));
     const deviation = round2(premium - goal);
     if (Math.abs(deviation) > Math.max(5, goal * 0.1) && logger && typeof logger.warn === "function") {
@@ -192,7 +209,8 @@ function mapLegRow(r, lotSize = 65) {
     const entry = round2(r.entry_premium);
     const current = r.current_premium != null ? round2(r.current_premium) : entry;
     const isBuyBack = r.role === "BUYBACK_CLOSE";
-    const pnlPerUnit = isBuyBack ? 0 : entry - current;
+    const isLongBuy = r.role === "LONG_HEDGE_BUY";
+    const pnlPerUnit = isBuyBack ? 0 : isLongBuy ? current - entry : entry - current;
     return {
         id: r.id,
         cycleId: r.cycle_id,
@@ -215,7 +233,8 @@ function mapLegRow(r, lotSize = 65) {
 function mapCycleRow(c, legs = [], lotSize = 65) {
     const mappedLegs = legs.map((l) => (l.entryPremium !== undefined ? l : mapLegRow(l, lotSize)));
     const totalPnl = round2(mappedLegs.reduce((s, l) => s + (l.pnl || 0), 0));
-    const openSellCount = mappedLegs.filter((l) => l.status === "OPEN" && l.role !== "BUYBACK_CLOSE").length;
+    const openSellCount = mappedLegs.filter((l) => l.status === "OPEN" && (l.role === "ORIGINAL_SELL" || l.role === "REBALANCE_SELL")).length;
+    const openBuyCount = mappedLegs.filter((l) => l.status === "OPEN" && l.role === "LONG_HEDGE_BUY").length;
     const bookedCount = mappedLegs.filter((l) => l.status === "BOOKED").length;
     const rebalanceCount = mappedLegs.filter((l) => l.role === "REBALANCE_SELL").length;
     return {
@@ -227,6 +246,7 @@ function mapCycleRow(c, legs = [], lotSize = 65) {
         status: c.status,
         totalPnl,
         openSellCount,
+        openBuyCount,
         bookedCount,
         rebalanceCount,
         legs: mappedLegs,
@@ -261,7 +281,7 @@ async function ensureTables(db = pool) {
             target_premium  DECIMAL(10,2) NOT NULL,
             current_premium DECIMAL(10,2) NULL,
             status          ENUM('OPEN','BOOKED','CLOSED') NOT NULL DEFAULT 'OPEN',
-            role            ENUM('ORIGINAL_SELL','REBALANCE_SELL','BUYBACK_CLOSE') NOT NULL,
+            role            ENUM('ORIGINAL_SELL','REBALANCE_SELL','BUYBACK_CLOSE','LONG_HEDGE_BUY') NOT NULL,
             parent_leg_id   INT NULL,
             booked_at       DATETIME NULL,
             created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -272,7 +292,21 @@ async function ensureTables(db = pool) {
             INDEX idx_option_legs_status (status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     `);
-    if (db === pool) _tablesReady = true;
+    // Safe idempotent enum upgrade for existing DBs created before LONG_HEDGE_BUY existed.
+    if (db === pool) {
+        try {
+            const [cols] = await db.query(`SHOW COLUMNS FROM option_legs LIKE 'role'`);
+            const typeDef = String(cols?.[0]?.Type || "");
+            if (typeDef && !typeDef.includes("LONG_HEDGE_BUY")) {
+                await db.query(
+                    `ALTER TABLE option_legs MODIFY COLUMN role ENUM('ORIGINAL_SELL','REBALANCE_SELL','BUYBACK_CLOSE','LONG_HEDGE_BUY') NOT NULL`
+                );
+            }
+        } catch {
+            /* ignore on mocks / restricted perms */
+        }
+        _tablesReady = true;
+    }
 }
 
 async function defaultFetchChain(symbol, expiry = null) {
@@ -310,6 +344,12 @@ async function executeTuesdayRoll(symbol = "NIFTY", deps = {}) {
 
     await ensureTables(db);
     await closeCycleIfExpired({ db, now });
+
+    // Guard: don't start a second ACTIVE cycle while one is already running for this symbol.
+    const existing = await getActiveCycle(sym, { db, now });
+    if (existing) {
+        return existing;
+    }
 
     const baseChain = await fetchChain(sym, null);
     const expiries = baseChain?.expiries || [];
@@ -349,14 +389,14 @@ async function executeTuesdayRoll(symbol = "NIFTY", deps = {}) {
         );
     }
 
-    // Insert 2 BUYBACK_CLOSE legs (current month's last expiry, no target, no SL, closed immediately)
+    // Insert 2 LONG_HEDGE_BUY legs (Month Last-Week expiry, 0.30 delta — NO SL / NO PROFIT BOOKING, stays OPEN!)
     for (const [optType, leg] of [["CE", ceBuyBack], ["PE", peBuyBack]]) {
         if (!leg) continue;
         await db.query(
             `INSERT INTO option_legs
-               (cycle_id, option_type, strike, expiry, lots, entry_premium, target_premium, current_premium, status, role, booked_at)
-             VALUES (?, ?, ?, ?, 1, ?, 0, ?, 'CLOSED', 'BUYBACK_CLOSE', ?)`,
-            [cycleId, optType, leg.strike, lastExpiryThisMonth, leg.entryPremium, leg.entryPremium, toMysqlDateTime(now)]
+               (cycle_id, option_type, strike, expiry, lots, entry_premium, target_premium, current_premium, status, role)
+             VALUES (?, ?, ?, ?, 1, ?, 0, ?, 'OPEN', 'LONG_HEDGE_BUY')`,
+            [cycleId, optType, leg.strike, lastExpiryThisMonth, leg.entryPremium, leg.entryPremium]
         );
     }
 
@@ -403,11 +443,12 @@ async function bookProfitAndRebalance(legRow, currentPremium, deps = {}) {
         return { booked: false, rebalanced: false, reason: "already_booked" };
     }
 
-    // Read opposite OPEN leg (its target_premium MUST remain untouched!)
+    // Read opposite OPEN SELL leg only (never a LONG_HEDGE_BUY leg; opposite target stays untouched!)
     const oppositeType = legRow.option_type === "CE" ? "PE" : "CE";
     const [oppRows] = await db.query(
         `SELECT * FROM option_legs
          WHERE cycle_id = ? AND option_type = ? AND status = 'OPEN'
+           AND role IN ('ORIGINAL_SELL', 'REBALANCE_SELL')
          ORDER BY id DESC LIMIT 1`,
         [legRow.cycle_id, oppositeType]
     );
@@ -422,7 +463,7 @@ async function bookProfitAndRebalance(legRow, currentPremium, deps = {}) {
     const expiryStr = formatDateOnly(legRow.expiry);
     const chain = await fetchChain(cycle.symbol, expiryStr);
     const rows = normalizeChainRows(chain);
-    const picked = findStrikeNearPremium({ rows, optionType: legRow.option_type, targetPremium: targetLotPremium, logger });
+    const picked = findStrikeNearPremium({ rows, optionType: legRow.option_type, targetPremium: targetLotPremium, preferHigher: true, logger });
     if (!picked) {
         return { booked: true, rebalanced: false, reason: "no_rebalance_strike" };
     }
@@ -434,7 +475,9 @@ async function bookProfitAndRebalance(legRow, currentPremium, deps = {}) {
         return { booked: true, rebalanced: false, reason: "cycle_expired_before_rebalance" };
     }
 
-    const freshTarget = round2(picked.premium * 0.5);
+    // Flowchart rule: NEW POSITION TARGET = 50% OF TRIGGERING POSITION'S ORIGINAL PREMIUM!
+    const triggeringOriginalPremium = Number(legRow.entry_premium);
+    const freshTarget = round2(triggeringOriginalPremium * 0.5);
     const [ins] = await db.query(
         `INSERT INTO option_legs
            (cycle_id, option_type, strike, expiry, lots, entry_premium, target_premium, current_premium, status, role, parent_leg_id)
@@ -449,6 +492,7 @@ async function bookProfitAndRebalance(legRow, currentPremium, deps = {}) {
         targetLotPremium,
         pickedStrike: picked.strike,
         pickedPremium: picked.premium,
+        freshTarget,
         deviation: picked.deviation,
     };
 }
@@ -507,7 +551,9 @@ async function monitorOpenLegs(deps = {}) {
             );
             leg.current_premium = livePrem;
 
-            if (livePrem <= Number(leg.target_premium)) {
+            // Only SELL legs have a 50% decay target; LONG_HEDGE_BUY legs have NO SL / NO PROFIT BOOKING.
+            const isSellLeg = leg.role === "ORIGINAL_SELL" || leg.role === "REBALANCE_SELL";
+            if (isSellLeg && livePrem <= Number(leg.target_premium)) {
                 const res = await bookProfitAndRebalance(leg, livePrem, { ...deps, db, now, fetchChain });
                 actions.push({ legId: leg.id, optionType: leg.option_type, strike: Number(leg.strike), livePrem, ...res });
             }
@@ -529,9 +575,9 @@ async function getCycleById(cycleId, { db = pool } = {}) {
     return mapCycleRow(cycle, legs, lotSize);
 }
 
-async function getActiveCycle(symbol = null, { db = pool } = {}) {
+async function getActiveCycle(symbol = null, { db = pool, now = new Date() } = {}) {
     await ensureTables(db);
-    await closeCycleIfExpired({ db });
+    await closeCycleIfExpired({ db, now });
     const params = [];
     let sql = `SELECT * FROM strategy_cycles WHERE status = 'ACTIVE'`;
     if (symbol) {

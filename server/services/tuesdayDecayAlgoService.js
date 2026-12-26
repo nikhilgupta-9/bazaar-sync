@@ -127,13 +127,21 @@ function pickDeltaStrike(rows, right, targetDelta = 0.3) {
 /**
  * Pick strike whose LTP is closest to `targetPremium`.
  */
-function pickPremiumStrike(rows, right, targetPremium, minStrike = -Infinity, maxStrike = Infinity) {
+function pickPremiumStrike(rows, right, targetPremium, minStrike = -Infinity, maxStrike = Infinity, preferHigher = true) {
     const isCE = right === "CE";
     const candidates = (rows || []).filter((r) => {
         const ltp = Number(isCE ? r.ce_ltp : r.pe_ltp);
         return ltp > 0 && r.strike >= minStrike && r.strike <= maxStrike;
     });
     if (!candidates.length) return null;
+    if (preferHigher) {
+        const atOrAbove = candidates.filter((r) => Number(isCE ? r.ce_ltp : r.pe_ltp) >= targetPremium);
+        if (atOrAbove.length) {
+            return atOrAbove.reduce((best, r) =>
+                Number(isCE ? r.ce_ltp : r.pe_ltp) < Number(isCE ? best.ce_ltp : best.pe_ltp) ? r : best
+            );
+        }
+    }
     return candidates.reduce((best, r) => {
         const p = Number(isCE ? r.ce_ltp : r.pe_ltp);
         const bp = Number(isCE ? best.ce_ltp : best.pe_ltp);
@@ -223,7 +231,7 @@ function runTuesdayDecayLoop({
     hedgeMax = DEFAULT_HEDGE_MAX,
     maxAdjustments = DEFAULT_MAX_ADJUSTMENTS,
     stopAtDate = null,
-    stopAtHHMM = "14:00",
+    stopAtHHMM = "11:00",
 }) {
     if (!snapshots || !snapshots.length) {
         return { error: "No snapshots provided", legs: [], events: [], mtmSeries: [], totalPnl: 0 };
@@ -245,7 +253,7 @@ function runTuesdayDecayLoop({
         return p > 0 ? p : null;
     };
 
-    const openLeg = ({ action, right, strike, expiry, lots, entryPrice, timeLabel, role, sourceRows }) => {
+    const openLeg = ({ action, right, strike, expiry, lots, entryPrice, timeLabel, role, sourceRows, decayTargetOverride = null }) => {
         const leg = {
             id: nextId++,
             action, // 'sell' | 'buy'
@@ -257,7 +265,7 @@ function runTuesdayDecayLoop({
             role, // 'INIT_SELL' | 'INIT_BUY_HEDGE' | 'ROLL_SELL' | 'ROLL_HEDGE'
             entryTime: timeLabel,
             entryPrice: round2(entryPrice),
-            decayTarget: action === "sell" ? round2(entryPrice * (1 - decayPct / 100)) : null,
+            decayTarget: action === "sell" ? round2(decayTargetOverride != null ? decayTargetOverride : entryPrice * (1 - decayPct / 100)) : null,
             currentPrice: round2(entryPrice),
             exitTime: null,
             exitPrice: null,
@@ -326,7 +334,7 @@ function runTuesdayDecayLoop({
             if (p != null) leg.currentPrice = round2(p);
         }
 
-        // Check Monday 2:00 PM cutoff
+        // Check Monday 11:00 AM cutoff
         const isCutoff =
             (stopAtDate && snap.date > stopAtDate) ||
             (stopAtDate && snap.date === stopAtDate && hhmm >= stopAtHHMM) ||
@@ -335,14 +343,14 @@ function runTuesdayDecayLoop({
         if (isCutoff) {
             for (const leg of legs) {
                 if (leg.status === "OPEN") {
-                    closeLeg(leg, leg.currentPrice, tLabel, "MONDAY_2PM_EXIT");
+                    closeLeg(leg, leg.currentPrice, tLabel, "MONDAY_11AM_EXIT");
                 }
             }
-            exitReason = "MONDAY_2PM_CUTOFF";
+            exitReason = "MONDAY_11AM_CUTOFF";
             events.push({
                 time: tLabel,
-                step: "MONDAY_2PM_EXIT",
-                message: `Monday 2:00 PM Cutoff — Closed all open legs. Strategy stopped. Final P&L: ₹${Math.round(realizedPnl).toLocaleString("en-IN")}`,
+                step: "MONDAY_11AM_EXIT",
+                message: `Monday 11:00 AM Cutoff — Stopped new adjustments & ended cycle. Final P&L: ₹${Math.round(realizedPnl).toLocaleString("en-IN")}`,
                 pnl: realizedPnl,
             });
             mtmSeries.push({ time: `${snap.date.slice(5)} ${hhmm}`, spot: round2(snap.spot), mtm: round2(realizedPnl), margin: 0 });
@@ -372,9 +380,11 @@ function runTuesdayDecayLoop({
 
                     const oppLtp = oppLeg.currentPrice;
                     const halfOppTarget = round2(oppLtp * 0.5);
+                    // Flowchart rule: NEW POSITION TARGET = 50% OF TRIGGERING POSITION'S ORIGINAL PREMIUM!
+                    const triggerBasedTarget = round2(decayed.entryPrice * (1 - decayPct / 100));
 
-                    // Try 2 LOTS @ 50% of opposite current premium + ₹5–₹10 OTM buy hedge
-                    const cand2Sell = pickPremiumStrike(snap.sellRows, decayed.right, halfOppTarget);
+                    // Try 2 LOTS @ calculated opp ÷ 2 (slightly higher premium OK)
+                    const cand2Sell = pickPremiumStrike(snap.sellRows, decayed.right, halfOppTarget, -Infinity, Infinity, true);
                     const cand2Hedge = cand2Sell ? pickHedgeStrike(snap.sellRows, decayed.right, cand2Sell.strike, hedgeMin, hedgeMax) : null;
                     let executed = false;
 
@@ -393,14 +403,14 @@ function runTuesdayDecayLoop({
                             if (cand2Hedge) {
                                 openLeg({ action: "buy", right: decayed.right, strike: cand2Hedge.strike, expiry: sellExpiry, lots: 2, entryPrice: hedge2Price, timeLabel: tLabel, role: "ROLL_HEDGE", sourceRows: snap.sellRows });
                             }
-                            openLeg({ action: "sell", right: decayed.right, strike: cand2Sell.strike, expiry: sellExpiry, lots: 2, entryPrice: sell2Price, timeLabel: tLabel, role: "ROLL_SELL", sourceRows: snap.sellRows });
+                            openLeg({ action: "sell", right: decayed.right, strike: cand2Sell.strike, expiry: sellExpiry, lots: 2, entryPrice: sell2Price, timeLabel: tLabel, role: "ROLL_SELL", sourceRows: snap.sellRows, decayTargetOverride: triggerBasedTarget });
                             peakMargin = Math.max(peakMargin, margin2);
                             adjustments++;
                             executed = true;
                             events.push({
                                 time: tLabel,
                                 step: "EXECUTE_2LOT",
-                                message: `Margin ≤ ₹${(capitalCap / 100000).toFixed(1)}L (₹${Math.round(margin2).toLocaleString("en-IN")}) → Hedge First: ${cand2Hedge ? `BUY 2L ${cand2Hedge.strike} ${decayed.right} @ ₹${round2(hedge2Price)} → ` : ""}SELL 2L ${cand2Sell.strike} ${decayed.right} @ ₹${round2(sell2Price)} (50% of opp ₹${oppLtp})`,
+                                message: `Margin ≤ ₹${(capitalCap / 100000).toFixed(1)}L (₹${Math.round(margin2).toLocaleString("en-IN")}) → ${cand2Hedge ? `BUY 2L ${cand2Hedge.strike} ${decayed.right} @ ₹${round2(hedge2Price)} → ` : ""}SELL 2L ${cand2Sell.strike} ${decayed.right} @ ₹${round2(sell2Price)} (calc opp ₹${oppLtp}÷2 = ₹${halfOppTarget}, new tgt ₹${triggerBasedTarget})`,
                                 margin: margin2,
                             });
                         } else {
@@ -415,7 +425,7 @@ function runTuesdayDecayLoop({
 
                     // Fallback: Hedge FIRST, then SELL 1 LOT at opposite current premium
                     if (!executed) {
-                        const cand1Sell = pickPremiumStrike(snap.sellRows, decayed.right, oppLtp);
+                        const cand1Sell = pickPremiumStrike(snap.sellRows, decayed.right, oppLtp, -Infinity, Infinity, true);
                         const cand1Hedge = cand1Sell ? pickHedgeStrike(snap.sellRows, decayed.right, cand1Sell.strike, hedgeMin, hedgeMax) : null;
                         if (cand1Sell) {
                             const sell1Price = Number(decayed.right === "CE" ? cand1Sell.ce_ltp : cand1Sell.pe_ltp);
@@ -431,7 +441,7 @@ function runTuesdayDecayLoop({
                                 if (cand1Hedge) {
                                     openLeg({ action: "buy", right: decayed.right, strike: cand1Hedge.strike, expiry: sellExpiry, lots: 1, entryPrice: hedge1Price, timeLabel: tLabel, role: "ROLL_HEDGE", sourceRows: snap.sellRows });
                                 }
-                                openLeg({ action: "sell", right: decayed.right, strike: cand1Sell.strike, expiry: sellExpiry, lots: 1, entryPrice: sell1Price, timeLabel: tLabel, role: "ROLL_SELL", sourceRows: snap.sellRows });
+                                openLeg({ action: "sell", right: decayed.right, strike: cand1Sell.strike, expiry: sellExpiry, lots: 1, entryPrice: sell1Price, timeLabel: tLabel, role: "ROLL_SELL", sourceRows: snap.sellRows, decayTargetOverride: triggerBasedTarget });
                                 peakMargin = Math.max(peakMargin, margin1);
                                 adjustments++;
                                 events.push({
@@ -539,8 +549,7 @@ function buildSyntheticCycleSnapshots({ startDate, spot, step, sellExpiry, buyEx
         [3, "13:00:00", 0.015],
         [3, "15:25:00", 0.012],
         [6, "09:30:00", 0.014],
-        [6, "12:00:00", 0.015],
-        [6, "14:00:00", 0.016],
+        [6, "11:00:00", 0.015],
     ];
     for (const [dayOff, timeStr, movePct] of schedule) {
         const dStr = addDaysStr(startDate, dayOff);
@@ -623,7 +632,7 @@ async function evaluateTuesdayDecayAlgo({
         const sampleTimes = ["09:20:00", "11:00:00", "13:00:00", "15:25:00"];
         const out = [];
         for (const d of cycleDates) {
-            const times = d === tueDate ? ["15:25:00"] : d === monDate ? ["09:20:00", "11:30:00", "14:00:00"] : sampleTimes;
+            const times = d === tueDate ? ["15:25:00"] : d === monDate ? ["09:20:00", "10:15:00", "11:00:00"] : sampleTimes;
             for (const tm of times) {
                 const [[sellRows], [buyRows]] = await Promise.all([
                     historyStore.query(
@@ -702,7 +711,7 @@ async function evaluateTuesdayDecayAlgo({
         hedgeMin: safeHMin,
         hedgeMax: safeHMax,
         stopAtDate,
-        stopAtHHMM: "14:00",
+        stopAtHHMM: "11:00",
     });
 
     // Optional live SPAN check for reference

@@ -52,6 +52,7 @@ const STEP_BADGE = {
     MARGIN_EXCEEDED_2LOT: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
     EXECUTE_1LOT: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30",
     SKIP_MARGIN_CAP: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30",
+    MONDAY_11AM_EXIT: "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30",
     MONDAY_2PM_EXIT: "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30",
 };
 
@@ -125,7 +126,7 @@ export default function TuesdayAlgoTrading() {
                             )}
                         </div>
                         <p className="mt-1 text-xs sm:text-sm text-fg-muted">
-                            Dynamic Premium Balancing · Tue 3:30 PM (Sell Next Tue 0.30 Δ + Buy Month Last 0.30 Δ) → 50% Decay Loop (Hedge First) → Mon 2:00 PM Square-Off.
+                            Tue 3:30 PM (Sell Next Tue 0.30 Δ + Buy Month Last 0.30 Δ, No SL/Booking) → 50% Decay → SELL 2L @ Opp÷2 (slightly higher OK) · New Tgt = 50% of triggering orig premium → Mon 11:00 AM Stop.
                         </p>
                     </div>
 
@@ -311,8 +312,8 @@ export default function TuesdayAlgoTrading() {
                         <div className="rounded-xl border border-line bg-surface p-3.5 col-span-2 lg:col-span-1">
                             <div className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">Exit Status</div>
                             <div className="mt-1 text-sm font-black text-purple-600 dark:text-purple-400 flex items-center gap-1">
-                                {data.exitReason === "MONDAY_2PM_CUTOFF" ? <FiCheckCircle size={14} /> : <FiClock size={14} />}
-                                {data.exitReason === "MONDAY_2PM_CUTOFF" ? "Mon 2:00 PM Stop" : data.exitReason}
+                                {data.exitReason === "MONDAY_11AM_CUTOFF" ? <FiCheckCircle size={14} /> : <FiClock size={14} />}
+                                {data.exitReason === "MONDAY_11AM_CUTOFF" ? "Mon 11:00 AM Stop" : data.exitReason}
                             </div>
                             <div className="text-[11px] text-fg-subtle">{data.date} → {data.stopAtDate}</div>
                         </div>
@@ -326,10 +327,10 @@ export default function TuesdayAlgoTrading() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
                         {[
-                            { n: "1", title: "Tue 3:30 PM (4 Legs)", desc: "SELL 1L CE & PE (0.30 Δ, Next Tuesday) · BUY 1L CE & PE (0.30 Δ, Month Last — No Target/SL)" },
-                            { n: "2", title: `Sell ${decayPct}% Decay?`, desc: "Buy back decayed SELL & book profit · Check opposite side's current premium (ex: ₹100 → ₹50)" },
-                            { n: "3", title: `Hedge First ≤ ${fmtMargin(capitalCap)}`, desc: `BUY ₹${hedgeMin}-₹${hedgeMax} OTM hedge first → Try 2L @ 50% opp; if > cap, 1L @ opp; else skip` },
-                            { n: "4", title: "Mon 2:00 PM Cutoff", desc: "Stop new entries, square-off ALL open positions & complete weekly cycle" },
+                            { n: "1", title: "Tue 3:30 PM Entry", desc: "Next Tue: SELL 1L CE & PE (0.30 Δ) · Month Last: BUY 1L CE & PE (0.30 Δ, No SL / No Profit Booking)" },
+                            { n: "2", title: `Any Sell ${decayPct}% Decay?`, desc: "Each SELL leg has its own target · On 50% decay, book THAT leg & check opposite current premium" },
+                            { n: "3", title: "Sell 2L @ Opp ÷ 2", desc: "Ex: opp ₹200 ÷ 2 = ₹100 (₹103 also OK) · New target = 50% of triggering position's ORIGINAL premium" },
+                            { n: "4", title: "Mon 11:00 AM Cutoff", desc: "NO → monitor again & repeat loop · YES → stop new adjustments & end adjustment cycle" },
                         ].map((s) => (
                             <div key={s.n} className="rounded-lg border border-line bg-surface-raised p-2.5">
                                 <div className="flex items-center gap-1.5 font-bold text-fg">
@@ -349,11 +350,11 @@ export default function TuesdayAlgoTrading() {
                     <div className="rounded-xl border border-line bg-surface p-3.5">
                         <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-2">Key Rules</div>
                         <ul className="space-y-1 text-fg-muted">
-                            <li><strong className="text-fg">SELL Target:</strong> {decayPct}% Premium Decay</li>
-                            <li><strong className="text-fg">BUY Target:</strong> No Target / No SL</li>
-                            <li><strong className="text-fg">Re-entry:</strong> 50% of opposite current premium</li>
-                            <li><strong className="text-fg">Hedge:</strong> ₹{hedgeMin}–₹{hedgeMax} OTM (qty as per margin)</li>
-                            <li><strong className="text-fg">Max Margin:</strong> {fmtMargin(capitalCap)} Hard Limit</li>
+                            <li><strong className="text-fg">SELL Target:</strong> {decayPct}% Premium Decay (own tgt)</li>
+                            <li><strong className="text-fg">BUY Legs:</strong> No SL / No Profit Booking</li>
+                            <li><strong className="text-fg">Adjustment:</strong> SELL 2L @ opposite ÷ 2</li>
+                            <li><strong className="text-fg">Execution:</strong> Slightly higher OK (ex: ₹100 → ₹103)</li>
+                            <li><strong className="text-fg">New Target:</strong> 50% of triggering original premium</li>
                         </ul>
                     </div>
                     <div className="rounded-xl border border-line bg-surface p-3.5">
@@ -369,11 +370,11 @@ export default function TuesdayAlgoTrading() {
                     <div className="rounded-xl border border-line bg-surface p-3.5">
                         <div className="text-[11px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400 mb-2">Important Points</div>
                         <ul className="space-y-1 text-fg-muted">
-                            <li>{fmtMargin(capitalCap)} hard limit — never force order</li>
-                            <li><strong>Hedge pehle lagayein</strong>, phir new SELL karein</li>
-                            <li>1L + Hedge bhi cap se upar ho to skip karein</li>
-                            <li>BUY positions par koi Target / SL nahi</li>
-                            <li>Monday 2:00 PM tak sabhi positions close</li>
+                            <li>Example: opp ₹200 ÷ 2 = ₹100 (₹103 OK)</li>
+                            <li>New target stays tied to triggering orig prem</li>
+                            <li>BUY positions par koi SL / Profit Booking nahi</li>
+                            <li>Continuous loop across all running CE &amp; PE sells</li>
+                            <li><strong>Monday 11:00 AM</strong> par adjustments band</li>
                         </ul>
                     </div>
                 </div>

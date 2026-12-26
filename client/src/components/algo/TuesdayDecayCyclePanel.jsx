@@ -10,6 +10,7 @@ const STATUS_BADGE = {
 const ROLE_BADGE = {
     ORIGINAL_SELL: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25",
     REBALANCE_SELL: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25",
+    LONG_HEDGE_BUY: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25",
     BUYBACK_CLOSE: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/25",
 };
 
@@ -62,7 +63,7 @@ export default function TuesdayDecayCyclePanel({ symbol = "NIFTY" }) {
                         )}
                     </div>
                     <p className="mt-0.5 text-[11px] text-fg-muted">
-                        SELL 1L CE/PE (0.3 Δ, Next Tue) · BUYBACK 1L CE/PE (0.3 Δ, Month Last, immediate close) · Independent 50% decay → 2L rebalance @ opp/2 until Monday 11:00 AM.
+                        Tue 3:30 PM: SELL 1L CE/PE (0.30 Δ, Next Tue) + BUY 1L CE/PE (0.30 Δ, Month Last — No SL/Booking) · 50% decay → SELL 2L @ opp÷2 (slightly higher OK) · New tgt = 50% of triggering orig premium · Ends Mon 11:00 AM IST.
                     </p>
                 </div>
 
@@ -189,8 +190,8 @@ export default function TuesdayDecayCyclePanel({ symbol = "NIFTY" }) {
                                                 <td className="px-3 py-2 text-right font-mono tabular-nums">{fmtMoney(leg.entryPremium)}</td>
                                                 <td className="px-3 py-2 text-right font-mono tabular-nums">{fmtMoney(leg.currentPremium)}</td>
                                                 <td className="px-3 py-2 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                                                    {leg.role === "BUYBACK_CLOSE" ? (
-                                                        <span className="text-[10px] text-fg-subtle">No Tgt / SL</span>
+                                                    {leg.role === "BUYBACK_CLOSE" || leg.role === "LONG_HEDGE_BUY" ? (
+                                                        <span className="text-[10px] text-fg-subtle">No SL / Booking</span>
                                                     ) : (
                                                         fmtMoney(leg.targetPremium)
                                                     )}

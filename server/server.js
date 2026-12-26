@@ -28,6 +28,7 @@ const marketCache = require("./services/marketCache");
 const socketBroadcast = require("./services/socketBroadcast");
 const marketStart = require("./cron/marketStart");
 const marketStop = require("./cron/marketStop");
+const tuesdayDecayMonitor = require("./cron/tuesdayDecayMonitor");
 const { marketHours } = require("./utils/marketUtils");
 
 const helmet = require("helmet");
@@ -299,6 +300,8 @@ server.listen(PORT, () => {
     // Market worker lifecycle crons (08:45 fork / 15:35 graceful stop, IST)
     marketStart.schedule();
     marketStop.schedule();
+    // Tuesday Decay auto-monitor (every 2 min, Mon–Fri 09:15–15:30 IST)
+    tuesdayDecayMonitor.schedule();
 
     // Start background continuous Google Drive Auto-Upload Daemon
     // Paused via DISABLE_AUTO_UPLOAD_DAEMON=true on 2026-12-13 for client
@@ -353,6 +356,7 @@ async function shutdown(signal) {
     cronService.stop();
     marketStart.unschedule();
     marketStop.unschedule();
+    tuesdayDecayMonitor.unschedule();
     io.close();
     server.close(() => {
         console.log("HTTP server closed");

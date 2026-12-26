@@ -35,7 +35,7 @@ describe("tuesdayDecayAlgoService", () => {
         expect(pickHedgeStrike(rows, "PE", 24800, 5, 10).strike).toBeLessThan(24800);
     });
 
-    it("books 50% decay profit, executes 2-lot roll within ₹4L cap, and stops Monday 2:00 PM", () => {
+    it("books 50% decay profit, executes 2-lot roll (new target = 50% of triggering original), and stops Monday 11:00 AM", () => {
         const makeSnap = (date, time, ceSellPrice, peSellPrice) => ({
             date,
             time,
@@ -58,7 +58,7 @@ describe("tuesdayDecayAlgoService", () => {
             snapshots: [
                 makeSnap("2026-12-22", "15:25:00", 100, 100), // Tue entry: sell 25200 CE @ 100, 24800 PE @ 100
                 makeSnap("2026-12-23", "11:00:00", 48, 120),  // Wed: 25200 CE decayed >50% -> book profit, roll!
-                makeSnap("2026-12-28", "14:00:00", 30, 60),   // Mon 2:00 PM -> exit all!
+                makeSnap("2026-12-28", "11:00:00", 30, 60),   // Mon 11:00 AM -> stop new adjustments!
             ],
             sellExpiry: "2026-12-29",
             buyExpiry: "2027-01-05",
@@ -66,14 +66,16 @@ describe("tuesdayDecayAlgoService", () => {
             lotSize: 65,
             capitalCap: 400000,
             stopAtDate: "2026-12-28",
-            stopAtHHMM: "14:00",
+            stopAtHHMM: "11:00",
         });
 
-        expect(res.exitReason).toBe("MONDAY_2PM_CUTOFF");
+        expect(res.exitReason).toBe("MONDAY_11AM_CUTOFF");
         expect(res.adjustments).toBe(1);
         expect(res.events.some((e) => e.step === "DECAY_50_PROFIT")).toBe(true);
         expect(res.events.some((e) => e.step === "EXECUTE_2LOT")).toBe(true);
-        expect(res.events.some((e) => e.step === "MONDAY_2PM_EXIT")).toBe(true);
+        expect(res.events.some((e) => e.step === "MONDAY_11AM_EXIT")).toBe(true);
+        const rollSell = res.legs.find((l) => l.role === "ROLL_SELL");
+        expect(rollSell.decayTarget).toBe(50); // 50% of triggering CE original entry (₹100)
         expect(res.legs.every((l) => l.status === "CLOSED")).toBe(true);
     });
 
@@ -99,7 +101,7 @@ describe("tuesdayDecayAlgoService", () => {
             snapshots: [
                 makeSnap("2026-12-22", "15:25:00", 100, 100),
                 makeSnap("2026-12-23", "11:00:00", 45, 120),
-                makeSnap("2026-12-28", "14:00:00", 25, 65),
+                makeSnap("2026-12-28", "11:00:00", 25, 65),
             ],
             sellExpiry: "2026-12-29",
             buyExpiry: "2027-01-05",
@@ -107,7 +109,7 @@ describe("tuesdayDecayAlgoService", () => {
             lotSize: 65,
             capitalCap: 95000, // Tight cap: 2L (500pt spread x2 + PE leg) > 95k, 1L <= 95k!
             stopAtDate: "2026-12-28",
-            stopAtHHMM: "14:00",
+            stopAtHHMM: "11:00",
         });
 
         expect(res.events.some((e) => e.step === "MARGIN_EXCEEDED_2LOT")).toBe(true);
