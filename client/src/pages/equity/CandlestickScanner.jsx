@@ -21,6 +21,10 @@ const TIMEFRAMES = [
     { id: "3m", label: "3m" },
     { id: "5m", label: "5m" },
     { id: "15m", label: "15m" },
+    { id: "1h", label: "1h" },
+    { id: "2h", label: "2h" },
+    { id: "3h", label: "3h" },
+    { id: "4h", label: "4h" },
     { id: "1d", label: "1D" },
 ];
 
@@ -275,11 +279,12 @@ export default function CandlestickScanner() {
     // Scope rows to F&O (default) or selected Index first so ALL card/bias/pattern counts match!
     const scopedList = useMemo(() => {
         const list = data?.results || [];
+        const hasAnyFnoFlag = list.some((r) => Boolean(r.isFno));
         return list.filter((r) => {
             if (activeIndexConstituents) {
                 return activeIndexConstituents.has(r.symbol.toUpperCase());
             }
-            if (fnoOnly) {
+            if (fnoOnly && hasAnyFnoFlag) {
                 return Boolean(r.isFno);
             }
             return true;
@@ -417,9 +422,9 @@ export default function CandlestickScanner() {
                 </div>
 
                 <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end shrink-0">
-                    {/* Timeframe Switcher: 1m, 3m, 5m, 15m, 1D */}
+                    {/* Timeframe Switcher: 1m, 3m, 5m, 15m, 1h, 2h, 3h, 4h, 1D */}
                     <div
-                        className="inline-flex flex-1 sm:flex-none items-center justify-between sm:justify-start rounded-xl border border-line bg-surface p-0.5 shadow-xs"
+                        className="flex max-w-full flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto scrollbar-none rounded-xl border border-line bg-surface p-0.5 shadow-xs"
                         role="group"
                         aria-label="Candlestick timeframe"
                     >
@@ -429,9 +434,15 @@ export default function CandlestickScanner() {
                                 <button
                                     key={tf.id}
                                     type="button"
-                                    onClick={() => setTimeframe(tf.id)}
+                                    onClick={() => {
+                                        if (tf.id !== timeframe) {
+                                            setPatternFilter("all");
+                                            setBiasFilter("all");
+                                            setTimeframe(tf.id);
+                                        }
+                                    }}
                                     aria-pressed={active}
-                                    className={`flex-1 sm:flex-none rounded-lg px-2 sm:px-2.5 py-1 text-xs font-bold transition cursor-pointer whitespace-nowrap text-center ${
+                                    className={`shrink-0 rounded-lg px-2 sm:px-2.5 py-1 text-xs font-bold transition cursor-pointer whitespace-nowrap text-center ${
                                         active
                                             ? "bg-emerald-600 text-white shadow-xs"
                                             : "text-fg-muted hover:text-fg hover:bg-surface-hover"
@@ -801,8 +812,22 @@ export default function CandlestickScanner() {
             )}
 
             {!loading && !error && filteredResults.length === 0 && (
-                <div className="rounded-xl border border-line bg-surface p-8 text-center text-xs text-fg-muted">
-                    No matching stocks found on {timeframe.toUpperCase()} for {selectedKeyIndex}.
+                <div className="rounded-xl border border-line bg-surface p-8 text-center text-xs text-fg-muted space-y-2.5">
+                    <p className="font-semibold text-fg">
+                        No matching stocks found on {timeframe.toUpperCase()} for {selectedKeyIndex}.
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setPatternFilter("all");
+                            setBiasFilter("all");
+                            setScope("all");
+                            setQuery("");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer transition"
+                    >
+                        Show All {selectedKeyIndex} Stocks
+                    </button>
                 </div>
             )}
 
