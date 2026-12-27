@@ -429,6 +429,8 @@ export default function TopNav() {
                             <StrategyBuilderMenu key="strategy-builder" />
                         ) : link.dropdown === "simulator" ? (
                             <SimulatorMenu key="simulator" />
+                        ) : link.dropdown === "option-radar" ? (
+                            <OptionRadarMenu key="option-radar" />
                         ) : (
                             <NavLink
                                 key={link.to}
