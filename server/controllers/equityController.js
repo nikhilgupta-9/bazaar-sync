@@ -1326,21 +1326,9 @@ async function computePrevDayHighLow() {
         fnoSet = new Set(Object.keys(STOCK_METADATA));
     }
     const indexMetaMap = new Map(MAJOR_INDICES.map((i) => [i.symbol.toUpperCase(), i]));
-    const universe = new Set([...fnoSet, ...indexMetaMap.keys(), ...Object.keys(STOCK_METADATA)]);
 
-    const [rows, dailyHistoryRows] = await Promise.all([
-        db.query(
-            `
-            SELECT t.symbol, t.trade_date, t.last_time, t.day_high, t.day_low, o_last.close AS day_close
-            FROM (
-                SELECT symbol, trade_date, MAX(high) AS day_high, MIN(low) AS day_low, MAX(trade_time) AS last_time
-                FROM ohlcv_data
-                WHERE trade_date = (SELECT MAX(d2.trade_date) FROM ohlcv_data d2 WHERE d2.symbol = ohlcv_data.symbol)
-                GROUP BY symbol, trade_date
-            ) t
-            JOIN ohlcv_data o_last ON o_last.symbol = t.symbol AND o_last.trade_date = t.trade_date AND o_last.trade_time = t.last_time
-            `
-        ).catch(() => []),
+    const [scanPayload, dailyHistoryRows] = await Promise.all([
+        fiftyTwoWeekService.get52WeekScan(STOCK_METADATA).catch(() => null),
         db.query(
             `
             SELECT o.symbol, o.trade_date, MAX(o.high) AS high, MIN(o.low) AS low, MAX(o.trade_time) AS last_time
@@ -1355,7 +1343,7 @@ async function computePrevDayHighLow() {
             `
         ).catch(() => []),
     ]);
-    const candleMap = new Map(rows.map((r) => [r.symbol.toUpperCase(), r]));
+
     const historyBySym = new Map();
     for (const r of dailyHistoryRows) {
         const symKey = r.symbol.toUpperCase();
@@ -1363,25 +1351,39 @@ async function computePrevDayHighLow() {
         historyBySym.get(symKey).push({ ...r, close: r.high });
     }
 
-    const symbolList = Array.from(universe);
-    const quotes = await upstoxQuotes.getQuotesForSymbols(symbolList).catch(() => ({}));
+    const scanAll = (scanPayload?.all || []).filter((r) => r?.symbol && r.pdh > 0 && r.pdl > 0);
+    const indices = scanAll
+        .filter((r) => r.type === "index")
+        .map((r) => ({
+            symbol: r.symbol,
+            name: r.name,
+            exchange: r.exchange,
+            price: r.price,
+            pChange: r.pChange,
+            pdh: r.pdh,
+            pdl: r.pdl,
+            yearHigh: r.yearHigh,
+            yearLow: r.yearLow,
+            distFromHigh: r.distFromHigh,
+            distFromLow: r.distFromLow,
+            isNewHighToday: r.isNewHighToday,
+            isNewLowToday: r.isNewLowToday,
+            isFno: Boolean(r.isFno),
+            tradingDays: r.tradingDays,
+            asOfDate: r.asOfDate,
+        }));
 
     const results = [];
-    symbolList.forEach((sym) => {
-        const candle = candleMap.get(sym);
-        if (!candle) return;
-
-        const pdh = Number(candle.day_high);
-        const pdl = Number(candle.day_low);
-        if (!(pdh > 0) || !(pdl > 0)) return;
-
-        const isIndex = indexMetaMap.has(sym);
+    for (const r of scanAll) {
+        const sym = r.symbol.toUpperCase();
+        const isIndex = r.type === "index" || indexMetaMap.has(sym);
         const idxMeta = indexMetaMap.get(sym);
         const meta = STOCK_METADATA[sym] || {};
-        const q = quotes[sym] || { price: Number(candle.day_close), change: 0, pChange: 0, volume: 0, source: "offline" };
-        const price = Number(q.price || candle.day_close);
-        const prevTimeStr = String(candle.last_time || "15:30:00").slice(0, 8);
-        const fallbackQuoteIso = new Date(`${candle.trade_date}T${prevTimeStr}+05:30`).toISOString();
+
+        const pdh = Number(r.pdh);
+        const pdl = Number(r.pdl);
+        const price = Number(r.price || 0);
+        if (!(price > 0)) continue;
 
         const mtf = computeMultiTimeframeLevels(historyBySym.get(sym) || []);
         const pwh = mtf.prevWeek?.pwh ?? pdh;
@@ -1393,19 +1395,20 @@ async function computePrevDayHighLow() {
         const calcLowDist = (lvl) => (lvl > 0 ? Number((((price - lvl) / lvl) * 100).toFixed(2)) : 0);
 
         results.push({
-            symbol: sym,
-            name: isIndex ? idxMeta.name : (q.name && q.name !== "NA" ? q.name : sym),
+            symbol: r.symbol,
+            name: r.name || idxMeta?.name || r.symbol,
             type: isIndex ? "index" : "stock",
-            sector: isIndex ? idxMeta.sector : (meta.sector || "Equities"),
-            industry: isIndex ? idxMeta.industry : (meta.industry || "General"),
-            mcapTier: isIndex ? idxMeta.mcapTier : (meta.mcapTier || "—"),
-            isFno: !isIndex && fnoSet.has(sym),
-            prevTradeDate: candle.trade_date,
-            prevTradeTime: prevTimeStr,
-            lastTradeTime: q.lastTradeTime || fallbackQuoteIso,
-            todayOpen: q.open != null ? Number(Number(q.open).toFixed(2)) : null,
-            todayHigh: q.high != null ? Number(Number(q.high).toFixed(2)) : null,
-            todayLow: q.low != null ? Number(Number(q.low).toFixed(2)) : null,
+            exchange: r.exchange || "NSE",
+            sector: r.sector || idxMeta?.sector || meta.sector || "Equities",
+            industry: r.industry || idxMeta?.industry || meta.industry || "General",
+            mcapTier: r.mcapTier || idxMeta?.mcapTier || meta.mcapTier || "—",
+            isFno: Boolean(r.isFno || (!isIndex && fnoSet.has(sym))),
+            prevTradeDate: r.prevTradeDate || r.asOfDate || null,
+            prevTradeTime: "15:30:00",
+            lastTradeTime: r.lastTradeTime || new Date().toISOString(),
+            todayOpen: r.open != null ? Number(Number(r.open).toFixed(2)) : null,
+            todayHigh: r.high != null ? Number(Number(r.high).toFixed(2)) : null,
+            todayLow: r.low != null ? Number(Number(r.low).toFixed(2)) : null,
             pdh: Number(pdh.toFixed(2)),
             pdl: Number(pdl.toFixed(2)),
             distFromPdh: calcHighDist(pdh),
@@ -1427,14 +1430,14 @@ async function computePrevDayHighLow() {
             crossedAbovePmh: price > pmh,
             crossedBelowPml: price < pml,
             price: Number(price.toFixed(2)),
-            change: Number(Number(q.change || 0).toFixed(2)),
-            pChange: Number(Number(q.pChange || 0).toFixed(2)),
-            volume: Number(q.volume || 0),
-            source: q.source || "offline",
+            change: Number(Number(r.change || 0).toFixed(2)),
+            pChange: Number(Number(r.pChange || 0).toFixed(2)),
+            volume: Number(r.volume || 0),
+            source: r.source || "upstox_live",
         });
-    });
+    }
 
-    const latestDate = rows.reduce((max, r) => (r.trade_date > max ? r.trade_date : max), rows[0]?.trade_date || null);
+    const latestDate = scanPayload?.asOfDate || results[0]?.prevTradeDate || null;
     const latestQuoteTime = results.reduce((max, r) => {
         if (!r.lastTradeTime) return max;
         return !max || r.lastTradeTime > max ? r.lastTradeTime : max;
@@ -1450,6 +1453,8 @@ async function computePrevDayHighLow() {
             aboveHigh: results.filter((r) => r.crossedAbovePdh).length,
             belowLow: results.filter((r) => r.crossedBelowPdl).length,
         },
+        indices,
+        constituentsByIndex: scanPayload?.constituentsByIndex || {},
         results,
     };
 }
