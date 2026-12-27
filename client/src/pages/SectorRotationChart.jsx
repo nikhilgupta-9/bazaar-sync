@@ -29,7 +29,9 @@ export default function SectorRotationChart() {
                 ? "/equity-data/industry-momentum"
                 : fromPage === "most-active"
                   ? "/equity-data/most-active"
-                  : "/equity-data/sector-rotation";
+                  : fromPage === "candlestick-scanner"
+                    ? "/equity-data/candlestick-scanner"
+                    : "/equity-data/sector-rotation";
     const closeTitle =
         fromPage === "sector-performance"
             ? "Close & return to Sector Performance"
@@ -39,7 +41,9 @@ export default function SectorRotationChart() {
                 ? "Close & return to Industry Momentum"
                 : fromPage === "most-active"
                   ? "Close & return to Most Active"
-                  : "Close & return to Sector Rotation";
+                  : fromPage === "candlestick-scanner"
+                    ? "Close & return to Candlestick Scanner"
+                    : "Close & return to Sector Rotation";
     const [symbol, setSymbol] = useState(decodedSym);
 
     // Clean defaults on entry from Sector Rotation:

@@ -134,8 +134,8 @@ export default function KeyIndicesDropdown({
                 <div
                     role="menu"
                     aria-label="Indices and F&O selector"
-                    className={`absolute top-full mt-1.5 z-[65] w-[308px] sm:w-[348px] overflow-hidden rounded-xl border border-line bg-surface shadow-2xl ${
-                        align === "right" ? "left-0 sm:left-auto sm:right-0" : "left-0"
+                    className={`fixed inset-x-3 top-auto mt-1.5 z-[65] sm:absolute sm:inset-x-auto sm:top-full sm:w-[348px] overflow-hidden rounded-xl border border-line bg-surface shadow-2xl ${
+                        align === "right" ? "sm:right-0" : "sm:left-0"
                     }`}
                 >
                     {/* NSE | BSE column headers */}

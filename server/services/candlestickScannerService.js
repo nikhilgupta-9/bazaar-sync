@@ -6,19 +6,35 @@ const fs = require("fs");
 const path = require("path");
 const upstoxQuotes = require("./upstoxQuoteService");
 const upstoxInstruments = require("./upstoxInstrumentMaster");
+const fiftyTwoWeekService = require("./fiftyTwoWeekService");
 
 const NIFTY500_CSV_PATH = path.join(__dirname, "..", "data", "nifty500.csv");
 const DISK_CACHE_PATH = path.join(__dirname, "..", "data", "candlestick-500-cache.json");
+const INTRADAY_DISK_CACHE_PATH = path.join(__dirname, "..", "data", "candlestick-1m-cache.json");
 const NIFTY500_URL = "https://archives.nseindia.com/content/indices/ind_nifty500list.csv";
 
 const DISK_HISTORY_TTL_MS = 6 * 60 * 60 * 1000; // 6h for daily history bars
 const LIVE_OVERLAY_TTL_MS = 60 * 1000; // 60s live quote overlay cache
+const INTRADAY_TTL_MS = 120 * 1000; // 2m intraday candle cache
+const INTRADAY_COOLDOWN_MS = 5 * 60 * 1000; // 5m cooldown if Upstox sends 429
+const INTRADAY_CONCURRENCY = 5;
+const INTRADAY_STAGGER_MS = 60;
 const NSE_BHAV_URL = (ddmmyyyy) => `https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_${ddmmyyyy}.csv`;
+
+const VALID_TF = { "1m": 1, "3m": 3, "5m": 5, "15m": 15, "1d": 0 };
 
 let cachedPayload = null;
 let cachedPayloadAt = 0;
 let inflightScan = null;
 let cachedUniverse = null;
+
+// Shared intraday 1-minute cache (reused across 1m, 3m, 5m, 15m!)
+let intraday1mBySymbol = new Map();
+let intradayLastSessionDate = null;
+let intradayFetchedAt = 0;
+let intradayRateLimitUntil = 0;
+let inflightIntradayFetch = null;
+const cachedIntradayTfPayloads = new Map(); // tf -> { payload, at }
 
 function todayIstStr() {
     const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
@@ -365,14 +381,53 @@ function detectCandlestickPatterns(bars) {
     return matches.sort((a, b) => b.strength - a.strength);
 }
 
+function normalizeTimeframe(tf) {
+    const raw = String(tf || "1d").trim().toLowerCase();
+    if (raw === "d" || raw === "day" || raw === "1day" || raw === "daily") return "1d";
+    return Object.prototype.hasOwnProperty.call(VALID_TF, raw) ? raw : "1d";
+}
+
+function getScanExtras(scanPayload) {
+    const fnoSet = new Set();
+    const indices = [];
+    for (const row of scanPayload?.all || []) {
+        if (!row?.symbol) continue;
+        const sym = row.symbol.toUpperCase();
+        if (row.type === "stock" && row.isFno) fnoSet.add(sym);
+        if (row.type === "index") {
+            indices.push({
+                symbol: row.symbol,
+                name: row.name,
+                exchange: row.exchange,
+                price: row.price,
+                pChange: row.pChange,
+                pdh: row.pdh,
+                pdl: row.pdl,
+                yearHigh: row.yearHigh,
+                yearLow: row.yearLow,
+                distFromHigh: row.distFromHigh,
+                distFromLow: row.distFromLow,
+                isNewHighToday: row.isNewHighToday,
+                isNewLowToday: row.isNewLowToday,
+                isFno: Boolean(row.isFno),
+                tradingDays: row.tradingDays,
+                asOfDate: row.asOfDate,
+            });
+        }
+    }
+    return { fnoSet, indices, constituentsByIndex: scanPayload?.constituentsByIndex || {} };
+}
+
 async function computeCandlestickScan({ forceHistory = false } = {}) {
     const universe = await loadNifty500Universe();
     const symbols = universe.map((u) => u.symbol);
 
-    const [barsBySymbol, quotes] = await Promise.all([
+    const [barsBySymbol, quotes, scanPayload] = await Promise.all([
         load500DailyHistoryMap(universe, { force: forceHistory }),
         upstoxQuotes.getQuotesForSymbols(symbols).catch(() => ({})),
+        fiftyTwoWeekService.get52WeekScan({}).catch(() => null),
     ]);
+    const { fnoSet, indices, constituentsByIndex } = getScanExtras(scanPayload);
 
     const results = [];
     const patternCounts = {};
@@ -426,6 +481,7 @@ async function computeCandlestickScan({ forceHistory = false } = {}) {
             symbol: stock.symbol,
             name: stock.name,
             sector: stock.sector,
+            isFno: fnoSet.has(stock.symbol.toUpperCase()),
             tradeDate: latestBar.trade_date,
             open: Number(latestBar.open.toFixed(2)),
             high: Number(latestBar.high.toFixed(2)),
@@ -466,6 +522,7 @@ async function computeCandlestickScan({ forceHistory = false } = {}) {
 
     return {
         status: "success",
+        timeframe: "1d",
         timestamp: new Date().toISOString(),
         latestDate: results[0]?.tradeDate || null,
         summary: {
@@ -477,11 +534,331 @@ async function computeCandlestickScan({ forceHistory = false } = {}) {
             neutral: neutralCount,
         },
         patternCounts,
+        indices,
+        constituentsByIndex,
         results,
     };
 }
 
-async function getCandlestickScan({ forceRefresh = false } = {}) {
+// Parse Upstox candle array `[isoTs, open, high, low, close, volume, oi]` into regular-session IST 1m bars.
+function parseRegularSession1m(rawCandles) {
+    if (!Array.isArray(rawCandles) || !rawCandles.length) return [];
+    const byTs = new Map();
+    for (const c of rawCandles) {
+        const ts = String(c?.[0] || "");
+        if (ts.length < 16) continue;
+        const ymd = ts.slice(0, 10);
+        const hh = Number(ts.slice(11, 13));
+        const mm = Number(ts.slice(14, 16));
+        const mins = hh * 60 + mm;
+        // Strict regular NSE session 09:15–15:29 IST (excludes 15:30+ flat closing auction ticks!)
+        if (mins < 555 || mins > 929) continue;
+        const open = Number(c[1]);
+        const high = Number(c[2]);
+        const low = Number(c[3]);
+        const close = Number(c[4]);
+        const volume = Number(c[5] || 0);
+        if (!(open > 0) || !(high > 0) || !(low > 0) || !(close > 0) || high < low) continue;
+        const key = `${ymd} ${ts.slice(11, 16)}`;
+        byTs.set(key, { trade_date: key, ymd, mins, open, high, low, close, volume });
+    }
+    const sorted = [...byTs.values()].sort((a, b) => a.trade_date.localeCompare(b.trade_date));
+    if (!sorted.length) return [];
+    // Keep only the latest trading session (or last 45 bars across session boundary if just opened)
+    const latestYmd = sorted[sorted.length - 1].ymd;
+    const sessionBars = sorted.filter((b) => b.ymd === latestYmd);
+    return sessionBars.length >= 18 ? sessionBars.slice(-120) : sorted.slice(-120);
+}
+
+function aggregateMinutes(bars1m, tfMinutes) {
+    if (!Array.isArray(bars1m) || !bars1m.length) return [];
+    if (tfMinutes <= 1) return bars1m;
+    const buckets = new Map();
+    for (const b of bars1m) {
+        const bucketIdx = Math.floor((b.mins - 555) / tfMinutes);
+        const bucketMins = 555 + bucketIdx * tfMinutes;
+        const hh = String(Math.floor(bucketMins / 60)).padStart(2, "0");
+        const mm = String(bucketMins % 60).padStart(2, "0");
+        const key = `${b.ymd} ${hh}:${mm}`;
+        const cur = buckets.get(key);
+        if (!cur) {
+            buckets.set(key, {
+                trade_date: key,
+                ymd: b.ymd,
+                mins: bucketMins,
+                open: b.open,
+                high: b.high,
+                low: b.low,
+                close: b.close,
+                volume: b.volume,
+            });
+        } else {
+            if (b.high > cur.high) cur.high = b.high;
+            if (b.low < cur.low) cur.low = b.low;
+            cur.close = b.close;
+            cur.volume += b.volume;
+        }
+    }
+    return [...buckets.values()].sort((a, b) => a.trade_date.localeCompare(b.trade_date));
+}
+
+function loadIntradayDiskCache() {
+    if (!fs.existsSync(INTRADAY_DISK_CACHE_PATH)) return false;
+    try {
+        const raw = JSON.parse(fs.readFileSync(INTRADAY_DISK_CACHE_PATH, "utf8"));
+        if (!raw || !raw.barsBySymbol || Object.keys(raw.barsBySymbol).length < 50) return false;
+        const ageMs = Date.now() - Number(raw.savedAt || 0);
+        // Load persisted disk snapshot immediately (fresh within TTL or weekend fallback)
+        if (ageMs < 72 * 60 * 60 * 1000) {
+            const map = new Map();
+            for (const [sym, bars] of Object.entries(raw.barsBySymbol)) {
+                if (Array.isArray(bars) && bars.length) map.set(sym, bars);
+            }
+            if (map.size >= 50) {
+                intraday1mBySymbol = map;
+                intradayLastSessionDate = raw.lastSessionDate || null;
+                intradayFetchedAt = ageMs < INTRADAY_TTL_MS ? Number(raw.savedAt || 0) : 0;
+                return true;
+            }
+        }
+    } catch {
+        // ignore corrupt cache
+    }
+    return false;
+}
+
+function saveIntradayDiskCache() {
+    if (intraday1mBySymbol.size < 50) return;
+    try {
+        fs.mkdirSync(path.dirname(INTRADAY_DISK_CACHE_PATH), { recursive: true });
+        fs.writeFileSync(
+            INTRADAY_DISK_CACHE_PATH,
+            JSON.stringify({
+                savedAt: Date.now(),
+                lastSessionDate: intradayLastSessionDate,
+                count: intraday1mBySymbol.size,
+                barsBySymbol: Object.fromEntries(intraday1mBySymbol),
+            })
+        );
+    } catch (err) {
+        console.warn("[CandlestickScanner] Intraday disk cache write failed:", err.message);
+    }
+}
+
+async function fetchOneIntraday1m(instKey, token) {
+    const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+    const encoded = encodeURIComponent(instKey);
+    // 1. Try Upstox v3 intraday first (live trading session)
+    try {
+        const res = await fetch(`https://api.upstox.com/v3/historical-candle/intraday/${encoded}/minutes/1`, {
+            headers,
+            signal: AbortSignal.timeout(6000),
+        });
+        if (res.status === 429) return { rateLimited: true, bars: [] };
+        if (res.ok) {
+            const json = await res.json();
+            const parsed = parseRegularSession1m(json?.data?.candles);
+            if (parsed.length >= 3) return { rateLimited: false, bars: parsed };
+        }
+    } catch {
+        // fall through to historical fallback
+    }
+
+    // 2. Fallback to v2 historical 1minute (last 6 calendar days — handles weekends/holidays/pre-market!)
+    const today = todayIstStr();
+    const fromDate = shiftDaysStr(today, -6);
+    try {
+        const res = await fetch(`https://api.upstox.com/v2/historical-candle/${encoded}/1minute/${today}/${fromDate}`, {
+            headers,
+            signal: AbortSignal.timeout(7000),
+        });
+        if (res.status === 429) return { rateLimited: true, bars: [] };
+        if (res.ok) {
+            const json = await res.json();
+            const parsed = parseRegularSession1m(json?.data?.candles);
+            return { rateLimited: false, bars: parsed };
+        }
+    } catch {
+        // ignore transient symbol error
+    }
+    return { rateLimited: false, bars: [] };
+}
+
+async function ensureIntraday1mCache(stocks, { forceRefresh = false } = {}) {
+    if (!intraday1mBySymbol.size) loadIntradayDiskCache();
+
+    const isFresh = intraday1mBySymbol.size >= Math.min(100, stocks.length * 0.6) && Date.now() - intradayFetchedAt < INTRADAY_TTL_MS;
+    if (!forceRefresh && isFresh) return intraday1mBySymbol;
+    if (Date.now() < intradayRateLimitUntil && intraday1mBySymbol.size > 0) return intraday1mBySymbol;
+
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token) return intraday1mBySymbol;
+
+    if (!inflightIntradayFetch) {
+        inflightIntradayFetch = (async () => {
+            const next = new Map(intraday1mBySymbol);
+            let idx = 0;
+            let hit429 = false;
+            let latestYmd = intradayLastSessionDate || "";
+
+            async function worker() {
+                while (idx < stocks.length && !hit429) {
+                    const myIdx = idx++;
+                    const st = stocks[myIdx];
+                    if (INTRADAY_STAGGER_MS > 0) {
+                        await new Promise((r) => setTimeout(r, INTRADAY_STAGGER_MS));
+                    }
+                    const { rateLimited, bars } = await fetchOneIntraday1m(st.instrumentKey, token);
+                    if (rateLimited) {
+                        hit429 = true;
+                        intradayRateLimitUntil = Date.now() + INTRADAY_COOLDOWN_MS;
+                        console.warn("[CandlestickScanner] Upstox 429 during intraday 1m scan — entering 5m cooldown");
+                        break;
+                    }
+                    if (bars.length >= 3) {
+                        next.set(st.symbol, bars);
+                        const ymd = bars[bars.length - 1].ymd;
+                        if (ymd > latestYmd) latestYmd = ymd;
+                    }
+                }
+            }
+
+            const workers = Array.from({ length: Math.min(INTRADAY_CONCURRENCY, stocks.length) }, () => worker());
+            await Promise.all(workers);
+
+            if (next.size > 0) {
+                intraday1mBySymbol = next;
+                intradayLastSessionDate = latestYmd || todayIstStr();
+                intradayFetchedAt = Date.now();
+                cachedIntradayTfPayloads.clear();
+                saveIntradayDiskCache();
+            }
+            return intraday1mBySymbol;
+        })().finally(() => {
+            inflightIntradayFetch = null;
+        });
+    }
+    return inflightIntradayFetch;
+}
+
+async function computeIntradayCandlestickScan(timeframe, { forceRefresh = false } = {}) {
+    const tfMinutes = VALID_TF[timeframe] || 5;
+    const [universe, scanPayload] = await Promise.all([
+        loadNifty500Universe(),
+        fiftyTwoWeekService.get52WeekScan({}).catch(() => null),
+    ]);
+    const { fnoSet, indices, constituentsByIndex } = getScanExtras(scanPayload);
+
+    // Intraday fetches all F&O stocks (~218) + index constituents (capped cleanly inside Nifty 500)
+    const fnoStocks = universe.filter((u) => fnoSet.has(u.symbol.toUpperCase()));
+    const targetStocks = fnoStocks.length >= 50 ? fnoStocks : universe.slice(0, 210);
+
+    const bars1mMap = await ensureIntraday1mCache(targetStocks, { forceRefresh });
+    const scanBySym = new Map();
+    for (const row of scanPayload?.all || []) {
+        if (row?.symbol) scanBySym.set(row.symbol.toUpperCase(), row);
+    }
+
+    const results = [];
+    const patternCounts = {};
+
+    for (const stock of targetStocks) {
+        const bars1m = bars1mMap.get(stock.symbol);
+        if (!bars1m || bars1m.length < 3) continue;
+        const aggBars = aggregateMinutes(bars1m, tfMinutes);
+        if (!aggBars.length) continue;
+
+        const latestBar = aggBars[aggBars.length - 1];
+        const prevBar = aggBars.length >= 2 ? aggBars[aggBars.length - 2] : null;
+        const measured = measureCandle(latestBar);
+        const matches = detectCandlestickPatterns(aggBars);
+        const primary = matches[0] || null;
+
+        for (const m of matches) {
+            patternCounts[m.id] = (patternCounts[m.id] || 0) + 1;
+        }
+
+        const scan = scanBySym.get(stock.symbol.toUpperCase()) || null;
+        const price = Number(latestBar.close || scan?.price || 0);
+        const prevClose = Number(prevBar?.close ?? latestBar.open);
+        const change = scan?.change != null ? Number(scan.change) : Number((price - prevClose).toFixed(2));
+        const pChange =
+            scan?.pChange != null
+                ? Number(scan.pChange)
+                : prevClose > 0
+                  ? Number((((price - prevClose) / prevClose) * 100).toFixed(2))
+                  : 0;
+
+        results.push({
+            symbol: stock.symbol,
+            name: stock.name,
+            sector: stock.sector,
+            isFno: fnoSet.has(stock.symbol.toUpperCase()),
+            tradeDate: latestBar.trade_date,
+            open: Number(latestBar.open.toFixed(2)),
+            high: Number(latestBar.high.toFixed(2)),
+            low: Number(latestBar.low.toFixed(2)),
+            close: Number(latestBar.close.toFixed(2)),
+            bodyPct: measured ? measured.bodyPct : 0,
+            price: Number(price.toFixed(2)),
+            change,
+            pChange,
+            volume: Number(latestBar.volume || 0),
+            pattern: primary ? primary.id : null,
+            patternLabel: primary ? primary.label : null,
+            bias: primary ? primary.bias : "neutral",
+            candlesUsed: primary ? primary.candlesUsed : 1,
+            patterns: matches,
+            candles: aggBars.slice(-3).map((b) => ({
+                date: b.trade_date,
+                open: Number(b.open.toFixed(2)),
+                high: Number(b.high.toFixed(2)),
+                low: Number(b.low.toFixed(2)),
+                close: Number(b.close.toFixed(2)),
+            })),
+        });
+    }
+
+    results.sort((a, b) => {
+        const sa = a.patterns[0]?.strength || 0;
+        const sb = b.patterns[0]?.strength || 0;
+        if (sb !== sa) return sb - sa;
+        return Math.abs(b.pChange || 0) - Math.abs(a.pChange || 0);
+    });
+
+    const matchedRows = results.filter((r) => Boolean(r.pattern));
+    return {
+        status: "success",
+        timeframe,
+        timestamp: new Date().toISOString(),
+        latestDate: results[0]?.tradeDate || intradayLastSessionDate || null,
+        summary: {
+            totalUniverse: targetStocks.length,
+            totalScanned: results.length,
+            totalMatched: matchedRows.length,
+            bullish: matchedRows.filter((r) => r.bias === "bullish").length,
+            bearish: matchedRows.filter((r) => r.bias === "bearish").length,
+            neutral: matchedRows.filter((r) => r.bias === "neutral").length,
+        },
+        patternCounts,
+        indices,
+        constituentsByIndex,
+        results,
+    };
+}
+
+async function getCandlestickScan({ forceRefresh = false, timeframe = "1d" } = {}) {
+    const tf = normalizeTimeframe(timeframe);
+    if (tf !== "1d") {
+        const cached = cachedIntradayTfPayloads.get(tf);
+        if (!forceRefresh && cached && Date.now() - cached.at < INTRADAY_TTL_MS) {
+            return cached.payload;
+        }
+        const payload = await computeIntradayCandlestickScan(tf, { forceRefresh });
+        cachedIntradayTfPayloads.set(tf, { payload, at: Date.now() });
+        return payload;
+    }
+
     if (!forceRefresh && cachedPayload && Date.now() - cachedPayloadAt < LIVE_OVERLAY_TTL_MS) {
         return cachedPayload;
     }

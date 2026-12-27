@@ -1272,7 +1272,8 @@ async function computeDojiScan() {
 async function getCandlestickScanner(req, res) {
     try {
         const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
-        const payload = await candlestickScanner.getCandlestickScan({ forceRefresh });
+        const timeframe = req.query.tf || req.query.timeframe || "1d";
+        const payload = await candlestickScanner.getCandlestickScan({ forceRefresh, timeframe });
         res.json(payload);
     } catch (err) {
         console.error("[EquityController] getCandlestickScanner error:", err);

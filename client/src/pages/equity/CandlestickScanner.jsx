@@ -1,8 +1,10 @@
-// pages/equity/CandlestickScanner.jsx — 500-Stock Candlestick Scanner (12 Core Patterns)
-// Scans Nifty 500 constituents across 12 key single-, two-, and three-candle patterns.
+// pages/equity/CandlestickScanner.jsx — Multi-Timeframe Candlestick Scanner (1m, 3m, 5m, 15m, 1D)
+// Scans F&O stocks by default (or any NSE/BSE Index via shared KeyIndicesDropdown) across 12 core patterns.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { fetchCandlestickScanner } from "../../services/equityApi";
 import { formatPrice } from "../../utils/format";
+import KeyIndicesDropdown from "../../components/KeyIndicesDropdown";
 import {
     FiRefreshCw,
     FiSearch,
@@ -11,7 +13,36 @@ import {
     FiExternalLink,
     FiArrowUp,
     FiArrowDown,
+    FiX,
 } from "react-icons/fi";
+
+const TIMEFRAMES = [
+    { id: "1m", label: "1m" },
+    { id: "3m", label: "3m" },
+    { id: "5m", label: "5m" },
+    { id: "15m", label: "15m" },
+    { id: "1d", label: "1D" },
+];
+
+function getEquityChartHref(symbol) {
+    const clean = String(symbol || "").trim().toUpperCase();
+    return `/equity-data/sector-rotation/chart/${encodeURIComponent(clean)}?label=${encodeURIComponent(clean)}&from=candlestick-scanner`;
+}
+
+function formatLatestStamp(stamp, tf) {
+    if (!stamp) return "";
+    if (tf === "1d" || stamp.length <= 10) {
+        const dt = new Date(`${stamp.slice(0, 10)}T00:00:00Z`);
+        if (Number.isNaN(dt.getTime())) return stamp;
+        return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+    }
+    const [ymd, hm] = stamp.split(" ");
+    const dt = new Date(`${ymd}T00:00:00Z`);
+    const dateLabel = Number.isNaN(dt.getTime())
+        ? ymd
+        : dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+    return `${dateLabel} · ${hm} IST`;
+}
 
 const BIAS_COLORS = {
     bullish: "bg-emerald-500/12 text-up border-emerald-500/25",
@@ -186,6 +217,11 @@ export default function CandlestickScanner() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
+    const [timeframe, setTimeframe] = useState("1d"); // '1m' | '3m' | '5m' | '15m' | '1d'
+    const [selectedKeyIndex, setSelectedKeyIndex] = useState("F&O STOCKS"); // default F&O
+    const [activeIndexSymbol, setActiveIndexSymbol] = useState(null);
+    const [fnoOnly, setFnoOnly] = useState(true);
+
     const [scope, setScope] = useState("matched"); // 'matched' | 'all'
     const [biasFilter, setBiasFilter] = useState("all"); // 'all' | 'bullish' | 'bearish' | 'neutral'
     const [patternFilter, setPatternFilter] = useState("all");
@@ -194,26 +230,96 @@ export default function CandlestickScanner() {
     const [sortDir, setSortDir] = useState("desc");
     const [visibleCount, setVisibleCount] = useState(PAGE_BATCH);
 
-    const loadData = useCallback((refresh = false) => {
+    const loadData = useCallback((tf, refresh = false) => {
         setLoading(true);
         setError(null);
-        fetchCandlestickScanner({ refresh })
+        fetchCandlestickScanner({ refresh, timeframe: tf })
             .then((res) => setData(res))
             .catch((err) => setError(err.message || "Failed to load Candlestick Scanner"))
             .finally(() => setLoading(false));
     }, []);
 
     useEffect(() => {
-        loadData(false);
-    }, [loadData]);
+        loadData(timeframe, false);
+    }, [timeframe, loadData]);
+
+    function handleSelectKeyIndex(item) {
+        setSelectedKeyIndex(item.label);
+        if (item.isFnoShortcut) {
+            setActiveIndexSymbol(null);
+            setFnoOnly(true);
+            return;
+        }
+        setFnoOnly(false);
+        setActiveIndexSymbol(String(item.symbol || "").toUpperCase());
+    }
+
+    function clearSelectedIndex() {
+        setSelectedKeyIndex("F&O STOCKS");
+        setActiveIndexSymbol(null);
+        setFnoOnly(true);
+    }
+
+    // Selected index metadata for the Spotlight Card
+    const activeIndexRecord = useMemo(() => {
+        if (!activeIndexSymbol || !data?.indices) return null;
+        return data.indices.find((idx) => idx.symbol?.toUpperCase() === activeIndexSymbol) || null;
+    }, [activeIndexSymbol, data]);
+
+    const activeIndexConstituents = useMemo(() => {
+        if (!activeIndexSymbol || !data?.constituentsByIndex) return null;
+        const list = data.constituentsByIndex[activeIndexSymbol];
+        return Array.isArray(list) && list.length ? new Set(list.map((s) => String(s).toUpperCase())) : null;
+    }, [activeIndexSymbol, data]);
+
+    // Scope rows to F&O (default) or selected Index first so ALL card/bias/pattern counts match!
+    const scopedList = useMemo(() => {
+        const list = data?.results || [];
+        return list.filter((r) => {
+            if (activeIndexConstituents) {
+                return activeIndexConstituents.has(r.symbol.toUpperCase());
+            }
+            if (fnoOnly) {
+                return Boolean(r.isFno);
+            }
+            return true;
+        });
+    }, [data, fnoOnly, activeIndexConstituents]);
+
+    const scopedSummary = useMemo(() => {
+        const counts = {};
+        let matched = 0;
+        let bullish = 0;
+        let bearish = 0;
+        let neutral = 0;
+        for (const r of scopedList) {
+            if (r.pattern) {
+                matched++;
+                if (r.bias === "bullish") bullish++;
+                else if (r.bias === "bearish") bearish++;
+                else neutral++;
+            }
+            for (const p of r.patterns || []) {
+                counts[p.id] = (counts[p.id] || 0) + 1;
+            }
+        }
+        return {
+            totalScanned: scopedList.length,
+            totalMatched: matched,
+            bullish,
+            bearish,
+            neutral,
+            patternCounts: counts,
+        };
+    }, [scopedList]);
 
     const patternCards = useMemo(() => {
-        const counts = data?.patternCounts || {};
+        const counts = scopedSummary.patternCounts;
         return POPULAR_PATTERNS.map((p) => ({
             ...p,
             count: counts[p.id] || 0,
         })).sort((a, b) => b.count - a.count);
-    }, [data]);
+    }, [scopedSummary]);
 
     const activePatternMeta = useMemo(
         () => patternCards.find((p) => p.id === patternFilter) || null,
@@ -231,8 +337,7 @@ export default function CandlestickScanner() {
     };
 
     const filteredResults = useMemo(() => {
-        const list = data?.results || [];
-        return list
+        return scopedList
             .filter((r) => {
                 if (scope === "matched" && !r.pattern) return false;
                 if (biasFilter !== "all" && r.bias !== biasFilter) return false;
@@ -268,11 +373,11 @@ export default function CandlestickScanner() {
                 }
                 return sortDir === "asc" ? cmp : -cmp;
             });
-    }, [data, scope, biasFilter, patternFilter, query, sortKey, sortDir]);
+    }, [scopedList, scope, biasFilter, patternFilter, query, sortKey, sortDir]);
 
     useEffect(() => {
         setVisibleCount(PAGE_BATCH);
-    }, [scope, biasFilter, patternFilter, query, sortKey, sortDir]);
+    }, [timeframe, selectedKeyIndex, scope, biasFilter, patternFilter, query, sortKey, sortDir]);
 
     const visibleRows = useMemo(() => filteredResults.slice(0, visibleCount), [filteredResults, visibleCount]);
     const hasMore = visibleCount < filteredResults.length;
@@ -286,32 +391,159 @@ export default function CandlestickScanner() {
         }
     };
 
-    const summary = data?.summary;
+    const summary = scopedSummary;
+    const isTfLoading = loading && data?.timeframe !== timeframe;
+    const isInitialOrTfLoading = (loading && !data) || isTfLoading;
 
     return (
         <div className="space-y-3.5 pb-8">
-            {/* Minimal Hero Header */}
-            <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                    <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl truncate">
-                        Candlestick Scanner
-                    </h1>
-                    <span className="shrink-0 rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-micro font-mono tabular-nums font-semibold text-fg-muted">
-                        {summary?.totalScanned ?? 500} Stocks
-                    </span>
+            {/* Hero Header + Timeframe Selector + Index Dropdown + Refresh */}
+            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl truncate">
+                            Candlestick Scanner
+                        </h1>
+                        <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-micro font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
+                            {timeframe.toUpperCase()} · {summary.totalScanned} Stocks
+                        </span>
+                    </div>
+                    {data?.latestDate && (
+                        <p className="mt-0.5 text-xs text-fg-muted">
+                            {selectedKeyIndex} patterns · As of {formatLatestStamp(data.latestDate, data.timeframe || timeframe)}
+                            {loading && <span className="ml-2 text-emerald-600 dark:text-emerald-400 font-semibold">Updating {timeframe.toUpperCase()}…</span>}
+                        </p>
+                    )}
                 </div>
 
-                <button
-                    type="button"
-                    onClick={() => loadData(true)}
-                    disabled={loading}
-                    aria-label="Refresh candlestick scan"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg shadow-xs transition hover:bg-surface-hover disabled:opacity-50 cursor-pointer shrink-0"
-                >
-                    <FiRefreshCw size={13} className={loading ? "animate-spin text-emerald-600" : ""} />
-                    <span>Refresh</span>
-                </button>
+                <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end shrink-0">
+                    {/* Timeframe Switcher: 1m, 3m, 5m, 15m, 1D */}
+                    <div
+                        className="inline-flex flex-1 sm:flex-none items-center justify-between sm:justify-start rounded-xl border border-line bg-surface p-0.5 shadow-xs"
+                        role="group"
+                        aria-label="Candlestick timeframe"
+                    >
+                        {TIMEFRAMES.map((tf) => {
+                            const active = timeframe === tf.id;
+                            return (
+                                <button
+                                    key={tf.id}
+                                    type="button"
+                                    onClick={() => setTimeframe(tf.id)}
+                                    aria-pressed={active}
+                                    className={`flex-1 sm:flex-none rounded-lg px-2 sm:px-2.5 py-1 text-xs font-bold transition cursor-pointer whitespace-nowrap text-center ${
+                                        active
+                                            ? "bg-emerald-600 text-white shadow-xs"
+                                            : "text-fg-muted hover:text-fg hover:bg-surface-hover"
+                                    }`}
+                                >
+                                    {tf.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {/* Shared NSE | BSE Key Indices Dropdown (Default: F&O STOCKS) */}
+                    <div className="flex items-center gap-2">
+                        <KeyIndicesDropdown
+                            selectedLabel={selectedKeyIndex}
+                            onSelect={handleSelectKeyIndex}
+                            align="right"
+                        />
+
+                        <button
+                            type="button"
+                            onClick={() => loadData(timeframe, true)}
+                            disabled={loading}
+                            aria-label="Refresh candlestick scan"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-fg shadow-xs transition hover:bg-surface-hover disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                            <FiRefreshCw size={13} className={loading ? "animate-spin text-emerald-600" : ""} />
+                            <span className="hidden sm:inline">Refresh</span>
+                        </button>
+                    </div>
+                </div>
             </div>
+
+            {/* Pinned Selected Index Spotlight Card (same UX as 52-Week High/Low Scanner) */}
+            {activeIndexRecord && (
+                <div className="rounded-2xl border border-blue-500/40 bg-blue-500/5 p-4 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="text-base sm:text-lg font-bold text-fg">
+                                    {activeIndexRecord.name}
+                                </h3>
+                                <span className="rounded-md bg-blue-500/15 border border-blue-500/30 px-1.5 py-0.5 text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                                    {activeIndexRecord.exchange} · INDEX
+                                </span>
+                            </div>
+                            <p className="text-xs text-fg-muted mt-0.5">
+                                Scanning {summary.totalScanned} {summary.totalScanned === 1 ? "stock" : "stocks"} inside {activeIndexRecord.name} on {timeframe.toUpperCase()} candles
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {activeIndexRecord.isFno && (
+                                <Link
+                                    to={`/option-chain/${encodeURIComponent(activeIndexRecord.symbol.toLowerCase())}`}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover transition"
+                                >
+                                    <FiExternalLink size={12} /> Option Chain
+                                </Link>
+                            )}
+                            <Link
+                                to={getEquityChartHref(activeIndexRecord.symbol)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
+                            >
+                                <FiExternalLink size={12} /> Chart
+                            </Link>
+                            <button
+                                type="button"
+                                onClick={clearSelectedIndex}
+                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover transition cursor-pointer"
+                            >
+                                <FiX size={13} /> Clear
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div className="rounded-xl border border-line bg-surface p-2.5">
+                            <span className="text-[10px] font-semibold uppercase text-fg-subtle block">LTP</span>
+                            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-fg">
+                                ₹{formatPrice(activeIndexRecord.price)}
+                            </div>
+                            <span className={`text-[11px] font-bold font-mono tabular-nums ${activeIndexRecord.pChange >= 0 ? "text-up" : "text-down"}`}>
+                                {activeIndexRecord.pChange >= 0 ? "+" : ""}{activeIndexRecord.pChange}%
+                            </span>
+                        </div>
+                        <div className="rounded-xl border border-line bg-surface p-2.5">
+                            <span className="text-[10px] font-semibold uppercase text-fg-subtle block">PDH / PDL</span>
+                            <div className="text-xs font-bold font-mono tabular-nums text-fg mt-0.5">
+                                {activeIndexRecord.pdh > 0 ? `H ₹${formatPrice(activeIndexRecord.pdh)}` : "—"}
+                            </div>
+                            <div className="text-xs font-mono tabular-nums text-fg-muted">
+                                {activeIndexRecord.pdl > 0 ? `L ₹${formatPrice(activeIndexRecord.pdl)}` : "—"}
+                            </div>
+                        </div>
+                        <div className="rounded-xl border border-line bg-surface p-2.5">
+                            <span className="text-[10px] font-semibold uppercase text-fg-subtle block">52W High</span>
+                            <div className="text-sm font-bold font-mono tabular-nums text-up">
+                                ₹{formatPrice(activeIndexRecord.yearHigh)}
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-fg-muted">-{activeIndexRecord.distFromHigh}% away</span>
+                        </div>
+                        <div className="rounded-xl border border-line bg-surface p-2.5">
+                            <span className="text-[10px] font-semibold uppercase text-fg-subtle block">52W Low</span>
+                            <div className="text-sm font-bold font-mono tabular-nums text-down">
+                                ₹{formatPrice(activeIndexRecord.yearLow)}
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-fg-muted">+{activeIndexRecord.distFromLow}% above</span>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Popular Candlestick Patterns (Top Interactive Cards with Live Stock Counts) */}
             <div className="space-y-2">
@@ -330,6 +562,22 @@ export default function CandlestickScanner() {
                     )}
                 </div>
 
+                {isInitialOrTfLoading ? (
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6" aria-busy="true">
+                        {Array.from({ length: 12 }, (_, i) => (
+                            <div key={i} className="flex items-center gap-2.5 rounded-xl border border-line bg-surface p-2.5">
+                                <div className="h-9 w-9 shrink-0 animate-pulse rounded-lg bg-surface-raised" />
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                    <div className="h-3 w-4/5 animate-pulse rounded bg-surface-raised" />
+                                    <div className="flex items-center justify-between gap-1">
+                                        <div className="h-2.5 w-10 animate-pulse rounded bg-surface-raised" />
+                                        <div className="h-2.5 w-6 animate-pulse rounded bg-surface-raised" />
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
                     {patternCards.map((p) => {
                         const isSelected = patternFilter === p.id;
@@ -338,25 +586,25 @@ export default function CandlestickScanner() {
                                 key={p.id}
                                 type="button"
                                 onClick={() => selectPatternCard(p.id)}
-                                className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                                className={`flex items-center gap-2 rounded-xl border p-2 sm:p-2.5 text-left transition cursor-pointer ${
                                     isSelected
                                         ? "border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500/40 shadow-xs"
                                         : "border-line bg-surface hover:bg-surface-hover"
                                 }`}
                             >
-                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-muted/60 px-1">
+                                <div className="flex h-9 w-8 sm:w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-muted/60 px-0.5 sm:px-1">
                                     <PatternCandleGlyph candles={p.sampleCandles} candlesUsed={p.candlesUsed} />
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                    <div className="truncate text-xs font-bold text-fg" title={p.label}>
+                                    <div className="truncate text-[11px] sm:text-xs font-bold text-fg" title={p.label}>
                                         {p.label}
                                     </div>
                                     <div className="mt-0.5 flex items-center justify-between gap-1">
-                                        <span className="font-mono tabular-nums text-xs font-bold text-fg">
-                                            {p.count} <span className="font-normal text-micro text-fg-subtle">stocks</span>
+                                        <span className="font-mono tabular-nums text-[11px] sm:text-xs font-bold text-fg">
+                                            {p.count} <span className="hidden xs:inline font-normal text-micro text-fg-subtle">stocks</span>
                                         </span>
                                         <span
-                                            className={`text-micro font-bold ${
+                                            className={`text-[10px] sm:text-micro font-bold ${
                                                 p.bias === "bullish" ? "text-up" : p.bias === "bearish" ? "text-down" : "text-sky-600 dark:text-sky-400"
                                             }`}
                                         >
@@ -368,6 +616,7 @@ export default function CandlestickScanner() {
                         );
                     })}
                 </div>
+                )}
             </div>
 
             {/* Mobile-Friendly Filter & Active Pattern Bar */}
@@ -378,8 +627,8 @@ export default function CandlestickScanner() {
                             {activePatternMeta
                                 ? `${activePatternMeta.label} (${filteredResults.length} stocks)`
                                 : scope === "all"
-                                  ? `All Universe (${filteredResults.length} stocks)`
-                                  : `All Patterns (${filteredResults.length} stocks)`}
+                                  ? `All ${selectedKeyIndex} (${filteredResults.length} stocks)`
+                                  : `Matched Patterns (${filteredResults.length} stocks)`}
                         </span>
                         {activePatternMeta && (
                             <span className={`rounded-md border px-2 py-0.5 text-micro font-bold ${BIAS_COLORS[activePatternMeta.bias]}`}>
@@ -395,7 +644,7 @@ export default function CandlestickScanner() {
                                 type="text"
                                 value={query}
                                 onChange={(e) => setQuery(e.target.value)}
-                                placeholder="Search 500 stocks…"
+                                placeholder="Search stocks…"
                                 className="w-full rounded-lg border border-line bg-surface py-1.5 pl-8 pr-3 text-xs text-fg placeholder:text-fg-subtle focus:border-emerald-500 focus:outline-none"
                             />
                         </div>
@@ -467,12 +716,75 @@ export default function CandlestickScanner() {
                 </div>
             </div>
 
-            {loading && !data && (
-                <div className="space-y-2">
-                    {Array.from({ length: 8 }, (_, i) => (
-                        <div key={i} className="h-14 animate-pulse rounded-xl border border-line bg-surface-muted" />
-                    ))}
-                </div>
+            {isInitialOrTfLoading && (
+                <>
+                    {/* Mobile Card Skeletons (< sm) */}
+                    <div className="space-y-2 sm:hidden" aria-busy="true">
+                        {Array.from({ length: 6 }, (_, i) => (
+                            <div key={i} className="rounded-xl border border-line bg-surface p-3 space-y-2.5">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-center gap-2.5">
+                                        <div className="h-7 w-7 animate-pulse rounded bg-surface-raised" />
+                                        <div className="space-y-1.5">
+                                            <div className="h-3.5 w-24 animate-pulse rounded bg-surface-raised" />
+                                            <div className="h-2.5 w-16 animate-pulse rounded bg-surface-raised" />
+                                        </div>
+                                    </div>
+                                    <div className="space-y-1.5 text-right">
+                                        <div className="ml-auto h-3.5 w-16 animate-pulse rounded bg-surface-raised" />
+                                        <div className="ml-auto h-3 w-12 animate-pulse rounded bg-surface-raised" />
+                                    </div>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <div className="h-5 w-24 animate-pulse rounded-md bg-surface-raised" />
+                                    <div className="h-6 w-14 animate-pulse rounded-lg bg-surface-raised" />
+                                </div>
+                                <div className="grid grid-cols-4 gap-1.5 rounded-lg border border-line bg-surface-muted/50 px-2.5 py-2">
+                                    {[0, 1, 2, 3].map((j) => (
+                                        <div key={j} className="h-5 animate-pulse rounded bg-surface-raised" />
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Desktop Table Skeletons (sm+) */}
+                    <div className="hidden sm:block overflow-x-auto rounded-xl border border-line bg-surface" aria-busy="true">
+                        <table className="w-full min-w-[820px]">
+                            <thead className="border-b border-line bg-surface-muted">
+                                <tr>
+                                    {Array.from({ length: 11 }, (_, i) => (
+                                        <th key={i} className="px-3 py-2.5">
+                                            <div className={`h-3 animate-pulse rounded bg-surface-raised ${i === 0 ? "w-20" : i === 2 ? "w-24" : "ml-auto w-12"}`} />
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-line">
+                                {Array.from({ length: 10 }, (_, r) => (
+                                    <tr key={r}>
+                                        <td className="px-3.5 py-3">
+                                            <div className="space-y-1">
+                                                <div className="h-3.5 w-20 animate-pulse rounded bg-surface-raised" />
+                                                <div className="h-2.5 w-16 animate-pulse rounded bg-surface-raised" />
+                                            </div>
+                                        </td>
+                                        <td className="px-3 py-3"><div className="h-7 w-10 animate-pulse rounded bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="h-5 w-24 animate-pulse rounded-md bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="h-3.5 w-12 animate-pulse rounded bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="ml-auto h-3.5 w-12 animate-pulse rounded bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="ml-auto h-3.5 w-12 animate-pulse rounded bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="ml-auto h-3.5 w-12 animate-pulse rounded bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="ml-auto h-3.5 w-12 animate-pulse rounded bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="ml-auto h-3.5 w-14 animate-pulse rounded bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="ml-auto h-3.5 w-12 animate-pulse rounded bg-surface-raised" /></td>
+                                        <td className="px-3 py-3"><div className="ml-auto h-6 w-14 animate-pulse rounded-md bg-surface-raised" /></td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </>
             )}
 
             {error && !loading && (
@@ -480,7 +792,7 @@ export default function CandlestickScanner() {
                     <span>{error}</span>
                     <button
                         type="button"
-                        onClick={() => loadData(true)}
+                        onClick={() => loadData(timeframe, true)}
                         className="rounded-lg border border-line bg-surface px-3 py-1 text-micro font-semibold text-fg hover:bg-surface-hover cursor-pointer"
                     >
                         Retry
@@ -490,12 +802,12 @@ export default function CandlestickScanner() {
 
             {!loading && !error && filteredResults.length === 0 && (
                 <div className="rounded-xl border border-line bg-surface p-8 text-center text-xs text-fg-muted">
-                    No matching stocks found.
+                    No matching stocks found on {timeframe.toUpperCase()} for {selectedKeyIndex}.
                 </div>
             )}
 
             {/* Mobile Cards (< sm) */}
-            {visibleRows.length > 0 && (
+            {!isTfLoading && visibleRows.length > 0 && (
                 <div className="space-y-2 sm:hidden">
                     {visibleRows.map((r) => {
                         const isPos = (r.pChange || 0) >= 0;
@@ -540,15 +852,13 @@ export default function CandlestickScanner() {
                                         )}
                                     </div>
 
-                                    <a
-                                        href={`/equity-data/chart/${encodeURIComponent(r.symbol)}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
+                                    <Link
+                                        to={getEquityChartHref(r.symbol)}
                                         className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-micro font-semibold text-white hover:bg-blue-700"
                                     >
-                                        <span>AI Chart</span>
+                                        <span>Chart</span>
                                         <FiExternalLink size={10} />
-                                    </a>
+                                    </Link>
                                 </div>
 
                                 <div className="grid grid-cols-4 gap-1.5 rounded-lg border border-line bg-surface-muted/50 px-2.5 py-1.5 text-micro font-mono tabular-nums">
@@ -576,12 +886,12 @@ export default function CandlestickScanner() {
             )}
 
             {/* Desktop Table (sm+) */}
-            {visibleRows.length > 0 && (
+            {!isTfLoading && visibleRows.length > 0 && (
                 <div className="hidden sm:block overflow-x-auto rounded-xl border border-line bg-surface shadow-xs">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full text-left text-xs min-w-[820px]">
                         <thead>
                             <tr className="border-b border-line bg-surface-muted text-micro font-bold uppercase tracking-wider text-fg-subtle">
-                                <th className="px-3.5 py-2.5">
+                                <th className="sticky left-0 z-10 bg-surface-muted px-3.5 py-2.5">
                                     <button type="button" onClick={() => toggleSort("symbol")} className="inline-flex items-center gap-1 hover:text-fg cursor-pointer">
                                         <span>Symbol</span>
                                     </button>
@@ -610,8 +920,8 @@ export default function CandlestickScanner() {
                             {visibleRows.map((r) => {
                                 const isPos = (r.pChange || 0) >= 0;
                                 return (
-                                    <tr key={r.symbol} className="hover:bg-surface-hover transition">
-                                        <td className="px-3.5 py-2.5">
+                                    <tr key={r.symbol} className="group hover:bg-surface-hover transition">
+                                        <td className="sticky left-0 z-10 bg-surface group-hover:bg-surface-hover px-3.5 py-2.5 transition">
                                             <div className="font-bold text-fg">{r.symbol}</div>
                                             <div className="text-micro text-fg-subtle truncate max-w-[160px]">{r.sector}</div>
                                         </td>
@@ -655,15 +965,13 @@ export default function CandlestickScanner() {
                                             </span>
                                         </td>
                                         <td className="px-3 py-2.5 text-right">
-                                            <a
-                                                href={`/equity-data/chart/${encodeURIComponent(r.symbol)}`}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
+                                            <Link
+                                                to={getEquityChartHref(r.symbol)}
                                                 className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-1 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition whitespace-nowrap"
                                             >
-                                                <span>AI Chart</span>
+                                                <span>Chart</span>
                                                 <FiExternalLink size={10} />
-                                            </a>
+                                            </Link>
                                         </td>
                                     </tr>
                                 );

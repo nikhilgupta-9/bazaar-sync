@@ -59,9 +59,12 @@ export async function fetchRrgSnapshot({ timeframe = "weekly", benchmark = "NIFT
     );
 }
 
-export async function fetchCandlestickScanner({ refresh = false } = {}) {
-    const qs = refresh ? "?refresh=1" : "";
-    return request(`/candlestick-scanner${qs}`, { timeoutMs: 30000 });
+export async function fetchCandlestickScanner({ refresh = false, timeframe = "1d" } = {}) {
+    const params = new URLSearchParams();
+    if (timeframe) params.set("tf", timeframe);
+    if (refresh) params.set("refresh", "1");
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return request(`/candlestick-scanner${qs}`, { timeoutMs: 45000 });
 }
 
 export async function fetchDojiScanner() {
