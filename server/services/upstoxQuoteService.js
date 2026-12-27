@@ -58,6 +58,22 @@ const SECTOR_INDEX_KEYS = {
     "NIFTY DEFENCE": "NSE_INDEX|Nifty Ind Defence",
     "NIFTY CAPITAL MRKT": "NSE_INDEX|Nifty Capital Mkt",
     "NIFTY SERVICES": "NSE_INDEX|Nifty Serv Sector",
+    // Key Broad Market Indices (NSE + BSE) for Market Map / Sector Performance dropdown
+    "NIFTY 100": "NSE_INDEX|Nifty 100",
+    "NIFTY 200": "NSE_INDEX|Nifty 200",
+    "NIFTY 500": "NSE_INDEX|Nifty 500",
+    "NIFTY SMLCAP 100": "NSE_INDEX|NIFTY SMLCAP 100",
+    "NIFTY ALPHA 50": "NSE_INDEX|NIFTY Alpha 50",
+    "BSE 100": "BSE_INDEX|BSE100",
+    "BSE100": "BSE_INDEX|BSE100",
+    "BSE 200": "BSE_INDEX|BSE200",
+    "BSE200": "BSE_INDEX|BSE200",
+    "BSE 500": "BSE_INDEX|BSE500",
+    "BSE500": "BSE_INDEX|BSE500",
+    "BSE MIDCAP": "BSE_INDEX|MID150",
+    "BSE SMALLCAP": "BSE_INDEX|SML250",
+    "BSE SNSX50": "BSE_INDEX|SENSEX50",
+    "SENSEX50": "BSE_INDEX|SENSEX50",
 };
 
 /**

@@ -26,7 +26,7 @@ We collect information strictly necessary to provide high-performance backtestin
 
 ### B. Analytical & Usage Data
 - Strategies saved in Strategy Builder, historical backtest logs, simulated paper trade orders, and watchlist configurations.
-- Technical logs: IP address, device identifier, browser type, and active single-device session tokens.
+- Technical logs: IP address, device identifier, browser type, and active session tokens.
 
 ### C. Authentication & Third-Party Logins
 - If you authenticate via **Google OAuth / Google Identity Services (GIS)**, we receive your verified email, display name, and avatar URL provided by Google. We **never** have access to your Google account password.

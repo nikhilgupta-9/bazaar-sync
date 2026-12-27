@@ -3,8 +3,8 @@
 // Market Breadth, Visual Diverging Returns Matrix, Heat Shading & Benchmark Outperformance.
 // 100% Compliant with Bazaar Sync UI rules (tokens, typography, responsive, dark mode).
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
 import {
     FiArrowUp,
     FiArrowDown,
@@ -31,6 +31,7 @@ import {
     FiHelpCircle,
     FiExternalLink,
     FiX,
+    FiChevronDown,
     FiChevronLeft,
     FiChevronRight,
     FiCalendar,
@@ -39,6 +40,29 @@ import { fetchSectorPerformance, fetchProfitHunterSectorStocks } from "../servic
 import { formatPercent, formatPrice } from "../utils/format";
 
 const TIMEFRAMES = ["1D", "1W", "1M", "3M", "6M", "1Y", "YTD"];
+
+// Market Map-style NSE | BSE Key Indices selector (live Upstox-backed)
+const KEY_INDICES_NSE = [
+    { label: "Nifty 50", symbol: "NIFTY", sectorKey: "NIFTY_50" },
+    { label: "Nifty Next 50", symbol: "NIFTYNXT50" },
+    { label: "Nifty 100", symbol: "NIFTY 100" },
+    { label: "Nifty 200", symbol: "NIFTY 200" },
+    { label: "Nifty 500", symbol: "NIFTY 500" },
+    { label: "NSE Midcap 100", symbol: "NIFTY MIDCAP 100", sectorKey: "NIFTY_MIDCAP" },
+    { label: "NSE Smallcap 100", symbol: "NIFTY SMLCAP 100" },
+    { label: "Nifty Alpha 50", symbol: "NIFTY ALPHA 50" },
+];
+
+const KEY_INDICES_BSE = [
+    { label: "Sensex", symbol: "SENSEX", sectorKey: "SENSEX" },
+    { label: "BSE 100", symbol: "BSE 100" },
+    { label: "BSE 200", symbol: "BSE 200" },
+    { label: "BSE 500", symbol: "BSE 500" },
+    { label: "BSE Midcap", symbol: "BSE MIDCAP" },
+    { label: "BSE SmallCap", symbol: "BSE SMALLCAP" },
+    { label: "BSE SNSX50", symbol: "BSE SNSX50" },
+    { label: "BSE F&O Stocks", route: "/equity-data/52-week-high-low" },
+];
 
 function formatSessionDate(ymd) {
     if (!ymd) return "";
@@ -209,6 +233,11 @@ function heatCellClass(v, isSelectedColumn = false) {
 }
 
 export default function SectorPerformance() {
+    const navigate = useNavigate();
+    const [keyIndicesOpen, setKeyIndicesOpen] = useState(false);
+    const [selectedKeyIndex, setSelectedKeyIndex] = useState("Nifty 50");
+    const keyIndicesRef = useRef(null);
+
     const [dataMode, setDataMode] = useState("live"); // 'live' | 'historical'
     const [historicalDateInput, setHistoricalDateInput] = useState("");
     const [appliedHistoricalDate, setAppliedHistoricalDate] = useState("");
@@ -350,6 +379,44 @@ export default function SectorPerformance() {
         () => rows.find((r) => r.key === selectedSectorKey) || null,
         [rows, selectedSectorKey]
     );
+
+    // Close Key Indices dropdown on outside click or Escape
+    useEffect(() => {
+        if (!keyIndicesOpen) return undefined;
+        function handleClickOutside(e) {
+            if (keyIndicesRef.current && !keyIndicesRef.current.contains(e.target)) {
+                setKeyIndicesOpen(false);
+            }
+        }
+        function handleEsc(e) {
+            if (e.key === "Escape") setKeyIndicesOpen(false);
+        }
+        document.addEventListener("mousedown", handleClickOutside);
+        window.addEventListener("keydown", handleEsc);
+        return () => {
+            document.removeEventListener("mousedown", handleClickOutside);
+            window.removeEventListener("keydown", handleEsc);
+        };
+    }, [keyIndicesOpen]);
+
+    function handleSelectKeyIndex(item) {
+        setSelectedKeyIndex(item.label);
+        setKeyIndicesOpen(false);
+        if (item.route) {
+            navigate(item.route);
+            return;
+        }
+        if (item.sectorKey) {
+            const match = sectorRows.find((r) => r.key === item.sectorKey);
+            if (match) {
+                openSectorStocks(match);
+                return;
+            }
+        }
+        if (item.symbol) {
+            navigate(getEquityChartHref(item.symbol, item.label));
+        }
+    }
 
     function switchMode(nextMode) {
         if (nextMode === dataMode) return;
@@ -648,6 +715,84 @@ export default function SectorPerformance() {
                 <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
                     {/* Left: Live vs Historical Switch + Historical Date & Show Data */}
                     <div className="flex flex-wrap items-center gap-2">
+                        {/* NSE | BSE Key Indices Dropdown (Market Map-style) */}
+                        <div className="relative" ref={keyIndicesRef}>
+                            <button
+                                type="button"
+                                onClick={() => setKeyIndicesOpen((o) => !o)}
+                                aria-haspopup="menu"
+                                aria-expanded={keyIndicesOpen}
+                                className="inline-flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-muted px-3 py-1.5 text-xs font-bold text-fg hover:bg-surface-hover transition cursor-pointer min-w-[145px]"
+                            >
+                                <span className="truncate">{selectedKeyIndex}</span>
+                                <FiChevronDown
+                                    size={13}
+                                    className={`text-amber-500 transition-transform shrink-0 ${keyIndicesOpen ? "rotate-180" : ""}`}
+                                />
+                            </button>
+
+                            {keyIndicesOpen && (
+                                <div
+                                    role="menu"
+                                    aria-label="Key Indices selector"
+                                    className="absolute left-0 top-full mt-1.5 z-[65] w-[296px] sm:w-[330px] overflow-hidden rounded-xl border border-line bg-surface shadow-2xl"
+                                >
+                                    {/* Top 2-column NSE | BSE header */}
+                                    <div className="grid grid-cols-2 border-b border-line bg-surface-muted text-center text-[11px] font-bold tracking-wide text-fg-muted">
+                                        <div className="border-r border-line py-1.5">NSE</div>
+                                        <div className="py-1.5">BSE</div>
+                                    </div>
+                                    {/* KEY INDICES sub-banner */}
+                                    <div className="border-b border-line bg-surface-raised/60 py-1 text-center text-[10px] font-bold tracking-widest text-fg-subtle uppercase">
+                                        KEY INDICES
+                                    </div>
+                                    {/* Two-column index list */}
+                                    <div className="grid grid-cols-2 divide-x divide-line">
+                                        <div className="py-1">
+                                            {KEY_INDICES_NSE.map((item) => {
+                                                const active = selectedKeyIndex === item.label;
+                                                return (
+                                                    <button
+                                                        key={item.label}
+                                                        type="button"
+                                                        role="menuitem"
+                                                        onClick={() => handleSelectKeyIndex(item)}
+                                                        className={`w-full px-3 py-1.5 text-left text-xs font-semibold transition cursor-pointer truncate ${
+                                                            active
+                                                                ? "bg-surface-raised text-fg font-bold"
+                                                                : "text-fg-muted hover:bg-surface-hover hover:text-fg"
+                                                        }`}
+                                                    >
+                                                        {item.label}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        <div className="py-1">
+                                            {KEY_INDICES_BSE.map((item) => {
+                                                const active = selectedKeyIndex === item.label;
+                                                return (
+                                                    <button
+                                                        key={item.label}
+                                                        type="button"
+                                                        role="menuitem"
+                                                        onClick={() => handleSelectKeyIndex(item)}
+                                                        className={`w-full px-3 py-1.5 text-left text-xs font-semibold transition cursor-pointer truncate ${
+                                                            active
+                                                                ? "bg-surface-raised text-fg font-bold"
+                                                                : "text-fg-muted hover:bg-surface-hover hover:text-fg"
+                                                        }`}
+                                                    >
+                                                        {item.label}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
                         <div className="inline-flex rounded-xl border border-line bg-surface-muted p-0.5 shrink-0">
                             <button
                                 type="button"

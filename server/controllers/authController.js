@@ -116,11 +116,12 @@ async function login(req, res) {
             }
         }
 
-        // Single-device security: generate a new unique session_id, invalidating any previous session
+        // Multi-device enabled: generate a unique session id per login without
+        // revoking previously signed-in devices.
         const sessionId = crypto.randomUUID();
         await pool.query(
-            "UPDATE users SET current_session_id = ?, last_login_at = NOW(), last_login_ip = ? WHERE id = ?",
-            [sessionId, req.ip, user.id]
+            "UPDATE users SET last_login_at = NOW(), last_login_ip = ? WHERE id = ?",
+            [req.ip, user.id]
         );
 
         const token = signToken(user, sessionId);
@@ -210,10 +211,10 @@ async function googleAuth(req, res) {
         }
 
         if (existingUser) {
-            // Update Google ID, avatar, and single-session tracking
+            // Update Google ID and avatar without invalidating other active devices
             await pool.query(
-                "UPDATE users SET google_id = COALESCE(google_id, ?), avatar_url = COALESCE(avatar_url, ?), current_session_id = ?, last_login_at = NOW(), last_login_ip = ? WHERE id = ?",
-                [googleUser.sub, googleUser.picture, sessionId, req.ip, existingUser.id]
+                "UPDATE users SET google_id = COALESCE(google_id, ?), avatar_url = COALESCE(avatar_url, ?), last_login_at = NOW(), last_login_ip = ? WHERE id = ?",
+                [googleUser.sub, googleUser.picture, req.ip, existingUser.id]
             );
             const [[refreshed]] = await pool.query("SELECT * FROM users WHERE id = ?", [existingUser.id]);
             targetUser = refreshed;
@@ -240,18 +241,10 @@ async function googleAuth(req, res) {
 }
 
 /**
- * Logout and invalidate current session
+ * Logout current client session (other logged-in devices stay signed in).
  */
 async function logout(req, res) {
-    try {
-        if (req.user && req.user.sub) {
-            await pool.query("UPDATE users SET current_session_id = NULL WHERE id = ?", [req.user.sub]);
-        }
-        res.json({ success: true, message: "Logged out successfully" });
-    } catch (err) {
-        console.error("[auth:logout]", err);
-        res.status(500).json({ error: "Logout failed" });
-    }
+    res.json({ success: true, message: "Logged out successfully" });
 }
 
 async function me(req, res) {
