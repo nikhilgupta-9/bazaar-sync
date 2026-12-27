@@ -3,7 +3,6 @@
 // arrowheads, hover/pin spotlighting, fullscreen mode, playback scrubber & quadrant cards.
 
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
-import { NavLink } from "react-router-dom";
 import {
     FiCompass,
     FiPlay,
@@ -32,7 +31,6 @@ import {
     FiEye,
     FiEyeOff,
     FiTag,
-    FiExternalLink,
     FiRotateCcw,
 } from "react-icons/fi";
 import ThemeSelect from "../components/ThemeSelect";
@@ -125,8 +123,25 @@ function SectorIcon({ name, className = "w-4 h-4" }) {
     return <FiCompass className={`${className} text-emerald-600 dark:text-emerald-400 shrink-0`} />;
 }
 
+const RRG_TIMEFRAMES = [
+    { value: "1m", label: "1m" },
+    { value: "3m", label: "3m" },
+    { value: "5m", label: "5m" },
+    { value: "daily", label: "Daily" },
+    { value: "weekly", label: "Weekly" },
+];
+
 function formatPeriodDate(dateStr, format = "short") {
     if (!dateStr) return "—";
+    if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(dateStr)) {
+        const isoDate = dateStr.slice(0, 10);
+        const hm = dateStr.slice(11, 16);
+        const d = new Date(`${isoDate}T00:00:00Z`);
+        if (!isNaN(d.getTime())) {
+            const dayMon = d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+            return `${dayMon}, ${hm}`;
+        }
+    }
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
     if (format === "full") {
@@ -287,7 +302,7 @@ export default function SectorRotation() {
             return { mode: "sectors", periods: [], symbols: {}, unavailable: [] };
         }
         return buildRrgSnapshot({
-            timeframe,
+            timeframe: timeframe === "weekly" ? "weekly" : "daily",
             index: selectedIndex,
             benchmark,
         });
@@ -749,36 +764,54 @@ export default function SectorRotation() {
                         )}
                     </div>
 
-                    <div className="flex items-center gap-2">
-                        <NavLink
-                            to="/equity-data/sector-performance"
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover transition"
+                    <div className="flex flex-wrap items-center gap-2">
+                        {/* Smooth Timeframe Switcher (replaces Sector Performance button) */}
+                        <div
+                            role="tablist"
+                            aria-label="RRG Timeframe"
+                            className="inline-flex items-center rounded-full border border-line bg-surface p-1 shadow-xs"
                         >
-                            <FiTrendingUp size={13} />
-                            <span>Sector Performance</span>
-                            <FiExternalLink size={11} />
-                        </NavLink>
+                            {RRG_TIMEFRAMES.map((tf) => {
+                                const active = timeframe === tf.value;
+                                return (
+                                    <button
+                                        key={tf.value}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={active}
+                                        onClick={() => setTimeframe(tf.value)}
+                                        className={`rounded-full px-3 py-1 text-xs font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                                            active
+                                                ? "bg-emerald-600 text-white shadow-sm"
+                                                : "text-fg-muted hover:text-fg hover:bg-surface-hover"
+                                        }`}
+                                    >
+                                        {tf.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
 
                         <button
                             type="button"
                             onClick={loadLiveData}
-                            disabled={loading}
+                            disabled={loading || realLoading}
                             aria-label="Refresh RRG data"
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover cursor-pointer shadow-xs disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover cursor-pointer shadow-xs transition-all duration-200 disabled:opacity-50"
                         >
-                            <FiRefreshCw size={13} className={loading ? "animate-spin text-emerald-600" : ""} />
+                            <FiRefreshCw size={13} className={loading || realLoading ? "animate-spin text-emerald-600" : ""} />
                             <span className="hidden sm:inline">Refresh</span>
                         </button>
                     </div>
                 </header>
 
                 {/* Mobile Index Selector & Quick Controls (< lg) */}
-                <div className="lg:hidden space-y-2 rounded-xl border border-line bg-surface p-2.5 shadow-xs">
+                <div className="lg:hidden space-y-2 rounded-2xl border border-line bg-surface p-3 shadow-xs">
                     <div className="flex items-center gap-2">
                         <button
                             type="button"
                             onClick={() => setMobileDrawerOpen(true)}
-                            className="flex-1 min-w-0 flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-muted px-3 py-1.5 text-left cursor-pointer"
+                            className="flex-1 min-w-0 flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-muted px-3 py-1.5 text-left cursor-pointer transition-all duration-200"
                         >
                             <div className="flex items-center gap-2 truncate">
                                 <FiCompass size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -788,27 +821,6 @@ export default function SectorRotation() {
                             </div>
                             <FiChevronDown size={14} className="text-fg-subtle shrink-0" />
                         </button>
-
-                        <div className="grid grid-cols-2 rounded-lg border border-line bg-surface-muted p-0.5 shrink-0">
-                            <button
-                                type="button"
-                                onClick={() => setTimeframe("daily")}
-                                className={`px-2.5 py-1 text-micro font-bold rounded-md cursor-pointer ${
-                                    timeframe === "daily" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted"
-                                }`}
-                            >
-                                Daily
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setTimeframe("weekly")}
-                                className={`px-2.5 py-1 text-micro font-bold rounded-md cursor-pointer ${
-                                    timeframe === "weekly" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted"
-                                }`}
-                            >
-                                Weekly
-                            </button>
-                        </div>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -868,37 +880,12 @@ export default function SectorRotation() {
                                     value={benchmark || "NIFTY-INDEX"}
                                     onChange={(e) => setBenchmark(e.target.value)}
                                     aria-label="Benchmark index"
-                                    className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-line bg-surface-muted text-fg max-w-[145px]"
+                                    className="text-xs font-semibold px-3 py-1.5 rounded-xl border border-line bg-surface-muted text-fg max-w-[145px] transition-all duration-200"
                                 >
                                     {benchmarkOptions.map((opt) => (
                                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                                     ))}
                                 </ThemeSelect>
-                            </div>
-
-                            {/* Timeframe */}
-                            <div className="flex items-center justify-between gap-2">
-                                <label className="text-xs font-semibold text-fg-muted shrink-0">Timeframe</label>
-                                <div className="grid grid-cols-2 rounded-lg border border-line bg-surface-muted p-0.5">
-                                    <button
-                                        type="button"
-                                        onClick={() => setTimeframe("daily")}
-                                        className={`px-2.5 py-1 text-micro font-bold rounded-md transition cursor-pointer ${
-                                            timeframe === "daily" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
-                                        }`}
-                                    >
-                                        Daily
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setTimeframe("weekly")}
-                                        className={`px-2.5 py-1 text-micro font-bold rounded-md transition cursor-pointer ${
-                                            timeframe === "weekly" ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
-                                        }`}
-                                    >
-                                        Weekly
-                                    </button>
-                                </div>
                             </div>
 
                             {/* Tail Length */}
@@ -1216,11 +1203,19 @@ export default function SectorRotation() {
                                 </div>
                             )}
 
+                            {/* Smooth loading overlay chip while switching timeframes without wiping current chart */}
+                            {selectedIndex === null && realLoading && periods.length > 0 && (
+                                <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-surface/90 backdrop-blur-md px-3 py-1 text-micro font-semibold text-emerald-600 dark:text-emerald-400 shadow-sm">
+                                    <FiRefreshCw size={11} className="animate-spin" />
+                                    <span>Updating {RRG_TIMEFRAMES.find((t) => t.value === timeframe)?.label || timeframe}…</span>
+                                </div>
+                            )}
+
                             {/* RRG Vector Plot */}
                             <svg
                                 ref={chartSvgRef}
                                 viewBox={`0 0 ${W} ${H}`}
-                                className="w-full h-full"
+                                className={`w-full h-full transition-opacity duration-300 ${selectedIndex === null && realLoading && periods.length > 0 ? "opacity-60" : "opacity-100"}`}
                                 onClick={() => {
                                     setPinnedSymbol(null);
                                     setTooltip({ open: false, sym: null, x: 0, y: 0, w: 600 });
@@ -1299,28 +1294,28 @@ export default function SectorRotation() {
                                         );
                                     })}
 
-                                    {/* Quadrant Corner Badge Pills */}
+                                    {/* Quadrant Corner Badge Pills (smooth rounded-full pills) */}
                                     <g transform={`translate(${padLeft + 10}, ${padTop + 10})`}>
-                                        <rect width="98" height="22" rx="6" fill="var(--bs-surface)" fillOpacity="0.88" stroke="#3b82f6" strokeOpacity="0.35" />
-                                        <text x="49" y="15" textAnchor="middle" fill="#2563eb" fontSize="11" fontWeight="800">
+                                        <rect width="102" height="22" rx="11" fill="var(--bs-surface)" fillOpacity="0.92" stroke="#3b82f6" strokeOpacity="0.35" />
+                                        <text x="51" y="15" textAnchor="middle" fill="#2563eb" fontSize="10.5" fontWeight="800">
                                             Improving ({quadrantGroups.Improving.length})
                                         </text>
                                     </g>
-                                    <g transform={`translate(${padLeft + innerW - 152}, ${padTop + 10})`}>
-                                        <rect width="96" height="22" rx="6" fill="var(--bs-surface)" fillOpacity="0.88" stroke="#16a34a" strokeOpacity="0.35" />
-                                        <text x="48" y="15" textAnchor="middle" fill="#16a34a" fontSize="11" fontWeight="800">
+                                    <g transform={`translate(${padLeft + innerW - 156}, ${padTop + 10})`}>
+                                        <rect width="100" height="22" rx="11" fill="var(--bs-surface)" fillOpacity="0.92" stroke="#16a34a" strokeOpacity="0.35" />
+                                        <text x="50" y="15" textAnchor="middle" fill="#16a34a" fontSize="10.5" fontWeight="800">
                                             Leading ({quadrantGroups.Leading.length})
                                         </text>
                                     </g>
                                     <g transform={`translate(${padLeft + 10}, ${padTop + innerH - 32})`}>
-                                        <rect width="94" height="22" rx="6" fill="var(--bs-surface)" fillOpacity="0.88" stroke="#dc2626" strokeOpacity="0.35" />
-                                        <text x="47" y="15" textAnchor="middle" fill="#dc2626" fontSize="11" fontWeight="800">
+                                        <rect width="98" height="22" rx="11" fill="var(--bs-surface)" fillOpacity="0.92" stroke="#dc2626" strokeOpacity="0.35" />
+                                        <text x="49" y="15" textAnchor="middle" fill="#dc2626" fontSize="10.5" fontWeight="800">
                                             Lagging ({quadrantGroups.Lagging.length})
                                         </text>
                                     </g>
-                                    <g transform={`translate(${padLeft + innerW - 116}, ${padTop + innerH - 32})`}>
-                                        <rect width="106" height="22" rx="6" fill="var(--bs-surface)" fillOpacity="0.88" stroke="#d97706" strokeOpacity="0.35" />
-                                        <text x="53" y="15" textAnchor="middle" fill="#d97706" fontSize="11" fontWeight="800">
+                                    <g transform={`translate(${padLeft + innerW - 120}, ${padTop + innerH - 32})`}>
+                                        <rect width="110" height="22" rx="11" fill="var(--bs-surface)" fillOpacity="0.92" stroke="#d97706" strokeOpacity="0.35" />
+                                        <text x="55" y="15" textAnchor="middle" fill="#d97706" fontSize="10.5" fontWeight="800">
                                             Weakening ({quadrantGroups.Weakening.length})
                                         </text>
                                     </g>
@@ -1475,9 +1470,9 @@ export default function SectorRotation() {
                                                             y={-pillBox.h / 2}
                                                             width={pillBox.w}
                                                             height={pillBox.h}
-                                                            rx={5}
+                                                            rx={9}
                                                             fill="var(--bs-surface)"
-                                                            fillOpacity={isFocused ? 0.98 : 0.9}
+                                                            fillOpacity={isFocused ? 0.98 : 0.92}
                                                             stroke={meta.color}
                                                             strokeWidth={isFocused ? 1.4 : 0.85}
                                                             strokeOpacity={isFocused ? 1 : 0.55}
@@ -1596,7 +1591,7 @@ export default function SectorRotation() {
                                 {QUADRANT_DISPLAY_ORDER.map((q) => {
                                     const list = quadrantGroups[q.key] || [];
                                     return (
-                                        <div key={q.key} className="rounded-xl border border-line bg-surface overflow-hidden shadow-2xs">
+                                        <div key={q.key} className="rounded-2xl border border-line bg-surface overflow-hidden shadow-xs transition-all duration-200">
                                             <div className={`flex items-center justify-between px-3 py-2 border-b border-line ${q.headerBg}`}>
                                                 <div>
                                                     <h3 className={`text-xs font-bold ${q.title}`}>{q.label}</h3>
@@ -1670,28 +1665,6 @@ export default function SectorRotation() {
                             </div>
                         </div>
                     </main>
-                </div>
-
-                {/* Compact Clockwise Rotation Cheat-Sheet */}
-                <div className="rounded-xl border border-line bg-surface p-3.5 shadow-xs">
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-micro text-fg-muted">
-                        <div className="rounded-lg bg-surface-muted p-2.5 border border-line">
-                            <span className="font-bold text-up block mb-0.5">1. Leading (Top-Right)</span>
-                            RS-Ratio &gt; 100 &amp; Momentum &gt; 100 — active outperformance.
-                        </div>
-                        <div className="rounded-lg bg-surface-muted p-2.5 border border-line">
-                            <span className="font-bold text-amber-600 dark:text-amber-400 block mb-0.5">2. Weakening (Bottom-Right)</span>
-                            RS-Ratio &gt; 100, Momentum &lt; 100 — leaders losing steam.
-                        </div>
-                        <div className="rounded-lg bg-surface-muted p-2.5 border border-line">
-                            <span className="font-bold text-down block mb-0.5">3. Lagging (Bottom-Left)</span>
-                            Both below 100 — underperforming benchmark.
-                        </div>
-                        <div className="rounded-lg bg-surface-muted p-2.5 border border-line">
-                            <span className="font-bold text-blue-600 dark:text-blue-400 block mb-0.5">4. Improving (Top-Left)</span>
-                            Momentum &gt; 100 — early turnaround candidates.
-                        </div>
-                    </div>
                 </div>
 
                 {/* Mobile Index Picker Drawer (< lg) */}

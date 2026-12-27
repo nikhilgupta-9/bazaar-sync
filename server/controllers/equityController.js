@@ -1073,9 +1073,12 @@ async function getSectorIndices(req, res) {
  * Real Relative Rotation Graph snapshot — see services/rrgService.js header
  * comment. Replaces the client's former 100%-synthetic buildRrgSnapshot.
  */
+const ALLOWED_RRG_TIMEFRAMES = new Set(["1m", "3m", "5m", "daily", "weekly"]);
+
 async function getRrgSnapshot(req, res) {
     try {
-        const timeframe = req.query.timeframe === "daily" ? "daily" : "weekly";
+        const rawTf = String(req.query.timeframe || "weekly").toLowerCase();
+        const timeframe = ALLOWED_RRG_TIMEFRAMES.has(rawTf) ? rawTf : "weekly";
         const benchmark = typeof req.query.benchmark === "string" && req.query.benchmark ? req.query.benchmark : "NIFTY-INDEX";
         const snapshot = await rrgService.buildRealRrgSnapshot({ timeframe, benchmark });
         res.json({ status: "success", timestamp: new Date().toISOString(), ...snapshot });

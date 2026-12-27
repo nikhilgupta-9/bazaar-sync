@@ -72,11 +72,111 @@ function allKnownSymbols() {
 
 const HISTORY_DAYS = 300; // calendar days of daily candles to pull
 const CACHE_TTL_MS = 30 * 60 * 1000; // historical closes don't need to be live
+const INTRADAY_DAYS = 4; // covers weekends/holidays while staying fast
+const INTRADAY_CACHE_TTL_MS = 2 * 60 * 1000;
 let cache = { closesBySymbol: null, at: 0 };
 let inflightCloses = null;
+let intradayCache = { barsBySymbol: null, at: 0 };
+let inflightIntraday = null;
 
 function toIsoDate(d) {
     return d.toISOString().slice(0, 10);
+}
+
+// Fast parallel Upstox V3 1-minute fetcher for all sector indices (avoids the
+// 1200ms backfill gap so 1m/3m/5m RRG loads cleanly in ~1.5–2s and caches 2m).
+async function fetchAllIntradayCloses() {
+    if (intradayCache.barsBySymbol && Date.now() - intradayCache.at < INTRADAY_CACHE_TTL_MS) {
+        return intradayCache.barsBySymbol;
+    }
+    if (inflightIntraday) return inflightIntraday;
+
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token) return {};
+
+    inflightIntraday = (async () => {
+        const toDate = toIsoDate(new Date());
+        const fromDate = toIsoDate(new Date(Date.now() - INTRADAY_DAYS * 24 * 60 * 60 * 1000));
+        const base = process.env.UPSTOX_API_V3_BASE_URL || "https://api.upstox.com/v3";
+        const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+
+        const barsBySymbol = {};
+        const queue = [...allKnownSymbols()];
+        const workers = Array.from({ length: 6 }, async () => {
+            while (queue.length) {
+                const symbol = queue.shift();
+                const key = resolveInstrumentKey(symbol);
+                if (!key) continue;
+                try {
+                    const url = `${base}/historical-candle/${encodeURIComponent(key)}/minutes/1/${toDate}/${fromDate}`;
+                    const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+                    if (!res.ok) continue;
+                    const body = await res.json().catch(() => null);
+                    const raw = body?.data?.candles;
+                    if (!Array.isArray(raw) || !raw.length) continue;
+                    barsBySymbol[symbol] = raw
+                        .map(([ts, , , , close]) => {
+                            const s = String(ts);
+                            const date = s.slice(0, 10);
+                            const time = s.slice(11, 16); // HH:MM IST
+                            return { date, time, close: Number(close) };
+                        })
+                        .filter((c) => Number.isFinite(c.close) && c.close > 0 && c.time >= "09:15" && c.time <= "15:29")
+                        .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+                } catch (err) {
+                    console.error(`[rrgService] intraday failed for ${symbol} (${key}): ${err.message}`);
+                }
+            }
+        });
+        await Promise.all(workers);
+
+        if (Object.keys(barsBySymbol).length > 0) {
+            intradayCache = { barsBySymbol, at: Date.now() };
+        }
+        return barsBySymbol;
+    })().finally(() => {
+        inflightIntraday = null;
+    });
+
+    return inflightIntraday;
+}
+
+// Resamples 1-minute IST bars into 1m/3m/5m buckets anchored at 09:15 IST,
+// keeping the latest close inside each bucket and capping to recent periods for crisp plotting.
+function resampleIntraday(bars, stepMin = 1, maxPeriods = 96) {
+    if (!Array.isArray(bars) || !bars.length) return [];
+    const byBucket = new Map();
+    for (const c of bars) {
+        const [hh, mm] = c.time.split(":").map(Number);
+        const minsFromOpen = Math.max(0, hh * 60 + mm - (9 * 60 + 15));
+        const bucketMins = 9 * 60 + 15 + Math.floor(minsFromOpen / stepMin) * stepMin;
+        const bh = String(Math.floor(bucketMins / 60)).padStart(2, "0");
+        const bm = String(bucketMins % 60).padStart(2, "0");
+        const key = `${c.date} ${bh}:${bm}`;
+        byBucket.set(key, { date: key, close: c.close });
+    }
+    const sorted = [...byBucket.values()].sort((a, b) => a.date.localeCompare(b.date));
+    return sorted.length > maxPeriods ? sorted.slice(-maxPeriods) : sorted;
+}
+
+// Gentle EMA smoothing pass to turn jagged raw z-scores into smooth RRG trajectories
+// while preserving real relative trend direction and turning points.
+function emaSmooth(values, span = 3) {
+    if (!span || span <= 1) return values;
+    const k = 2 / (span + 1);
+    const out = new Array(values.length).fill(null);
+    let prev = null;
+    for (let i = 0; i < values.length; i++) {
+        const v = values[i];
+        if (v == null || !Number.isFinite(v)) {
+            out[i] = null;
+            prev = null;
+            continue;
+        }
+        prev = prev == null ? v : v * k + prev * (1 - k);
+        out[i] = prev;
+    }
+    return out;
 }
 
 async function fetchAllCloses() {
@@ -156,16 +256,26 @@ function rollingZScore(values, window) {
  * symbol has no data for a given date instead of guessing one).
  */
 async function buildRealRrgSnapshot({ timeframe = "weekly", benchmark = "NIFTY-INDEX" } = {}) {
-    const closesBySymbol = await fetchAllCloses();
-    const benchmarkDaily = closesBySymbol[benchmark];
-    if (!benchmarkDaily || benchmarkDaily.length < 20) {
-        return { mode: "sectors", periods: [], symbols: {}, benchmark, unavailable: allKnownSymbols() };
+    const tf = ["1m", "3m", "5m", "daily", "weekly"].includes(timeframe) ? timeframe : "weekly";
+    const isIntraday = tf === "1m" || tf === "3m" || tf === "5m";
+    const stepMin = tf === "5m" ? 5 : tf === "3m" ? 3 : 1;
+
+    const closesBySymbol = isIntraday ? await fetchAllIntradayCloses() : await fetchAllCloses();
+    const benchmarkRaw = closesBySymbol[benchmark];
+    const minLen = isIntraday ? 18 : 20;
+    if (!benchmarkRaw || benchmarkRaw.length < minLen) {
+        return { mode: "sectors", timeframe: tf, periods: [], symbols: {}, benchmark, unavailable: allKnownSymbols() };
     }
 
-    const window = timeframe === "weekly" ? 8 : 12;
-    const resample = timeframe === "weekly" ? resampleWeekly : (arr) => arr;
+    const window = isIntraday ? 10 : tf === "weekly" ? 8 : 12;
+    const smoothSpan = isIntraday ? 4 : 3;
+    const resample = isIntraday
+        ? (arr) => resampleIntraday(arr, stepMin, 96)
+        : tf === "weekly"
+          ? resampleWeekly
+          : (arr) => arr;
 
-    const benchSeries = resample(benchmarkDaily);
+    const benchSeries = resample(benchmarkRaw);
     const benchMap = new Map(benchSeries.map((c) => [c.date, c.close]));
     const periods = benchSeries.map((c) => c.date);
 
@@ -174,25 +284,25 @@ async function buildRealRrgSnapshot({ timeframe = "weekly", benchmark = "NIFTY-I
 
     for (const sym of allKnownSymbols()) {
         if (sym === benchmark || sym === "NIFTY 500-INDEX") continue;
-        const daily = closesBySymbol[sym];
-        if (!daily || daily.length < 20) {
+        const rawSeries = closesBySymbol[sym];
+        if (!rawSeries || rawSeries.length < minLen) {
             unavailable.push(sym);
             continue;
         }
 
-        const series = resample(daily);
+        const series = resample(rawSeries);
         const seriesMap = new Map(series.map((c) => [c.date, c.close]));
 
-        // Project onto the benchmark's period axis; a date either symbol
-        // lacks becomes null (not interpolated, not guessed).
+        // Project onto the benchmark's period axis; a slot either symbol
+        // lacks becomes null (not fabricated).
         const priceRel = periods.map((date) => {
             const b = benchMap.get(date);
             const s = seriesMap.get(date);
             return b && s ? 100 * (s / b) : null;
         });
 
-        const rsRatio = rollingZScore(priceRel, window);
-        const rsMomentum = rollingZScore(rsRatio, window);
+        const rsRatio = emaSmooth(rollingZScore(priceRel, window), smoothSpan);
+        const rsMomentum = emaSmooth(rollingZScore(rsRatio, window), smoothSpan);
 
         const hasAnyReal = rsRatio.some((v) => v != null);
         if (!hasAnyReal) {
@@ -206,16 +316,14 @@ async function buildRealRrgSnapshot({ timeframe = "weekly", benchmark = "NIFTY-I
         };
     }
 
-    // Sectors with no confirmed instrument key at all never entered the loop
-    // above via closesBySymbol — add them to `unavailable` too so the
-    // frontend can tell "no key yet" apart from nothing, uniformly.
     for (const sym of allKnownSymbols()) {
         if (sym !== benchmark && sym !== "NIFTY 500-INDEX" && !symbols[sym] && !unavailable.includes(sym)) {
             unavailable.push(sym);
         }
     }
 
-    return { mode: "sectors", periods, symbols, benchmark, unavailable, maxts: cache.at || Date.now() };
+    const updatedAt = isIntraday ? intradayCache.at : cache.at;
+    return { mode: "sectors", timeframe: tf, periods, symbols, benchmark, unavailable, maxts: updatedAt || Date.now() };
 }
 
 module.exports = {
