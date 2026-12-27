@@ -526,7 +526,7 @@ export default function FutureHeatmap() {
                             aria-label="Heatmap Color Metric"
                             className="rounded-lg border border-line bg-surface-muted px-2.5 py-1.5 text-xs font-semibold text-fg"
                         >
-                            <option value="stockmojo">StockMojo (Red ↔ Green)</option>
+                            <option value="stockmojo">Red ↔ Green</option>
                             <option value="pure_rg">Pure Red ↔ Green</option>
                             <option value="buildup">4-Color Buildup</option>
                         </ThemeSelect>

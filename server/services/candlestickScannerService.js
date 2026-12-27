@@ -17,6 +17,8 @@ try {
 const NIFTY500_CSV_PATH = path.join(__dirname, "..", "data", "nifty500.csv");
 const DISK_CACHE_PATH = path.join(__dirname, "..", "data", "candlestick-500-cache.json");
 const INTRADAY_DISK_CACHE_PATH = path.join(__dirname, "..", "data", "candlestick-1m-cache.json");
+const HTF_DISK_CACHE_PATH = path.join(__dirname, "..", "data", "candlestick-htf-cache.json");
+const HTF_TTL_MS = 6 * 60 * 60 * 1000; // 6h for 1W / 1M / 1Y candles
 const NIFTY500_URL = "https://archives.nseindia.com/content/indices/ind_nifty500list.csv";
 
 const DISK_HISTORY_TTL_MS = 6 * 60 * 60 * 1000; // 6h for daily history bars
@@ -37,6 +39,9 @@ const VALID_TF = {
     "3h": 180,
     "4h": 240,
     "1d": 0,
+    "1w": -1,
+    "1mo": -2,
+    "1y": -3,
 };
 
 let cachedPayload = null;
@@ -53,6 +58,12 @@ let intradayRateLimitUntil = 0;
 let inflightIntradayFetch = null;
 let inflightHourlyFetch = null;
 const cachedIntradayTfPayloads = new Map(); // tf -> { payload, at }
+
+// Shared Higher-Timeframe (HTF) cache powered by ONE Upstox /week/ 6-year call per stock -> 1W, 1M, 1Y!
+let htfWeeklyBySymbol = new Map(); // sym -> [{ trade_date, open, high, low, close, volume }]
+let htfFetchedAt = 0;
+let inflightHtfFetch = null;
+const cachedHtfTfPayloads = new Map(); // '1w'|'1mo'|'1y' -> { payload, at }
 
 function todayIstStr() {
     const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
@@ -402,6 +413,9 @@ function detectCandlestickPatterns(bars) {
 function normalizeTimeframe(tf) {
     const raw = String(tf || "1d").trim().toLowerCase();
     if (raw === "d" || raw === "day" || raw === "1day" || raw === "daily") return "1d";
+    if (raw === "w" || raw === "week" || raw === "1week" || raw === "weekly") return "1w";
+    if (raw === "mo" || raw === "month" || raw === "1month" || raw === "monthly" || raw === "1mon") return "1mo";
+    if (raw === "y" || raw === "year" || raw === "1year" || raw === "yearly") return "1y";
     if (raw === "60" || raw === "60m") return "1h";
     if (raw === "120" || raw === "120m") return "2h";
     if (raw === "180" || raw === "180m") return "3h";
@@ -980,8 +994,274 @@ async function computeIntradayCandlestickScan(timeframe, { forceRefresh = false 
     };
 }
 
+function loadHtfDiskCache() {
+    if (!fs.existsSync(HTF_DISK_CACHE_PATH)) return false;
+    try {
+        const raw = JSON.parse(fs.readFileSync(HTF_DISK_CACHE_PATH, "utf8"));
+        if (!raw || !raw.barsBySymbol || Object.keys(raw.barsBySymbol).length < 50) return false;
+        const ageMs = Date.now() - Number(raw.savedAt || 0);
+        if (ageMs < 7 * 24 * 60 * 60 * 1000) {
+            const map = new Map();
+            for (const [sym, bars] of Object.entries(raw.barsBySymbol)) {
+                if (Array.isArray(bars) && bars.length) map.set(sym, bars);
+            }
+            if (map.size >= 50) {
+                htfWeeklyBySymbol = map;
+                htfFetchedAt = ageMs < HTF_TTL_MS ? Number(raw.savedAt || 0) : 0;
+                return true;
+            }
+        }
+    } catch {
+        // ignore corrupt cache
+    }
+    return false;
+}
+
+function saveHtfDiskCache() {
+    if (htfWeeklyBySymbol.size < 50) return;
+    try {
+        fs.mkdirSync(path.dirname(HTF_DISK_CACHE_PATH), { recursive: true });
+        fs.writeFileSync(
+            HTF_DISK_CACHE_PATH,
+            JSON.stringify({
+                savedAt: Date.now(),
+                count: htfWeeklyBySymbol.size,
+                barsBySymbol: Object.fromEntries(htfWeeklyBySymbol),
+            })
+        );
+    } catch (err) {
+        console.warn("[CandlestickScanner] HTF disk cache write failed:", err.message);
+    }
+}
+
+async function fetchOneWeekly6Y(instKey, token) {
+    const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+    const encoded = encodeURIComponent(instKey);
+    const today = todayIstStr();
+    const fromDate = `${Number(today.slice(0, 4)) - 5}-01-01`;
+    try {
+        const res = await fetch(`https://api.upstox.com/v2/historical-candle/${encoded}/week/${today}/${fromDate}`, {
+            headers,
+            signal: AbortSignal.timeout(8000),
+        });
+        if (res.status === 429) return { rateLimited: true, bars: [] };
+        if (res.ok) {
+            const json = await res.json();
+            const raw = json?.data?.candles || [];
+            const bars = [];
+            for (const c of raw) {
+                const ymd = String(c?.[0] || "").slice(0, 10);
+                if (ymd.length !== 10) continue;
+                const open = Number(c[1]);
+                const high = Number(c[2]);
+                const low = Number(c[3]);
+                const close = Number(c[4]);
+                const volume = Number(c[5] || 0);
+                if (!(open > 0) || !(high > 0) || !(low > 0) || !(close > 0) || high < low) continue;
+                bars.push({ trade_date: ymd, open, high, low, close, volume });
+            }
+            bars.sort((a, b) => a.trade_date.localeCompare(b.trade_date));
+            return { rateLimited: false, bars };
+        }
+    } catch {
+        // ignore transient symbol error
+    }
+    return { rateLimited: false, bars: [] };
+}
+
+async function ensureHtfWeeklyCache(stocks, { forceRefresh = false } = {}) {
+    if (!htfWeeklyBySymbol.size) loadHtfDiskCache();
+    const isFresh = htfWeeklyBySymbol.size >= Math.min(100, stocks.length * 0.7) && Date.now() - htfFetchedAt < HTF_TTL_MS;
+    if (!forceRefresh && isFresh) return htfWeeklyBySymbol;
+    if (Date.now() < intradayRateLimitUntil && htfWeeklyBySymbol.size > 0) return htfWeeklyBySymbol;
+
+    const token = process.env.UPSTOX_ACCESS_TOKEN;
+    if (!token) return htfWeeklyBySymbol;
+
+    if (!inflightHtfFetch) {
+        inflightHtfFetch = (async () => {
+            const next = new Map(htfWeeklyBySymbol);
+            let idx = 0;
+            let hit429 = false;
+
+            async function worker() {
+                while (idx < stocks.length && !hit429) {
+                    const myIdx = idx++;
+                    const st = stocks[myIdx];
+                    if (!forceRefresh && (next.get(st.symbol)?.length || 0) >= 20) continue;
+                    await new Promise((r) => setTimeout(r, INTRADAY_STAGGER_MS));
+                    const { rateLimited, bars } = await fetchOneWeekly6Y(st.instrumentKey, token);
+                    if (rateLimited) {
+                        hit429 = true;
+                        intradayRateLimitUntil = Date.now() + INTRADAY_COOLDOWN_MS;
+                        console.warn("[CandlestickScanner] Upstox 429 during HTF weekly scan — entering 5m cooldown");
+                        break;
+                    }
+                    if (bars.length >= 3) next.set(st.symbol, bars);
+                }
+            }
+
+            const workers = Array.from({ length: Math.min(INTRADAY_CONCURRENCY, stocks.length) }, () => worker());
+            await Promise.all(workers);
+
+            if (next.size > 0) {
+                htfWeeklyBySymbol = next;
+                htfFetchedAt = Date.now();
+                cachedHtfTfPayloads.clear();
+                saveHtfDiskCache();
+            }
+            return htfWeeklyBySymbol;
+        })().finally(() => {
+            inflightHtfFetch = null;
+        });
+    }
+    return inflightHtfFetch;
+}
+
+function aggregateByKey(bars, keyFn) {
+    const map = new Map();
+    for (const b of bars) {
+        const key = keyFn(b.trade_date);
+        const cur = map.get(key);
+        if (!cur) {
+            map.set(key, {
+                trade_date: key,
+                open: b.open,
+                high: b.high,
+                low: b.low,
+                close: b.close,
+                volume: b.volume,
+            });
+        } else {
+            if (b.high > cur.high) cur.high = b.high;
+            if (b.low < cur.low) cur.low = b.low;
+            cur.close = b.close;
+            cur.volume += b.volume;
+        }
+    }
+    return [...map.values()].sort((a, b) => a.trade_date.localeCompare(b.trade_date));
+}
+
+async function computeHtfCandlestickScan(timeframe, { forceRefresh = false } = {}) {
+    const [universe, scanPayload] = await Promise.all([
+        loadNifty500Universe(),
+        fiftyTwoWeekService.get52WeekScan({}).catch(() => null),
+    ]);
+    const { fnoSet, indices, constituentsByIndex } = await getScanExtras(scanPayload);
+
+    const fnoStocks = universe.filter((u) => fnoSet.has(u.symbol.toUpperCase()));
+    const targetStocks = fnoStocks.length >= 50 ? fnoStocks : universe.slice(0, 210);
+
+    const weeklyMap = await ensureHtfWeeklyCache(targetStocks, { forceRefresh });
+    const scanBySym = new Map();
+    for (const row of scanPayload?.all || []) {
+        if (row?.symbol) scanBySym.set(row.symbol.toUpperCase(), row);
+    }
+
+    const results = [];
+    const patternCounts = {};
+
+    for (const stock of targetStocks) {
+        const weeklyBars = weeklyMap.get(stock.symbol);
+        if (!weeklyBars || weeklyBars.length < 2) continue;
+
+        let bars;
+        if (timeframe === "1w") {
+            bars = weeklyBars.slice(-16);
+        } else if (timeframe === "1mo") {
+            bars = aggregateByKey(weeklyBars, (d) => d.slice(0, 7)).slice(-18);
+        } else {
+            // '1y' — aggregate by calendar year
+            bars = aggregateByKey(weeklyBars, (d) => d.slice(0, 4)).slice(-6);
+        }
+        if (!bars.length) continue;
+
+        const latestBar = bars[bars.length - 1];
+        const prevBar = bars.length >= 2 ? bars[bars.length - 2] : null;
+        const measured = measureCandle(latestBar);
+        const matches = detectCandlestickPatterns(bars);
+        const primary = matches[0] || null;
+
+        for (const m of matches) {
+            patternCounts[m.id] = (patternCounts[m.id] || 0) + 1;
+        }
+
+        const scan = scanBySym.get(stock.symbol.toUpperCase()) || null;
+        const price = Number(scan?.price || latestBar.close || 0);
+        const refClose = Number(prevBar?.close ?? latestBar.open);
+        const change = Number((price - refClose).toFixed(2));
+        const pChange = refClose > 0 ? Number((((price - refClose) / refClose) * 100).toFixed(2)) : 0;
+
+        results.push({
+            symbol: stock.symbol,
+            name: stock.name,
+            sector: stock.sector,
+            isFno: fnoSet.has(stock.symbol.toUpperCase()),
+            tradeDate: latestBar.trade_date,
+            open: Number(latestBar.open.toFixed(2)),
+            high: Number(latestBar.high.toFixed(2)),
+            low: Number(latestBar.low.toFixed(2)),
+            close: Number(latestBar.close.toFixed(2)),
+            bodyPct: measured ? measured.bodyPct : 0,
+            price: Number(price.toFixed(2)),
+            change,
+            pChange,
+            volume: Number(latestBar.volume || 0),
+            pattern: primary ? primary.id : null,
+            patternLabel: primary ? primary.label : null,
+            bias: primary ? primary.bias : "neutral",
+            candlesUsed: primary ? primary.candlesUsed : 1,
+            patterns: matches,
+            candles: bars.slice(-3).map((b) => ({
+                date: b.trade_date,
+                open: Number(b.open.toFixed(2)),
+                high: Number(b.high.toFixed(2)),
+                low: Number(b.low.toFixed(2)),
+                close: Number(b.close.toFixed(2)),
+            })),
+        });
+    }
+
+    results.sort((a, b) => {
+        const sa = a.patterns[0]?.strength || 0;
+        const sb = b.patterns[0]?.strength || 0;
+        if (sb !== sa) return sb - sa;
+        return Math.abs(b.pChange || 0) - Math.abs(a.pChange || 0);
+    });
+
+    const matchedRows = results.filter((r) => Boolean(r.pattern));
+    return {
+        status: "success",
+        timeframe,
+        timestamp: new Date().toISOString(),
+        latestDate: results[0]?.tradeDate || null,
+        summary: {
+            totalUniverse: targetStocks.length,
+            totalScanned: results.length,
+            totalMatched: matchedRows.length,
+            bullish: matchedRows.filter((r) => r.bias === "bullish").length,
+            bearish: matchedRows.filter((r) => r.bias === "bearish").length,
+            neutral: matchedRows.filter((r) => r.bias === "neutral").length,
+        },
+        patternCounts,
+        indices,
+        constituentsByIndex,
+        results,
+    };
+}
+
 async function getCandlestickScan({ forceRefresh = false, timeframe = "1d" } = {}) {
     const tf = normalizeTimeframe(timeframe);
+    if (tf === "1w" || tf === "1mo" || tf === "1y") {
+        const cached = cachedHtfTfPayloads.get(tf);
+        if (!forceRefresh && cached && Date.now() - cached.at < HTF_TTL_MS) {
+            return cached.payload;
+        }
+        const payload = await computeHtfCandlestickScan(tf, { forceRefresh });
+        cachedHtfTfPayloads.set(tf, { payload, at: Date.now() });
+        return payload;
+    }
+
     if (tf !== "1d") {
         const cached = cachedIntradayTfPayloads.get(tf);
         if (!forceRefresh && cached && Date.now() - cached.at < INTRADAY_TTL_MS) {

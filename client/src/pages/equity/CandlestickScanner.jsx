@@ -16,17 +16,50 @@ import {
     FiX,
 } from "react-icons/fi";
 
-const TIMEFRAMES = [
-    { id: "1m", label: "1m" },
-    { id: "3m", label: "3m" },
-    { id: "5m", label: "5m" },
-    { id: "15m", label: "15m" },
-    { id: "1h", label: "1h" },
-    { id: "2h", label: "2h" },
-    { id: "3h", label: "3h" },
-    { id: "4h", label: "4h" },
-    { id: "1d", label: "1D" },
+const TIMEFRAME_GROUPS = [
+    {
+        id: "min",
+        items: [
+            { id: "1m", label: "1m" },
+            { id: "3m", label: "3m" },
+            { id: "5m", label: "5m" },
+            { id: "15m", label: "15m" },
+        ],
+    },
+    {
+        id: "hr",
+        items: [
+            { id: "1h", label: "1h" },
+            { id: "2h", label: "2h" },
+            { id: "3h", label: "3h" },
+            { id: "4h", label: "4h" },
+        ],
+    },
+    {
+        id: "htf",
+        items: [
+            { id: "1d", label: "1D" },
+            { id: "1w", label: "1W" },
+            { id: "1mo", label: "1M" },
+            { id: "1y", label: "1Y" },
+        ],
+    },
 ];
+
+const TIMEFRAME_LABELS = {
+    "1m": "1m",
+    "3m": "3m",
+    "5m": "5m",
+    "15m": "15m",
+    "1h": "1h",
+    "2h": "2h",
+    "3h": "3h",
+    "4h": "4h",
+    "1d": "1D",
+    "1w": "1W",
+    "1mo": "1M",
+    "1y": "1Y",
+};
 
 function getEquityChartHref(symbol) {
     const clean = String(symbol || "").trim().toUpperCase();
@@ -35,10 +68,21 @@ function getEquityChartHref(symbol) {
 
 function formatLatestStamp(stamp, tf) {
     if (!stamp) return "";
-    if (tf === "1d" || stamp.length <= 10) {
+    if (tf === "1y" && /^\d{4}$/.test(stamp)) {
+        return `Year ${stamp}`;
+    }
+    if (tf === "1mo" && /^\d{4}-\d{2}$/.test(stamp)) {
+        const dt = new Date(`${stamp}-01T00:00:00Z`);
+        if (!Number.isNaN(dt.getTime())) {
+            return dt.toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+        }
+        return stamp;
+    }
+    if (tf === "1w" || tf === "1d" || stamp.length <= 10) {
         const dt = new Date(`${stamp.slice(0, 10)}T00:00:00Z`);
         if (Number.isNaN(dt.getTime())) return stamp;
-        return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+        const label = dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+        return tf === "1w" ? `Week of ${label}` : label;
     }
     const [ymd, hm] = stamp.split(" ");
     const dt = new Date(`${ymd}T00:00:00Z`);
@@ -225,6 +269,7 @@ export default function CandlestickScanner() {
     const [selectedKeyIndex, setSelectedKeyIndex] = useState("F&O STOCKS"); // default F&O
     const [activeIndexSymbol, setActiveIndexSymbol] = useState(null);
     const [fnoOnly, setFnoOnly] = useState(true);
+    const [patternsExpanded, setPatternsExpanded] = useState(true);
 
     const [scope, setScope] = useState("matched"); // 'matched' | 'all'
     const [biasFilter, setBiasFilter] = useState("all"); // 'all' | 'bullish' | 'bearish' | 'neutral'
@@ -410,52 +455,57 @@ export default function CandlestickScanner() {
                             Candlestick Scanner
                         </h1>
                         <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-micro font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
-                            {timeframe.toUpperCase()} · {summary.totalScanned} Stocks
+                            {TIMEFRAME_LABELS[timeframe] || timeframe.toUpperCase()} · {summary.totalScanned} Stocks
                         </span>
                     </div>
                     {data?.latestDate && (
                         <p className="mt-0.5 text-xs text-fg-muted">
                             {selectedKeyIndex} patterns · As of {formatLatestStamp(data.latestDate, data.timeframe || timeframe)}
-                            {loading && <span className="ml-2 text-emerald-600 dark:text-emerald-400 font-semibold">Updating {timeframe.toUpperCase()}…</span>}
+                            {loading && <span className="ml-2 text-emerald-600 dark:text-emerald-400 font-semibold">Updating {TIMEFRAME_LABELS[timeframe] || timeframe}…</span>}
                         </p>
                     )}
                 </div>
 
-                <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:justify-end shrink-0">
-                    {/* Timeframe Switcher: 1m, 3m, 5m, 15m, 1h, 2h, 3h, 4h, 1D */}
+                <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between lg:w-auto lg:justify-end shrink-0">
+                    {/* Progressive Grouped Timeframe Switcher: Min | Hr | 1D–1Y */}
                     <div
-                        className="flex max-w-full flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto scrollbar-none rounded-xl border border-line bg-surface p-0.5 shadow-xs"
+                        className="flex max-w-full items-center gap-1 overflow-x-auto scrollbar-none rounded-xl border border-line bg-surface p-1 shadow-xs"
                         role="group"
                         aria-label="Candlestick timeframe"
                     >
-                        {TIMEFRAMES.map((tf) => {
-                            const active = timeframe === tf.id;
-                            return (
-                                <button
-                                    key={tf.id}
-                                    type="button"
-                                    onClick={() => {
-                                        if (tf.id !== timeframe) {
-                                            setPatternFilter("all");
-                                            setBiasFilter("all");
-                                            setTimeframe(tf.id);
-                                        }
-                                    }}
-                                    aria-pressed={active}
-                                    className={`shrink-0 rounded-lg px-2 sm:px-2.5 py-1 text-xs font-bold transition cursor-pointer whitespace-nowrap text-center ${
-                                        active
-                                            ? "bg-emerald-600 text-white shadow-xs"
-                                            : "text-fg-muted hover:text-fg hover:bg-surface-hover"
-                                    }`}
-                                >
-                                    {tf.label}
-                                </button>
-                            );
-                        })}
+                        {TIMEFRAME_GROUPS.map((grp, gIdx) => (
+                            <div key={grp.id} className="flex shrink-0 items-center gap-0.5">
+                                {gIdx > 0 && <span className="mx-1 h-4 w-px bg-line shrink-0" aria-hidden="true" />}
+                                {grp.items.map((tf) => {
+                                    const active = timeframe === tf.id;
+                                    return (
+                                        <button
+                                            key={tf.id}
+                                            type="button"
+                                            onClick={() => {
+                                                if (tf.id !== timeframe) {
+                                                    setPatternFilter("all");
+                                                    setBiasFilter("all");
+                                                    setTimeframe(tf.id);
+                                                }
+                                            }}
+                                            aria-pressed={active}
+                                            className={`shrink-0 rounded-lg px-2.5 py-1.5 sm:py-1 text-xs font-bold transition cursor-pointer whitespace-nowrap text-center ${
+                                                active
+                                                    ? "bg-emerald-600 text-white shadow-xs"
+                                                    : "text-fg-muted hover:text-fg hover:bg-surface-hover"
+                                            }`}
+                                        >
+                                            {tf.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        ))}
                     </div>
 
                     {/* Shared NSE | BSE Key Indices Dropdown (Default: F&O STOCKS) */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between sm:justify-start gap-2">
                         <KeyIndicesDropdown
                             selectedLabel={selectedKeyIndex}
                             onSelect={handleSelectKeyIndex}
@@ -467,10 +517,10 @@ export default function CandlestickScanner() {
                             onClick={() => loadData(timeframe, true)}
                             disabled={loading}
                             aria-label="Refresh candlestick scan"
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-fg shadow-xs transition hover:bg-surface-hover disabled:opacity-50 cursor-pointer shrink-0"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg shadow-xs transition hover:bg-surface-hover disabled:opacity-50 cursor-pointer shrink-0"
                         >
                             <FiRefreshCw size={13} className={loading ? "animate-spin text-emerald-600" : ""} />
-                            <span className="hidden sm:inline">Refresh</span>
+                            <span>Refresh</span>
                         </button>
                     </div>
                 </div>
@@ -562,16 +612,33 @@ export default function CandlestickScanner() {
                     <div className="text-xs font-bold uppercase tracking-wider text-fg-subtle">
                         Popular Candlestick Patterns ({patternCards.length})
                     </div>
-                    {patternFilter !== "all" && (
+                    <div className="flex items-center gap-2.5">
+                        {patternFilter !== "all" && (
+                            <button
+                                type="button"
+                                onClick={() => setPatternFilter("all")}
+                                className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                            >
+                                Show All ({summary?.totalMatched ?? 0})
+                            </button>
+                        )}
                         <button
                             type="button"
-                            onClick={() => setPatternFilter("all")}
-                            className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                            onClick={() => setPatternsExpanded((v) => !v)}
+                            className="sm:hidden rounded-lg border border-line bg-surface px-2 py-0.5 text-[11px] font-semibold text-fg-muted hover:text-fg cursor-pointer"
                         >
-                            Show All Matched ({summary?.totalMatched ?? 0})
+                            {patternsExpanded ? "Hide" : "Show"}
                         </button>
-                    )}
+                    </div>
                 </div>
+
+                {!patternsExpanded && (
+                    <div className="sm:hidden text-[11px] text-fg-muted">
+                        Patterns collapsed — tap <strong>Show</strong> to filter by pattern.
+                    </div>
+                )}
+
+                <div className={patternsExpanded ? "block" : "hidden sm:block"}>
 
                 {isInitialOrTfLoading ? (
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6" aria-busy="true">
@@ -628,6 +695,7 @@ export default function CandlestickScanner() {
                     })}
                 </div>
                 )}
+                </div>
             </div>
 
             {/* Mobile-Friendly Filter & Active Pattern Bar */}
@@ -814,7 +882,7 @@ export default function CandlestickScanner() {
             {!loading && !error && filteredResults.length === 0 && (
                 <div className="rounded-xl border border-line bg-surface p-8 text-center text-xs text-fg-muted space-y-2.5">
                     <p className="font-semibold text-fg">
-                        No matching stocks found on {timeframe.toUpperCase()} for {selectedKeyIndex}.
+                        No matching stocks found on {TIMEFRAME_LABELS[timeframe] || timeframe.toUpperCase()} for {selectedKeyIndex}.
                     </p>
                     <button
                         type="button"
