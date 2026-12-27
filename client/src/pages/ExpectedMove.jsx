@@ -269,7 +269,9 @@ export default function ExpectedMove() {
                                     </span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5 text-xs text-fg-muted font-mono tabular-nums">
-                                    {remTime ? (
+                                    {loading && !epmData ? (
+                                        <span className="inline-block h-3.5 w-32 rounded bg-surface-raised animate-pulse" />
+                                    ) : remTime ? (
                                         <span className="inline-flex items-center gap-1 text-fg-muted">
                                             <FiClock className="w-3 h-3" />
                                             {remTime.remainingTradingHours.toFixed(1)}h ({remTime.remainingTradingDays.toFixed(2)}d) left
@@ -289,18 +291,22 @@ export default function ExpectedMove() {
                             />
 
                             {/* Expiry Dropdown */}
-                            <ThemeSelect
-                                aria-label="Select option expiry"
-                                value={expiry || epmData?.expiry || ""}
-                                onChange={(e) => handleExpiryChange(e.target.value)}
-                                className="px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium bg-surface-muted border border-line text-fg"
-                            >
-                                {(expiries.length ? expiries : epmData?.expiry ? [epmData.expiry] : []).map((exp) => (
-                                    <option key={exp} value={exp}>
-                                        {formatExpiryLabel(exp)}
-                                    </option>
-                                ))}
-                            </ThemeSelect>
+                            {loading && !epmData ? (
+                                <div className="h-[30px] w-28 rounded-lg bg-surface-raised border border-line animate-pulse" />
+                            ) : (
+                                <ThemeSelect
+                                    aria-label="Select option expiry"
+                                    value={expiry || epmData?.expiry || ""}
+                                    onChange={(e) => handleExpiryChange(e.target.value)}
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums font-medium bg-surface-muted border border-line text-fg"
+                                >
+                                    {(expiries.length ? expiries : epmData?.expiry ? [epmData.expiry] : []).map((exp) => (
+                                        <option key={exp} value={exp}>
+                                            {formatExpiryLabel(exp)}
+                                        </option>
+                                    ))}
+                                </ThemeSelect>
+                            )}
 
                         </div>
                     </div>
@@ -325,9 +331,13 @@ export default function ExpectedMove() {
                                 <span className="text-micro font-semibold uppercase tracking-wider text-fg-muted">
                                     {stat.label}
                                 </span>
-                                <span className={`text-sm sm:text-base font-bold font-mono tabular-nums ${stat.tone || "text-fg"}`}>
-                                    {stat.value}
-                                </span>
+                                {loading && !epmData ? (
+                                    <span className="mt-1 h-5 w-20 rounded bg-surface-raised animate-pulse" />
+                                ) : (
+                                    <span className={`text-sm sm:text-base font-bold font-mono tabular-nums ${stat.tone || "text-fg"}`}>
+                                        {stat.value}
+                                    </span>
+                                )}
                             </div>
                         ))}
                     </div>
@@ -349,7 +359,91 @@ export default function ExpectedMove() {
 
                 {/* Per-Strike Option Chain + EPM Table (Desktop) + Touch Cards (Mobile) */}
                 {loading && !epmData ? (
-                    <div className="h-[260px] rounded-xl bg-surface border border-line animate-pulse" />
+                    <section
+                        aria-label="Loading option chain and expected move"
+                        aria-busy="true"
+                        className="rounded-xl bg-surface border border-line overflow-hidden"
+                    >
+                        {/* Section Header Skeleton */}
+                        <div className="px-3.5 sm:px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="space-y-1.5">
+                                <div className="h-4 w-52 rounded bg-surface-raised animate-pulse" />
+                                <div className="h-3 w-72 max-w-full rounded bg-surface-raised/80 animate-pulse" />
+                            </div>
+                            <div className="h-7 w-44 rounded-lg bg-surface-raised animate-pulse" />
+                        </div>
+
+                        {/* Desktop 15-Column Table Skeleton */}
+                        <div className="hidden md:block overflow-x-auto">
+                            <table className="w-full border-collapse">
+                                <thead>
+                                    <tr className="bg-surface-muted/50 border-b border-line">
+                                        <th colSpan={7} className="px-2.5 py-2 text-center">
+                                            <div className="mx-auto h-3 w-12 rounded bg-up/20 animate-pulse" />
+                                        </th>
+                                        <th className="px-2.5 py-2" />
+                                        <th colSpan={7} className="px-2.5 py-2 text-center">
+                                            <div className="mx-auto h-3 w-12 rounded bg-down/20 animate-pulse" />
+                                        </th>
+                                    </tr>
+                                    <tr className="bg-surface-muted/60 border-b border-line">
+                                        {Array.from({ length: 15 }, (_, c) => (
+                                            <th key={c} className="px-2.5 py-2">
+                                                <div
+                                                    className={`h-2.5 rounded bg-surface-raised animate-pulse ${
+                                                        c === 7 ? "mx-auto w-12" : "ml-auto w-10"
+                                                    }`}
+                                                />
+                                            </th>
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-line">
+                                    {Array.from({ length: 12 }, (_, r) => {
+                                        const isAtmRow = r === 5;
+                                        return (
+                                            <tr
+                                                key={r}
+                                                className={isAtmRow ? "bg-surface-raised/50" : ""}
+                                            >
+                                                {Array.from({ length: 15 }, (_, c) => (
+                                                    <td key={c} className="px-2.5 py-2.5">
+                                                        <div
+                                                            className={`h-3.5 rounded animate-pulse ${
+                                                                c === 7
+                                                                    ? "mx-auto w-14 bg-surface-raised"
+                                                                    : c === 0 || c === 6
+                                                                      ? "ml-auto w-12 bg-up/15"
+                                                                      : c === 8 || c === 14
+                                                                        ? "ml-auto w-12 bg-down/15"
+                                                                        : "ml-auto w-11 bg-surface-raised/80"
+                                                            }`}
+                                                        />
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {/* Mobile Touch-Card Skeleton */}
+                        <div className="md:hidden divide-y divide-line">
+                            {Array.from({ length: 6 }, (_, i) => (
+                                <div key={i} className="p-3 space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                        <div className="h-4 w-20 rounded bg-surface-raised animate-pulse" />
+                                        <div className="h-4 w-16 rounded-full bg-surface-raised animate-pulse" />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <div className="h-14 rounded-lg bg-up/10 border border-up/20 animate-pulse" />
+                                        <div className="h-14 rounded-lg bg-down/10 border border-down/20 animate-pulse" />
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
                 ) : (
                 <section className="rounded-xl bg-surface border border-line overflow-hidden">
                     <div className="px-3.5 sm:px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2.5">
@@ -395,13 +489,13 @@ export default function ExpectedMove() {
                             <thead>
                                 <tr className="bg-up/10 border-b border-line">
                                     {(sideFilter === "BOTH" || sideFilter === "CE") && (
-                                        <th colSpan={6} scope="colgroup" className="px-2.5 py-1.5 text-center text-label font-bold uppercase tracking-wider text-up">
+                                        <th colSpan={7} scope="colgroup" className="px-2.5 py-1.5 text-center text-label font-bold uppercase tracking-wider text-up">
                                             Calls
                                         </th>
                                     )}
                                     <th className="px-2.5 py-1.5" />
                                     {(sideFilter === "BOTH" || sideFilter === "PE") && (
-                                        <th colSpan={6} scope="colgroup" className="px-2.5 py-1.5 text-center text-label font-bold uppercase tracking-wider text-down">
+                                        <th colSpan={7} scope="colgroup" className="px-2.5 py-1.5 text-center text-label font-bold uppercase tracking-wider text-down">
                                             Puts
                                         </th>
                                     )}
