@@ -3,6 +3,7 @@
 // arrowheads, hover/pin spotlighting, fullscreen mode, playback scrubber & quadrant cards.
 
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import {
     FiCompass,
     FiPlay,
@@ -222,8 +223,54 @@ function computeLabelLayout(heads, bounds, focusSym) {
     return layout;
 }
 
+// Maps RRG sector keys (e.g. "AUTO-INDEX") to real TradingView / Upstox symbols that /api/tv/history serves.
+const RRG_TO_CHART_SYMBOL = {
+    "NIFTY-INDEX": "NIFTY",
+    "BANKNIFTY-INDEX": "BANKNIFTY",
+    "FINNIFTY-INDEX": "FINNIFTY",
+    "MIDCAP-INDEX": "MIDCPNIFTY",
+    "SENSEX-INDEX": "SENSEX",
+    "NIFTY 500-INDEX": "NIFTY 500",
+    "AUTO-INDEX": "NIFTY AUTO",
+    "IT-INDEX": "NIFTY IT",
+    "FMCG-INDEX": "NIFTY FMCG",
+    "PHARMA-INDEX": "NIFTY PHARMA",
+    "METAL-INDEX": "NIFTY METAL",
+    "REALTY-INDEX": "NIFTY REALTY",
+    "ENERGY-INDEX": "NIFTY ENERGY",
+    "OIL & GAS-INDEX": "NIFTY OIL & GAS",
+    "INFRA-INDEX": "NIFTY INFRA",
+    "COMMODITIES-INDEX": "NIFTY COMMODITIES",
+    "CONSUMPTION-INDEX": "NIFTY CONSUMPTION",
+    "CHEMICALS-INDEX": "NIFTY CHEMICALS",
+    "DEFENCE-INDEX": "NIFTY DEFENCE",
+    "CAPITAL MRKT-INDEX": "NIFTY CAPITAL MRKT",
+    "SERVICES-INDEX": "NIFTY SERVICES",
+    "MEDIA-INDEX": "NIFTY MEDIA",
+    "PSU BANK-INDEX": "NIFTY PSU BANK",
+    "PVT BANK-INDEX": "NIFTY PVT BANK",
+    "HEALTHCARE-INDEX": "NIFTY HEALTHCARE",
+    "CONSR DURBL-INDEX": "NIFTY CONSR DURBL",
+};
+
+function resolveRrgChartSymbol(sym) {
+    const up = String(sym || "").trim().toUpperCase();
+    if (RRG_TO_CHART_SYMBOL[up]) return RRG_TO_CHART_SYMBOL[up];
+    return up.replace(/-INDEX$/i, "").trim();
+}
+
 export default function SectorRotation() {
+    const navigate = useNavigate();
     const [loading, setLoading] = useState(false);
+
+    const openSymbolChart = useCallback(
+        (sym) => {
+            const chartSym = resolveRrgChartSymbol(sym);
+            const label = cleanSymbol(sym);
+            navigate(`/equity-data/sector-rotation/chart/${encodeURIComponent(chartSym)}?label=${encodeURIComponent(label)}`);
+        },
+        [navigate]
+    );
 
     // Core RRG State
     const [timeframe, setTimeframe] = useState("weekly"); // 'daily' | 'weekly'
@@ -1352,14 +1399,31 @@ export default function SectorRotation() {
                                                 )}
 
                                                 {pts.length >= 2 && (
-                                                    <path
-                                                        d={getCatmullRomSplinePath(pts, 1.0)}
-                                                        fill="none"
-                                                        stroke={`url(#${gradId})`}
-                                                        strokeWidth={isFocused ? 3.2 : 2.1}
-                                                        strokeLinecap="round"
-                                                        strokeLinejoin="round"
-                                                    />
+                                                    <g
+                                                        className="cursor-pointer"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            openSymbolChart(sym);
+                                                        }}
+                                                    >
+                                                        {/* Generous invisible hit path so thin tail curves are effortless to click */}
+                                                        <path
+                                                            d={getCatmullRomSplinePath(pts, 1.0)}
+                                                            fill="none"
+                                                            stroke="transparent"
+                                                            strokeWidth={14}
+                                                            strokeLinecap="round"
+                                                            strokeLinejoin="round"
+                                                        />
+                                                        <path
+                                                            d={getCatmullRomSplinePath(pts, 1.0)}
+                                                            fill="none"
+                                                            stroke={`url(#${gradId})`}
+                                                            strokeWidth={isFocused ? 3.2 : 2.1}
+                                                            strokeLinecap="round"
+                                                            strokeLinejoin="round"
+                                                        />
+                                                    </g>
                                                 )}
 
                                                 {pts.slice(0, -1).map((p, pIdx) => {
@@ -1419,7 +1483,7 @@ export default function SectorRotation() {
                                                         className="cursor-pointer"
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            focusSymbol(sym);
+                                                            openSymbolChart(sym);
                                                         }}
                                                         onMouseEnter={(e) => {
                                                             setHoveredSymbol(sym);
@@ -1460,7 +1524,7 @@ export default function SectorRotation() {
                                                         className="cursor-pointer"
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            focusSymbol(sym);
+                                                            openSymbolChart(sym);
                                                         }}
                                                         onMouseEnter={() => setHoveredSymbol(sym)}
                                                         onMouseLeave={() => setHoveredSymbol(null)}

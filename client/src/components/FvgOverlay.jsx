@@ -201,6 +201,8 @@ export default function FvgOverlay({
     settingsOpenExternal = false,
     onSettingsOpenChange,
     onClose,
+    lastDayOnly = false,
+    maxZonesOverride = null,
 }) {
     const canvasRef = useRef(null);
     const sigRef = useRef("");
@@ -248,7 +250,7 @@ export default function FvgOverlay({
 
     useEffect(() => {
         sigRef.current = "";
-    }, [symbol, resolution, isDark, theme, open, hidden, prefs]);
+    }, [symbol, resolution, isDark, theme, open, hidden, prefs, lastDayOnly, maxZonesOverride]);
 
     useEffect(() => {
         if (!open) return;
@@ -392,6 +394,7 @@ export default function FvgOverlay({
                 prefs.extendBars, prefs.stopAtMitigation ? 1 : 0, prefs.showFilled ? 1 : 0,
                 prefs.showBull ? 1 : 0, prefs.showBear ? 1 : 0,
                 prefs.minGapPct, prefs.opacity, prefs.maxZones, prefs.bullColor, prefs.bearColor,
+                lastDayOnly ? 1 : 0, maxZonesOverride ?? "",
             ].join("|");
 
             if (sig === sigRef.current) return;
@@ -537,14 +540,27 @@ export default function FvgOverlay({
                 filtered.push(g);
             }
 
+            // Restrict to last trading day's FVG(s) when `lastDayOnly` is set (falls back to latest overall if last day has none).
+            let candidatePool = filtered;
+            if (lastDayOnly && lastBar && filtered.length) {
+                const lastDayYmd = new Date(lastBar.time + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+                const sameDay = filtered.filter((g) => {
+                    const gb = bars[g.startIndex];
+                    if (!gb) return false;
+                    return new Date(gb.time + 5.5 * 3600 * 1000).toISOString().slice(0, 10) === lastDayYmd;
+                });
+                if (sameDay.length) candidatePool = sameDay;
+            }
+
             // Keep only the most recent `maxZones` relevant gaps overlapping visible window
-            const visibleCandidates = filtered.filter((g) => {
+            const limit = maxZonesOverride != null ? Math.max(1, Number(maxZonesOverride) || 1) : prefs.maxZones;
+            const visibleCandidates = candidatePool.filter((g) => {
                 const maxEnd = prefs.stopAtMitigation && g.filled
                     ? Math.min(g.filledIndex, g.startIndex + prefs.extendBars)
                     : g.startIndex + prefs.extendBars;
                 return maxEnd >= anchorIdx - 2 && g.startIndex <= rightAnchorIdx + 2;
             });
-            const toDraw = visibleCandidates.slice(-prefs.maxZones);
+            const toDraw = visibleCandidates.slice(-limit);
 
             const palette = getFvgTheme(theme, isDark, prefs);
             const logFrom = isLog ? Math.log(Math.max(1e-6, pr.from)) : 0;
@@ -611,7 +627,7 @@ export default function FvgOverlay({
             active = false;
             cancelAnimationFrame(rafId);
         };
-    }, [open, hostRef, containerRef, getActiveChart, getLoadedBars, symbol, resolution, isDark, theme, hidden, prefs]);
+    }, [open, hostRef, containerRef, getActiveChart, getLoadedBars, symbol, resolution, isDark, theme, hidden, prefs, lastDayOnly, maxZonesOverride]);
 
     if (!open) return null;
 
@@ -642,7 +658,7 @@ export default function FvgOverlay({
                     FVG
                 </span>
                 <span className="font-mono text-[11px]" style={{ color: palette.ui.muted, opacity: hidden ? 0.45 : 0.9 }}>
-                    {prefs.minGapPct} {prefs.stopAtMitigation ? 1 : 0} {prefs.extendBars}
+                    {maxZonesOverride === 1 ? "Last" : `${prefs.minGapPct} ${prefs.stopAtMitigation ? 1 : 0} ${prefs.extendBars}`}
                 </span>
 
                 {(hovered || settingsOpen) && (

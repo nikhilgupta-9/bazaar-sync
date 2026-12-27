@@ -43,6 +43,7 @@ import OrderBlocksOverlay from "./OrderBlocksOverlay";
 import PdhPdlOverlay from "./PdhPdlOverlay";
 import AutoFibOverlay from "./AutoFibOverlay";
 import AnchoredVwapOverlay from "./AnchoredVwapOverlay";
+import PrevDayLast15mOverlay from "./PrevDayLast15mOverlay";
 import ReplayCutOverlay from "./ReplayCutOverlay";
 import MultiTimeframePanel from "./MultiTimeframePanel";
 import OrderFlowBadge from "./OrderFlowBadge";
@@ -483,6 +484,16 @@ export default function TradingViewChart({
     restoreSavedLayout = false,
     compactToolbar = false,
     onFullscreenChange = null,
+    defaultExtraIndicators = null,
+    enablePrev15mCloseOverlay = false,
+    prev15mLatestOnly = false,
+    prev15mOpen = undefined,
+    onPrev15mClose = null,
+    fvgLastOnly = false,
+    fvgOpenOverride = undefined,
+    onFvgClose = null,
+    pdhOpenOverride = undefined,
+    onPdhClose = null,
 }) {
     const { theme, isDark } = useTheme();
     const storageKey = `bs_tv_persist_v1_${contextKey}`;
@@ -524,6 +535,7 @@ export default function TradingViewChart({
     const [pdhSettingsOpen, setPdhSettingsOpen] = useState(false);
     const [fibSettingsOpen, setFibSettingsOpen] = useState(false);
     const [avwapSettingsOpen, setAvwapSettingsOpen] = useState(false);
+    const [prev15mOverlayVisible, setPrev15mOverlayVisible] = useState(Boolean(enablePrev15mCloseOverlay));
     const [mtfPanelOpen, setMtfPanelOpen] = useState(() => !!persisted?.mtfPanelOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
     const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
@@ -1836,7 +1848,9 @@ export default function TradingViewChart({
                             // AND any native indicator missing from TradingView's savedLayout snapshot!).
                             const savedIds = persistedRef.current?.hasSaved && Array.isArray(persistedRef.current.indicatorIds)
                                 ? persistedRef.current.indicatorIds
-                                : null;
+                                : Array.isArray(defaultExtraIndicators) && defaultExtraIndicators.length
+                                  ? defaultExtraIndicators
+                                  : null;
                             if (!savedIds || !savedIds.length) {
                                 studiesRestoredRef.current = true;
                                 return;
@@ -2874,7 +2888,7 @@ export default function TradingViewChart({
                     theme={theme}
                 />
                 <FvgOverlay
-                    open={activeStudies.fvg != null && !footprintViewOpen}
+                    open={(fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudies.fvg != null) && !footprintViewOpen}
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
@@ -2883,9 +2897,14 @@ export default function TradingViewChart({
                     resolution={normalizedInterval}
                     isDark={isDark}
                     theme={theme}
+                    lastDayOnly={fvgLastOnly}
+                    maxZonesOverride={fvgLastOnly ? 1 : null}
                     settingsOpenExternal={fvgSettingsOpen}
                     onSettingsOpenChange={setFvgSettingsOpen}
-                    onClose={() => handleRemoveIndicator("fvg")}
+                    onClose={() => {
+                        if (onFvgClose) onFvgClose();
+                        else handleRemoveIndicator("fvg");
+                    }}
                 />
                 <OrderBlocksOverlay
                     open={activeStudies.order_blocks != null && !footprintViewOpen}
@@ -2903,7 +2922,7 @@ export default function TradingViewChart({
                     onClose={() => handleRemoveIndicator("order_blocks")}
                 />
                 <PdhPdlOverlay
-                    open={activeStudies.prev_day_hl != null && !footprintViewOpen}
+                    open={(pdhOpenOverride !== undefined ? pdhOpenOverride : activeStudies.prev_day_hl != null) && !footprintViewOpen}
                     hostRef={chartHostRef}
                     containerRef={containerRef}
                     getActiveChart={getActiveChart}
@@ -2912,10 +2931,13 @@ export default function TradingViewChart({
                     resolution={normalizedInterval}
                     isDark={isDark}
                     theme={theme}
-                    stackIndex={(activeStudies.fvg != null ? 1 : 0) + (activeStudies.order_blocks != null ? 1 : 0)}
+                    stackIndex={((fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudies.fvg != null) ? 1 : 0) + (activeStudies.order_blocks != null ? 1 : 0)}
                     settingsOpenExternal={pdhSettingsOpen}
                     onSettingsOpenChange={setPdhSettingsOpen}
-                    onClose={() => handleRemoveIndicator("prev_day_hl")}
+                    onClose={() => {
+                        if (onPdhClose) onPdhClose();
+                        else handleRemoveIndicator("prev_day_hl");
+                    }}
                 />
                 <AutoFibOverlay
                     open={activeStudies.auto_fib != null && !footprintViewOpen}
@@ -2947,6 +2969,31 @@ export default function TradingViewChart({
                     onSettingsOpenChange={setAvwapSettingsOpen}
                     onClose={() => handleRemoveIndicator("anchored_vwap")}
                 />
+                {enablePrev15mCloseOverlay && (
+                    <PrevDayLast15mOverlay
+                        open={(prev15mOpen !== undefined ? prev15mOpen : prev15mOverlayVisible) && !footprintViewOpen}
+                        hostRef={chartHostRef}
+                        containerRef={containerRef}
+                        getActiveChart={getActiveChart}
+                        getLoadedBars={getVisibleSeriesBars}
+                        symbol={cleanSymbol}
+                        resolution={normalizedInterval}
+                        isDark={isDark}
+                        theme={theme}
+                        latestOnly={prev15mLatestOnly}
+                        stackIndex={
+                            ((fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudies.fvg != null) ? 1 : 0) +
+                            (activeStudies.order_blocks != null ? 1 : 0) +
+                            ((pdhOpenOverride !== undefined ? pdhOpenOverride : activeStudies.prev_day_hl != null) ? 1 : 0) +
+                            (activeStudies.auto_fib != null ? 1 : 0) +
+                            (activeStudies.anchored_vwap != null ? 1 : 0)
+                        }
+                        onClose={() => {
+                            if (onPrev15mClose) onPrev15mClose();
+                            else setPrev15mOverlayVisible(false);
+                        }}
+                    />
+                )}
                 {footprintViewOpen && (
                     /* Full takeover — the native TradingView chart (candles, its own
                        left drawing toolbar, bottom range bar) must not show through

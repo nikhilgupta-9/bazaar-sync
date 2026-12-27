@@ -16,6 +16,7 @@ import TuesdayAlgoTrading from "./pages/TuesdayAlgoTrading";
 import HistoricalChart from "./pages/HistoricalChart";
 import EquityData from "./pages/EquityData";
 import SectorRotation from "./pages/SectorRotation";
+import SectorRotationChart from "./pages/SectorRotationChart";
 import SectorPerformance from "./pages/SectorPerformance";
 import ChartWindow from "./pages/equity/ChartWindow";
 import Pricing from "./pages/Pricing";
@@ -31,7 +32,9 @@ import { usePageSeo } from "./hooks/usePageSeo";
 function App() {
     usePageSeo();
     const location = useLocation();
-    const isDedicatedChartWindow = location.pathname.startsWith("/equity-data/chart");
+    const isDedicatedChartWindow =
+        location.pathname.startsWith("/equity-data/chart") ||
+        location.pathname.startsWith("/equity-data/sector-rotation/chart");
     const isChartPage = location.pathname.startsWith("/historical-chart") || isDedicatedChartWindow;
     const isStrategyBuilderPage = location.pathname.startsWith("/strategy-builder");
     // Option Chain now shows the Footer (2026-11-10 request) — it used to be
@@ -67,6 +70,7 @@ function App() {
                     <Route path="/historical-chart" element={<HistoricalChart />} />
                     <Route path="/equity-data" element={<EquityData />} />
                     <Route path="/equity-data/sector-rotation" element={<SectorRotation />} />
+                    <Route path="/equity-data/sector-rotation/chart/:symbol" element={<SectorRotationChart />} />
                     <Route path="/equity-data/sector-performance" element={<SectorPerformance />} />
                     <Route path="/equity-data/chart/:symbol" element={<ChartWindow />} />
                     <Route path="/equity-data/chart" element={<ChartWindow />} />
