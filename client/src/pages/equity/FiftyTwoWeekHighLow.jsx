@@ -91,13 +91,13 @@ function formatAsOfDate(ymd) {
 
 export default function FiftyTwoWeekHighLow() {
     const navigate = useNavigate();
-    const [selectedKeyIndex, setSelectedKeyIndex] = useState("Index");
+    const [selectedKeyIndex, setSelectedKeyIndex] = useState("F&O STOCKS");
     const [activeIndexSymbol, setActiveIndexSymbol] = useState(null); // pinned index 52W spotlight & table filter
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [tab, setTab] = useState("all"); // 'all' | 'nearHigh' | 'nearLow' | 'newHigh' | 'newLow'
-    const [categoryFilter, setCategoryFilter] = useState("equity"); // default: stocks only ('all' | 'fno' | 'equity' | 'indices' | 'Large Cap' | 'Mid Cap')
+    const [categoryFilter, setCategoryFilter] = useState("fno"); // default: F&O stocks
     const [sectorFilter, setSectorFilter] = useState("all"); // 'all' | specific sector
     const [proximityFilter, setProximityFilter] = useState("all"); // 'all' | '2' | '5' | '10'
     const [viewMode, setViewMode] = useState("table"); // 'table' | 'grid'
@@ -195,8 +195,8 @@ export default function FiftyTwoWeekHighLow() {
 
     function clearSelectedIndex() {
         setActiveIndexSymbol(null);
-        setSelectedKeyIndex("Index");
-        setCategoryFilter("equity");
+        setSelectedKeyIndex("F&O STOCKS");
+        setCategoryFilter("fno");
     }
 
     // Handle tab switching with sensible default sorting
@@ -395,15 +395,16 @@ export default function FiftyTwoWeekHighLow() {
     // Active filters count & reset
     const activeFiltersCount =
         (activeIndexSymbol ? 1 : 0) +
-        (categoryFilter !== "equity" ? 1 : 0) +
+        (tab !== "all" ? 1 : 0) +
         (sectorFilter !== "all" ? 1 : 0) +
         (proximityFilter !== "all" ? 1 : 0) +
         (query.trim() ? 1 : 0);
 
     function resetFilters() {
         setActiveIndexSymbol(null);
-        setSelectedKeyIndex("Index");
-        setCategoryFilter("equity");
+        setSelectedKeyIndex("F&O STOCKS");
+        setCategoryFilter("fno");
+        setTab("all");
         setSectorFilter("all");
         setProximityFilter("all");
         setQuery("");
@@ -474,7 +475,7 @@ export default function FiftyTwoWeekHighLow() {
                             52-Week High / Low Scanner
                         </h2>
                         <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-400 whitespace-nowrap">
-                            Equity & Options Universe
+                            F&O & Index Scanner
                         </span>
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400 sm:text-sm mt-0.5">
@@ -482,7 +483,7 @@ export default function FiftyTwoWeekHighLow() {
                             ? `${summary.totalScanned} verified Indian stocks & indices with 200+ trading days of history`
                             : "Loading verified Indian stocks & indices with 200+ trading days of history"}
                         {data?.asOfDate ? ` · As of ${formatAsOfDate(data.asOfDate)}` : ""}
-                        {data?.statsSyncing ? " · Syncing full universe…" : ""}
+                        {data?.statsSyncing ? " · Syncing market data…" : ""}
                     </p>
                 </div>
 
@@ -600,7 +601,7 @@ export default function FiftyTwoWeekHighLow() {
                                 type="button"
                                 onClick={clearSelectedIndex}
                                 className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover transition cursor-pointer"
-                                title="Clear selected index and show full universe"
+                                title="Clear selected index and show F&O stocks"
                             >
                                 <FiX size={13} /> Clear
                             </button>
@@ -694,11 +695,10 @@ export default function FiftyTwoWeekHighLow() {
                             <span className="font-medium">Top 52W High</span>
                             <FiTrendingUp className="text-emerald-500" size={14} />
                         </div>
-                        <div className="mt-1 flex items-baseline gap-1.5">
-                            <span className="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 sm:text-2xl">
-                                {summary.nearHighCount}
+                        <div className="mt-1.5 flex items-baseline gap-1.5">
+                            <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 sm:text-base whitespace-nowrap">
+                                Closest to high
                             </span>
-                            <span className="text-label text-gray-400 whitespace-nowrap">closest to high</span>
                         </div>
                     </button>
 
@@ -715,11 +715,10 @@ export default function FiftyTwoWeekHighLow() {
                             <span className="font-medium">Top 52W Low</span>
                             <FiTrendingDown className="text-rose-500" size={14} />
                         </div>
-                        <div className="mt-1 flex items-baseline gap-1.5">
-                            <span className="text-xl font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 sm:text-2xl">
-                                {summary.nearLowCount}
+                        <div className="mt-1.5 flex items-baseline gap-1.5">
+                            <span className="text-sm font-semibold text-rose-600 dark:text-rose-400 sm:text-base whitespace-nowrap">
+                                Closest to low
                             </span>
-                            <span className="text-label text-gray-400 whitespace-nowrap">closest to low</span>
                         </div>
                     </button>
 
@@ -777,15 +776,14 @@ export default function FiftyTwoWeekHighLow() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3 dark:border-gray-800">
                     <div className="flex flex-wrap gap-1.5 sm:gap-2">
                         {[
-                            { id: "all", label: "All Universe", count: summary.totalScanned, tone: "emerald" },
-                            { id: "nearHigh", label: "Top 100 High", count: summary.nearHighCount, tone: "emerald" },
-                            { id: "nearLow", label: "Top 100 Low", count: summary.nearLowCount, tone: "rose" },
+                            { id: "nearHigh", label: "Top High", tone: "emerald" },
+                            { id: "nearLow", label: "Top Low", tone: "rose" },
                             { id: "newHigh", label: "New High Today", count: summary.newHighCount, tone: "emerald" },
                             { id: "newLow", label: "New Low Today", count: summary.newLowCount, tone: "rose" },
                         ].map((t) => (
                             <button
                                 key={t.id}
-                                onClick={() => selectTab(t.id)}
+                                onClick={() => selectTab(tab === t.id ? "all" : t.id)}
                                 className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                                     tab === t.id
                                         ? t.tone === "rose"
@@ -827,37 +825,9 @@ export default function FiftyTwoWeekHighLow() {
                     </div>
                 </div>
 
-                {/* Sub-Filters: Universe, Sector Dropdown, Proximity Chips & Search */}
+                {/* Sub-Filters: Sector Dropdown, Proximity Chips & Search */}
                 <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex flex-wrap items-center gap-2">
-                        {/* Universe Pills */}
-                        <div className="flex flex-wrap items-center gap-1">
-                            <span className="text-xs font-medium text-gray-400 dark:text-gray-500 mr-0.5">Universe:</span>
-                            {[
-                                { id: "all", label: "All" },
-                                { id: "equity", label: `Stocks (${summary.totalEquities})` },
-                                { id: "fno", label: `F&O (${summary.totalFno})` },
-                                { id: "indices", label: `Indices (${summary.totalIndices})` },
-                                { id: "Large Cap", label: "Large Cap" },
-                                { id: "Mid Cap", label: "Mid Cap" },
-                            ].map((c) => (
-                                <button
-                                    key={c.id}
-                                    onClick={() => {
-                                        if (c.id === "indices") clearSelectedIndex();
-                                        setCategoryFilter(c.id);
-                                    }}
-                                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
-                                        categoryFilter === c.id
-                                            ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
-                                            : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800"
-                                    }`}
-                                >
-                                    {c.label}
-                                </button>
-                            ))}
-                        </div>
-
                         {/* Sector Dropdown */}
                         <div className="flex items-center gap-1">
                             <span className="text-xs font-medium text-gray-400 dark:text-gray-500">Sector:</span>
