@@ -31,12 +31,12 @@ import {
     FiHelpCircle,
     FiExternalLink,
     FiX,
+    FiChevronLeft,
     FiChevronRight,
     FiCalendar,
 } from "react-icons/fi";
 import { fetchSectorPerformance, fetchProfitHunterSectorStocks } from "../services/equityApi";
 import { formatPercent, formatPrice } from "../utils/format";
-import ThemeSelect from "../components/ThemeSelect";
 
 const TIMEFRAMES = ["1D", "1W", "1M", "3M", "6M", "1Y", "YTD"];
 
@@ -373,6 +373,21 @@ export default function SectorPerformance() {
         }
     }
 
+    // Previous / Next trading session navigation for Historical mode (availableDates is newest-first)
+    const { prevSessionDate, nextSessionDate } = useMemo(() => {
+        if (!availableDates.length) return { prevSessionDate: null, nextSessionDate: null };
+        const anchor = resolvedDate || appliedHistoricalDate || historicalDateInput;
+        let idx = availableDates.indexOf(anchor);
+        if (idx === -1 && anchor) {
+            idx = availableDates.findIndex((d) => d <= anchor);
+        }
+        if (idx === -1) return { prevSessionDate: null, nextSessionDate: null };
+        return {
+            prevSessionDate: idx + 1 < availableDates.length ? availableDates[idx + 1] : null,
+            nextSessionDate: idx > 0 ? availableDates[idx - 1] : null,
+        };
+    }, [availableDates, resolvedDate, appliedHistoricalDate, historicalDateInput]);
+
     // Benchmark (Nifty 50) return for the selected timeframe
     const niftyBenchmark = useMemo(() => {
         const nifty = rows.find((r) => r.key === "NIFTY_50" || r.label.includes("NIFTY 50"));
@@ -662,43 +677,50 @@ export default function SectorPerformance() {
 
                         {dataMode === "historical" ? (
                             <div className="flex flex-wrap items-center gap-1.5">
-                                <input
-                                    type="date"
-                                    value={historicalDateInput}
-                                    min={availableDates[availableDates.length - 1] || undefined}
-                                    max={availableDates[0] || undefined}
-                                    onChange={(e) => setHistoricalDateInput(e.target.value)}
-                                    aria-label="Select historical date"
-                                    className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-mono tabular-nums text-fg outline-none focus:border-blue-500"
-                                />
-                                {availableDates.length > 0 && (
-                                    <ThemeSelect
-                                        value={availableDates.includes(historicalDateInput) ? historicalDateInput : ""}
+                                <div className="inline-flex items-center rounded-xl border border-line bg-surface p-0.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => prevSessionDate && applyHistoricalDate(prevSessionDate)}
+                                        disabled={loading || !prevSessionDate}
+                                        title={prevSessionDate ? `Previous session: ${formatSessionDate(prevSessionDate)}` : "No earlier session"}
+                                        aria-label="Previous trading session"
+                                        className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-hover hover:text-fg disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition"
+                                    >
+                                        <FiChevronLeft size={14} />
+                                    </button>
+                                    <input
+                                        type="date"
+                                        value={historicalDateInput}
+                                        min={availableDates[availableDates.length - 1] || undefined}
+                                        max={availableDates[0] || undefined}
                                         onChange={(e) => {
                                             if (e.target.value) applyHistoricalDate(e.target.value);
                                         }}
-                                        aria-label="Select trading session"
-                                        className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-mono tabular-nums text-fg"
+                                        aria-label="Select historical date"
+                                        className="bg-transparent px-1.5 py-0.5 text-xs font-mono tabular-nums text-fg outline-none cursor-pointer"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => nextSessionDate && applyHistoricalDate(nextSessionDate)}
+                                        disabled={loading || !nextSessionDate}
+                                        title={nextSessionDate ? `Next session: ${formatSessionDate(nextSessionDate)}` : "Already on latest session"}
+                                        aria-label="Next trading session"
+                                        className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-hover hover:text-fg disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition"
                                     >
-                                        <option value="">Sessions…</option>
-                                        {availableDates.slice(0, 60).map((d) => (
-                                            <option key={d} value={d}>
-                                                {formatSessionDate(d)}
-                                            </option>
-                                        ))}
-                                    </ThemeSelect>
+                                        <FiChevronRight size={14} />
+                                    </button>
+                                </div>
+                                {loading && (
+                                    <span className="text-micro font-semibold text-blue-600 dark:text-blue-400">
+                                        Loading…
+                                    </span>
                                 )}
-                                <button
-                                    type="button"
-                                    onClick={() => applyHistoricalDate(historicalDateInput)}
-                                    disabled={loading || !historicalDateInput}
-                                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer transition shadow-xs"
-                                >
-                                    {loading ? "Loading…" : "Show Data"}
-                                </button>
-                                {resolvedDate && (
-                                    <span className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-1 text-micro font-mono tabular-nums font-semibold text-blue-600 dark:text-blue-400">
-                                        Session: {formatSessionDate(resolvedDate)}
+                                {!loading && resolvedDate && historicalDateInput && resolvedDate !== historicalDateInput && (
+                                    <span
+                                        className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-micro font-semibold text-amber-700 dark:text-amber-300"
+                                        title="Selected date was a holiday/weekend; showing nearest prior trading session"
+                                    >
+                                        Showing {formatSessionDate(resolvedDate)}
                                     </span>
                                 )}
                             </div>
