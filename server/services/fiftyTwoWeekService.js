@@ -28,7 +28,13 @@ const STATS_TTL_MS = 6 * 60 * 60 * 1000; // 6h — EOD 365d candles change once/
 const SCAN_TTL_MS = 30 * 1000; // 30s — live quote freshness
 const HIST_CONCURRENCY = 8;
 const HIST_TIMEOUT_MS = 6000;
-const CACHE_DIR = path.join(__dirname, "..", "data", "cache");
+const os = require("os");
+const CACHE_DIR = (() => {
+    if (process.env.CACHE_DIR) return path.resolve(process.env.CACHE_DIR);
+    const persistent = path.join(os.homedir(), "bazaar-data");
+    if (fs.existsSync(persistent)) return path.join(persistent, "cache");
+    return path.join(__dirname, "..", "data", "cache");
+})();
 const STATS_CACHE_FILE = path.join(CACHE_DIR, "52w_stats.json");
 
 const MAJOR_INDEX_MAP = {
@@ -65,7 +71,6 @@ let inflightStats = null;
 let scanCache = { at: 0, payload: null };
 let inflightScan = null;
 let fnoSetCache = { at: 0, set: new Set() };
-let dbFallbackStatsLoaded = false;
 
 function todayIstStr() {
     const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
@@ -269,13 +274,7 @@ function refreshStats() {
     if (inflightStats) return inflightStats;
     inflightStats = (async () => {
         const token = process.env.UPSTOX_ACCESS_TOKEN;
-        const dbStats = await loadDbFallbackStats();
         const nextMap = new Map(statsCache.bySym);
-
-        // Seed any missing DB entries first so we never drop DB-only stocks
-        for (const [sym, stat] of dbStats.entries()) {
-            if (!nextMap.has(sym)) nextMap.set(sym, stat);
-        }
 
         if (token) {
             const fnoSet = await getFnoSet();
@@ -285,7 +284,6 @@ function refreshStats() {
                     ...Object.keys(MAJOR_INDEX_MAP),
                     ...SECTOR_STOCK_TO_LABEL.keys(),
                     ...fnoSet,
-                    ...dbStats.keys(),
                 ])
             );
             const toDate = todayIstStr();
@@ -315,6 +313,15 @@ function refreshStats() {
             await Promise.all(Array.from({ length: Math.min(HIST_CONCURRENCY, validEntries.length) }, worker));
         }
 
+        // Only fall back to scanning MySQL `ohlcv_data` if Upstox returned nothing
+        // (avoids expensive full-table GROUP BY on shared production MySQL).
+        if (!nextMap.size) {
+            const dbStats = await loadDbFallbackStats();
+            for (const [sym, stat] of dbStats.entries()) {
+                nextMap.set(sym, stat);
+            }
+        }
+
         if (nextMap.size > 0) {
             const savedAt = Date.now();
             statsCache = { at: savedAt, bySym: nextMap };
@@ -335,24 +342,41 @@ function getStockMetaNormalized(sym, stockMetadataMap) {
 }
 
 async function compute52WScan(stockMetadataMap) {
-    // 1. Ensure we have immediate EOD stats (disk -> DB fallback -> Upstox background)
+    // 1. Load disk cache immediately (never block HTTP requests on cold DB scans)
     if (!statsCache.bySym.size) {
         loadStatsFromDisk();
     }
-    if (!statsCache.bySym.size && !dbFallbackStatsLoaded) {
-        dbFallbackStatsLoaded = true;
-        const dbMap = await loadDbFallbackStats();
-        if (dbMap.size) {
-            statsCache = { at: 0, bySym: dbMap }; // at=0 forces immediate background Upstox refresh
+    if (!statsCache.bySym.size) {
+        // Kick off non-blocking Upstox 365d sync (~3-5s) and respond instantly
+        if (!inflightStats) {
+            refreshStats()
+                .then(() => refreshScan(stockMetadataMap).catch(() => {}))
+                .catch((err) => console.warn("[52W] Background stats refresh error:", err.message));
         }
-        // Trigger full Upstox 365d refresh asynchronously so the response stays sub-second!
-        refreshStats()
-            .then(() => {
-                // Immediately rebuild live scan once full stats land
-                refreshScan(stockMetadataMap).catch(() => {});
-            })
-            .catch((err) => console.warn("[52W] Background stats refresh error:", err.message));
-    } else if (Date.now() - statsCache.at >= STATS_TTL_MS && !inflightStats) {
+        return {
+            status: "success",
+            timestamp: new Date().toISOString(),
+            asOfDate: null,
+            statsReady: false,
+            statsSyncing: true,
+            summary: {
+                totalScanned: 0,
+                totalFno: 0,
+                totalEquities: 0,
+                totalIndices: 0,
+                nearHighCount: 0,
+                nearLowCount: 0,
+                newHighCount: 0,
+                newLowCount: 0,
+            },
+            near52WHigh: [],
+            near52WLow: [],
+            new52WHighToday: [],
+            new52WLowToday: [],
+            all: [],
+        };
+    }
+    if (Date.now() - statsCache.at >= STATS_TTL_MS && !inflightStats) {
         refreshStats()
             .then(() => refreshScan(stockMetadataMap).catch(() => {}))
             .catch((err) => console.warn("[52W] Background stats refresh error:", err.message));
@@ -514,7 +538,7 @@ function refreshScan(stockMetadataMap) {
 }
 
 async function get52WeekScan(stockMetadataMap) {
-    if (!scanCache.payload) {
+    if (!scanCache.payload || (scanCache.payload.statsSyncing && statsCache.bySym.size > 0)) {
         return refreshScan(stockMetadataMap);
     }
     if (Date.now() - scanCache.at >= SCAN_TTL_MS) {
@@ -535,7 +559,7 @@ function warmInBackground(stockMetadataMap) {
         } else {
             refreshScan(stockMetadataMap).catch((err) => console.warn("[52W] Startup scan failed:", err.message));
         }
-    }, 1500);
+    }, 200);
     if (typeof t.unref === "function") t.unref();
 }
 

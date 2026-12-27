@@ -113,20 +113,41 @@ export default function FiftyTwoWeekHighLow() {
     // Infinite scroll observer sentinel target
     const observerRef = useRef(null);
 
-    function loadData() {
-        setLoading(true);
+    const retryTimerRef = useRef(null);
+
+    const loadData = useCallback((attempt = 0) => {
+        if (retryTimerRef.current) {
+            clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = null;
+        }
+        if (attempt === 0) setLoading(true);
         fetch52WeekHighLow()
             .then((res) => {
                 setData(res);
                 setError(null);
+                // On cold server boot while Upstox 365d stats warm in background, poll smoothly
+                if (res?.statsSyncing && !(res?.all?.length > 0) && attempt < 8) {
+                    retryTimerRef.current = setTimeout(() => loadData(attempt + 1), 2000);
+                } else {
+                    setLoading(false);
+                }
             })
-            .catch((err) => setError(err.message))
-            .finally(() => setLoading(false));
-    }
+            .catch((err) => {
+                if (attempt < 1) {
+                    retryTimerRef.current = setTimeout(() => loadData(attempt + 1), 1000);
+                    return;
+                }
+                setError(err.message);
+                setLoading(false);
+            });
+    }, []);
 
     useEffect(() => {
-        loadData();
-    }, []);
+        loadData(0);
+        return () => {
+            if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+        };
+    }, [loadData]);
 
     // Escape key closes modal
     useEffect(() => {
@@ -435,7 +456,7 @@ export default function FiftyTwoWeekHighLow() {
                         <span className="hidden sm:inline">Export CSV</span>
                     </button>
                     <button
-                        onClick={loadData}
+                        onClick={() => loadData(0)}
                         disabled={loading}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-xs hover:bg-gray-50 active:scale-95 disabled:opacity-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
                     >

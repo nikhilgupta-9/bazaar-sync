@@ -25,7 +25,7 @@ export async function fetchMarketMap() {
 }
 
 export async function fetch52WeekHighLow() {
-    return request("/52-week-high-low");
+    return request("/52-week-high-low", { timeoutMs: 30000 });
 }
 
 export async function fetchIndustryMomentum() {
