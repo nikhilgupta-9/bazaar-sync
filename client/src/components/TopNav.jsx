@@ -82,9 +82,9 @@ const isLiveOptionChain = (loc) =>
 const OPTION_RADAR_LINKS = [
     {
         to: "/option-chain/nifty?mode=historical",
-        label: "Historical Option Chain",
+        label: "Option Chain",
         desc: "Past trading days snapshot, OI buildup & Greeks",
-        badge: "HIST",
+        badge: "Historical",
         badgeColor: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20",
         icon: FiBarChart2,
         isActiveMatch: isHistoricalOptionChain,
