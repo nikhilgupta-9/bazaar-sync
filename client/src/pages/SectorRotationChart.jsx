@@ -27,7 +27,9 @@ export default function SectorRotationChart() {
               ? "/equity-data/52-week-high-low"
               : fromPage === "industry-momentum"
                 ? "/equity-data/industry-momentum"
-                : "/equity-data/sector-rotation";
+                : fromPage === "most-active"
+                  ? "/equity-data/most-active"
+                  : "/equity-data/sector-rotation";
     const closeTitle =
         fromPage === "sector-performance"
             ? "Close & return to Sector Performance"
@@ -35,7 +37,9 @@ export default function SectorRotationChart() {
               ? "Close & return to 52-Week High / Low"
               : fromPage === "industry-momentum"
                 ? "Close & return to Industry Momentum"
-                : "Close & return to Sector Rotation";
+                : fromPage === "most-active"
+                  ? "Close & return to Most Active"
+                  : "Close & return to Sector Rotation";
     const [symbol, setSymbol] = useState(decodedSym);
 
     // Clean defaults on entry from Sector Rotation:

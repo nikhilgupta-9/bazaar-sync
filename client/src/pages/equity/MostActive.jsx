@@ -1,8 +1,8 @@
-import React from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 // pages/equity/MostActive.jsx — Most Active Equities & Indices (7 Indices + 210 F&O Stocks)
-import { useEffect, useState, useMemo, useRef } from "react";
+import { Link } from "react-router-dom";
 import { fetchMostActive } from "../../services/equityApi";
-import { formatPrice, formatPercent, formatNumber } from "../../utils/format";
+import { formatPrice, formatNumber } from "../../utils/format";
 import {
     FiRefreshCw,
     FiTrendingUp,
@@ -16,8 +16,71 @@ import {
     FiList,
     FiArrowUp,
     FiArrowDown,
+    FiArrowUpRight,
+    FiArrowDownRight,
+    FiExternalLink,
     FiBarChart2,
 } from "react-icons/fi";
+
+function getEquityChartHref(symbol) {
+    const clean = String(symbol || "").trim().toUpperCase();
+    return `/equity-data/sector-rotation/chart/${encodeURIComponent(clean)}?label=${encodeURIComponent(clean)}&from=most-active`;
+}
+
+function PdhPdlBadge({ status, distFromPdh, distFromPdl }) {
+    if (status === "above_pdh") {
+        return (
+            <span
+                title={distFromPdh != null ? `${Math.abs(distFromPdh).toFixed(2)}% above PDH` : "Above PDH"}
+                className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
+            >
+                <FiArrowUpRight size={10} aria-hidden="true" />
+                <span>Above PDH</span>
+            </span>
+        );
+    }
+    if (status === "below_pdl") {
+        return (
+            <span
+                title={distFromPdl != null ? `${Math.abs(distFromPdl).toFixed(2)}% below PDL` : "Below PDL"}
+                className="inline-flex items-center gap-0.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700 dark:text-rose-300 whitespace-nowrap"
+            >
+                <FiArrowDownRight size={10} aria-hidden="true" />
+                <span>Below PDL</span>
+            </span>
+        );
+    }
+    if (status === "near_pdh") {
+        return (
+            <span
+                title={distFromPdh != null ? `${Math.abs(distFromPdh).toFixed(2)}% below PDH` : "Near PDH"}
+                className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/5 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-600 dark:text-emerald-400 whitespace-nowrap"
+            >
+                <FiTrendingUp size={10} aria-hidden="true" />
+                <span>Near PDH</span>
+            </span>
+        );
+    }
+    if (status === "near_pdl") {
+        return (
+            <span
+                title={distFromPdl != null ? `${Math.abs(distFromPdl).toFixed(2)}% above PDL` : "Near PDL"}
+                className="inline-flex items-center gap-0.5 rounded-md border border-rose-500/30 bg-rose-500/5 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-rose-600 dark:text-rose-400 whitespace-nowrap"
+            >
+                <FiTrendingDown size={10} aria-hidden="true" />
+                <span>Near PDL</span>
+            </span>
+        );
+    }
+    if (status === "inside") {
+        return (
+            <span className="inline-flex items-center rounded-md border border-line bg-surface-raised px-1.5 py-0.5 text-[10px] font-medium leading-none text-fg-muted whitespace-nowrap">
+                Inside Range
+            </span>
+        );
+    }
+    return null;
+}
 
 const TABS = [
     { id: "all", label: "All Universe", icon: FiLayers },
@@ -61,6 +124,7 @@ export default function MostActive() {
     const [activeTab, setActiveTab] = useState("all");
     const [searchQuery, setSearchQuery] = useState("");
     const [categoryFilter, setCategoryFilter] = useState("all");
+    const [pdhPdlFilter, setPdhPdlFilter] = useState("all"); // 'all' | 'above_pdh' | 'near_pdh' | 'below_pdl' | 'near_pdl'
     const [sortKey, setSortKey] = useState("pChange");
     const [sortDir, setSortDir] = useState("desc");
     const [viewMode, setViewMode] = useState(() =>
@@ -128,6 +192,9 @@ export default function MostActive() {
             if (categoryFilter === "Large Cap" && item.mcapTier !== "Large Cap") return false;
             if (categoryFilter === "Mid Cap" && item.mcapTier !== "Mid Cap") return false;
 
+            // PDH / PDL Breakout Filter
+            if (pdhPdlFilter !== "all" && item.pdhPdlStatus !== pdhPdlFilter) return false;
+
             // Search Query
             if (searchQuery.trim()) {
                 const query = searchQuery.toLowerCase().trim();
@@ -140,7 +207,7 @@ export default function MostActive() {
 
             return true;
         });
-    }, [baseList, categoryFilter, searchQuery]);
+    }, [baseList, categoryFilter, pdhPdlFilter, searchQuery]);
 
     // Sorting
     const sortedList = useMemo(() => {
@@ -164,7 +231,7 @@ export default function MostActive() {
     // rows at once is what makes the page heavy — render PAGE_SIZE at a time and
     // append the next batch when the sentinel below the list scrolls into view.
     // Any tab/filter/search/sort change starts again from the first batch.
-    const listKey = `${activeTab}|${categoryFilter}|${searchQuery}|${sortKey}|${sortDir}|${viewMode}`;
+    const listKey = `${activeTab}|${categoryFilter}|${pdhPdlFilter}|${searchQuery}|${sortKey}|${sortDir}|${viewMode}`;
     const [paging, setPaging] = useState({ key: listKey, count: PAGE_SIZE });
     const visibleCount = paging.key === listKey ? paging.count : PAGE_SIZE;
     const visibleList = useMemo(() => sortedList.slice(0, visibleCount), [sortedList, visibleCount]);
@@ -189,7 +256,7 @@ export default function MostActive() {
     // Export to CSV
     function exportToCsv() {
         if (!sortedList.length) return;
-        const headers = ["Symbol", "Name", "Type", "Sector", "Industry", "LTP (INR)", "Change (%)", "Change (INR)", "High", "Low", "Volume", "Turnover (Cr)", "Day Range Pos (%)"];
+        const headers = ["Symbol", "Name", "Type", "Sector", "Industry", "LTP (INR)", "Change (%)", "Change (INR)", "PDH", "PDL", "PDH/PDL Status", "High", "Low", "Volume", "Turnover (Cr)", "Day Range Pos (%)"];
         const rows = sortedList.map((i) => [
             i.symbol,
             `"${i.name || i.symbol}"`,
@@ -199,6 +266,9 @@ export default function MostActive() {
             i.price,
             i.pChange,
             i.change,
+            i.pdh ?? "",
+            i.pdl ?? "",
+            i.pdhPdlStatus || "",
             i.high,
             i.low,
             i.volume,
@@ -492,8 +562,8 @@ export default function MostActive() {
                         })}
                     </div>
 
-                    {/* View mode toggle (table vs mobile card) */}
-                    <div className="hidden sm:flex shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-white p-0.5 dark:border-gray-800 dark:bg-gray-900">
+                    {/* View mode toggle (always visible, mobile friendly) */}
+                    <div className="flex shrink-0 items-center gap-1 rounded-lg border border-gray-200 bg-white p-0.5 dark:border-gray-800 dark:bg-gray-900">
                         <button
                             onClick={() => setViewMode("table")}
                             className={`rounded-md p-1.5 transition ${
@@ -519,34 +589,75 @@ export default function MostActive() {
                     </div>
                 </div>
 
-                {/* Sub Filters & Search */}
-                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                    {/* Category Filter Pills */}
-                    <div className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-                        <span className="mr-1 shrink-0 text-xs font-medium text-gray-400 dark:text-gray-500">Filter:</span>
-                        {[
-                            { id: "all", label: "All" },
-                            { id: "indices", label: "Indices" },
-                            { id: "stocks", label: "Stocks" },
-                            { id: "Large Cap", label: "Large Cap" },
-                            { id: "Mid Cap", label: "Mid Cap" },
-                        ].map((c) => (
-                            <button
-                                key={c.id}
-                                onClick={() => setCategoryFilter(c.id)}
-                                className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                                    categoryFilter === c.id
-                                        ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
-                                        : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800"
-                                }`}
-                            >
-                                {c.label}
-                            </button>
-                        ))}
+                {/* Sub Filters: Category, PDH/PDL Breakout Filter & Search */}
+                <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                        {/* Category Filter Pills */}
+                        <div className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+                            <span className="mr-0.5 shrink-0 text-xs font-medium text-gray-400 dark:text-gray-500">Filter:</span>
+                            {[
+                                { id: "all", label: "All" },
+                                { id: "indices", label: "Indices" },
+                                { id: "stocks", label: "Stocks" },
+                                { id: "Large Cap", label: "Large Cap" },
+                                { id: "Mid Cap", label: "Mid Cap" },
+                            ].map((c) => (
+                                <button
+                                    key={c.id}
+                                    onClick={() => setCategoryFilter(c.id)}
+                                    className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                                        categoryFilter === c.id
+                                            ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
+                                            : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800"
+                                    }`}
+                                >
+                                    {c.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* PDH / PDL Filter Pills */}
+                        <div className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+                            <span className="mr-0.5 shrink-0 text-xs font-medium text-gray-400 dark:text-gray-500">PDH/PDL:</span>
+                            {[
+                                { id: "all", label: "All" },
+                                { id: "above_pdh", label: "Above PDH", count: summary.abovePdh || 0, tone: "emerald" },
+                                { id: "near_pdh", label: "Near PDH", count: summary.nearPdh || 0, tone: "emerald" },
+                                { id: "below_pdl", label: "Below PDL", count: summary.belowPdl || 0, tone: "rose" },
+                                { id: "near_pdl", label: "Near PDL", count: summary.nearPdl || 0, tone: "rose" },
+                            ].map((p) => {
+                                const active = pdhPdlFilter === p.id;
+                                return (
+                                    <button
+                                        key={p.id}
+                                        type="button"
+                                        onClick={() => setPdhPdlFilter(active && p.id !== "all" ? "all" : p.id)}
+                                        className={`shrink-0 inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium transition cursor-pointer ${
+                                            active
+                                                ? p.tone === "rose"
+                                                    ? "bg-rose-600 text-white"
+                                                    : "bg-emerald-600 text-white"
+                                                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800"
+                                        }`}
+                                    >
+                                        <span>{p.label}</span>
+                                        {p.count > 0 && (
+                                            <span
+                                                className={`rounded-full px-1 text-[10px] font-mono tabular-nums ${
+                                                    active ? "bg-white/20 text-white" : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+                                                }`}
+                                            >
+                                                {p.count}
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
 
                     {/* Search Input */}
-                    <div className="relative w-full sm:w-64">
+                    <div className="relative w-full lg:w-64">
                         <FiSearch size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                         <input
                             type="text"
@@ -571,12 +682,12 @@ export default function MostActive() {
             {viewMode === "table" ? (
                 <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xs dark:border-gray-800 dark:bg-gray-900">
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs min-w-[700px]">
+                        <table className="w-full text-left text-xs min-w-[920px]">
                             <thead className="whitespace-nowrap border-b border-gray-200 bg-gray-50/75 text-gray-500 dark:border-gray-800 dark:bg-gray-800/50 dark:text-gray-400">
                                 <tr>
                                     <th
                                         onClick={() => handleSort("symbol")}
-                                        className="cursor-pointer px-4 py-3 font-semibold hover:text-gray-900 dark:hover:text-white select-none"
+                                        className="sticky left-0 z-10 bg-gray-50 dark:bg-gray-800 cursor-pointer px-4 py-3 font-semibold hover:text-gray-900 dark:hover:text-white select-none"
                                     >
                                         <div className="flex items-center gap-1">
                                             <span>Asset & Sector</span>
@@ -640,13 +751,25 @@ export default function MostActive() {
                                             )}
                                         </div>
                                     </th>
+                                    <th
+                                        onClick={() => handleSort("distFromPdh")}
+                                        className="cursor-pointer px-3 py-3 font-semibold hover:text-gray-900 dark:hover:text-white select-none"
+                                    >
+                                        <div className="flex items-center gap-1">
+                                            <span>PDH / PDL</span>
+                                            {sortKey === "distFromPdh" && (
+                                                sortDir === "asc" ? <FiArrowUp size={12} /> : <FiArrowDown size={12} />
+                                            )}
+                                        </div>
+                                    </th>
+                                    <th className="px-4 py-3 font-semibold text-right select-none">Chart</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100 dark:divide-gray-800/60">
                                 {initialLoading ? (
                                     Array.from({ length: SKELETON_ROWS }, (_, i) => (
                                         <tr key={i}>
-                                            <td className="px-4 py-3">
+                                            <td className="sticky left-0 z-10 bg-white dark:bg-gray-900 px-4 py-3">
                                                 <div className="flex items-center gap-2.5">
                                                     <Bone className="h-5 w-5 rounded-full" />
                                                     <div className="space-y-1.5">
@@ -660,11 +783,18 @@ export default function MostActive() {
                                             <td className="px-4 py-3 hidden md:table-cell"><Bone className="mx-auto h-1.5 w-32 rounded-full" /></td>
                                             <td className="px-4 py-3"><Bone className="ml-auto h-3.5 w-20" /></td>
                                             <td className="px-4 py-3"><Bone className="ml-auto h-3.5 w-14" /></td>
+                                            <td className="px-3 py-3">
+                                                <div className="space-y-1">
+                                                    <Bone className="h-4 w-16 rounded-md" />
+                                                    <Bone className="h-2.5 w-24" />
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-3"><Bone className="ml-auto h-6 w-14 rounded-lg" /></td>
                                         </tr>
                                     ))
                                 ) : sortedList.length === 0 ? (
                                     <tr>
-                                        <td colSpan={6} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                                        <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
                                             No matching securities found.
                                         </td>
                                     </tr>
@@ -676,12 +806,16 @@ export default function MostActive() {
                                         return (
                                             <tr
                                                 key={item.symbol}
-                                                className={`hover:bg-gray-50/70 dark:hover:bg-gray-800/40 transition ${
+                                                className={`group hover:bg-gray-50/70 dark:hover:bg-gray-800/40 transition ${
                                                     isIndex ? "bg-blue-50/20 dark:bg-blue-950/10" : ""
                                                 }`}
                                             >
-                                                {/* Asset & Sector */}
-                                                <td className="px-4 py-3">
+                                                {/* Asset & Sector (sticky on mobile scroll) */}
+                                                <td className={`sticky left-0 z-10 px-4 py-3 transition ${
+                                                    isIndex
+                                                        ? "bg-blue-50/90 group-hover:bg-blue-50 dark:bg-slate-900 dark:group-hover:bg-slate-800"
+                                                        : "bg-white group-hover:bg-gray-50 dark:bg-gray-900 dark:group-hover:bg-gray-800"
+                                                }`}>
                                                     <div className="flex items-center gap-2.5">
                                                         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-100 text-micro font-bold text-gray-500 dark:bg-gray-800 dark:text-gray-400">
                                                             {idx + 1}
@@ -757,8 +891,38 @@ export default function MostActive() {
                                                 </td>
 
                                                 {/* Turnover (Cr) */}
-                                                <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">
+                                                <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white whitespace-nowrap">
                                                     ₹{item.turnoverCr > 0 ? formatNumber(item.turnoverCr) : "-"} Cr
+                                                </td>
+
+                                                {/* PDH / PDL Levels & Status */}
+                                                <td className="px-3 py-3 whitespace-nowrap">
+                                                    {item.pdh > 0 && item.pdl > 0 ? (
+                                                        <div className="flex flex-col items-start gap-1">
+                                                            <PdhPdlBadge
+                                                                status={item.pdhPdlStatus}
+                                                                distFromPdh={item.distFromPdh}
+                                                                distFromPdl={item.distFromPdl}
+                                                            />
+                                                            <span className="text-[10px] font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                                                                H ₹{formatPrice(item.pdh)} · L ₹{formatPrice(item.pdl)}
+                                                            </span>
+                                                        </div>
+                                                    ) : (
+                                                        <span className="text-gray-400">—</span>
+                                                    )}
+                                                </td>
+
+                                                {/* Fullscreen Equity Chart Button (PDH/PDL ON by default) */}
+                                                <td className="px-4 py-3 text-right whitespace-nowrap">
+                                                    <Link
+                                                        to={getEquityChartHref(item.symbol)}
+                                                        className="inline-flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
+                                                        title={`Open ${item.symbol} Equity Chart with PDH & PDL`}
+                                                    >
+                                                        <span>Chart</span>
+                                                        <FiExternalLink size={11} />
+                                                    </Link>
                                                 </td>
                                             </tr>
                                         );
@@ -861,6 +1025,34 @@ export default function MostActive() {
                                 <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
                                     <span>Vol: <strong className="font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatNumber(item.volume)}</strong></span>
                                     <span>Turnover: <strong className="font-mono tabular-nums text-gray-900 dark:text-white">₹{formatNumber(item.turnoverCr)} Cr</strong></span>
+                                </div>
+
+                                {/* PDH / PDL & Chart Action Row on Card */}
+                                <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-gray-100 pt-2.5 dark:border-gray-800">
+                                    <div className="min-w-0 flex flex-col gap-0.5">
+                                        {item.pdh > 0 && item.pdl > 0 ? (
+                                            <>
+                                                <PdhPdlBadge
+                                                    status={item.pdhPdlStatus}
+                                                    distFromPdh={item.distFromPdh}
+                                                    distFromPdl={item.distFromPdl}
+                                                />
+                                                <span className="text-[10px] font-mono tabular-nums text-gray-400 truncate">
+                                                    H ₹{formatPrice(item.pdh)} · L ₹{formatPrice(item.pdl)}
+                                                </span>
+                                            </>
+                                        ) : (
+                                            <span className="text-[10px] text-gray-400">PDH/PDL —</span>
+                                        )}
+                                    </div>
+                                    <Link
+                                        to={getEquityChartHref(item.symbol)}
+                                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
+                                        title={`Open ${item.symbol} Equity Chart with PDH & PDL`}
+                                    >
+                                        <span>Chart</span>
+                                        <FiExternalLink size={11} />
+                                    </Link>
                                 </div>
                             </div>
                         );

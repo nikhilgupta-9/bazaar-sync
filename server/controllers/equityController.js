@@ -697,17 +697,31 @@ function getPdhPdlStatus({ price, pdh, pdl, distFromPdh, distFromPdl, crossedAbo
 
 async function computeIndustryMomentum() {
     try {
-        const rawEntries = Object.entries(STOCK_METADATA).map(([rawSym, meta]) => ({
-            rawSym,
-            sym: SYMBOL_ALIAS_MAP[rawSym] || rawSym,
-            meta,
-        }));
-        const symbolList = rawEntries.map((e) => e.sym);
+        const scanPayload = await fiftyTwoWeekService.get52WeekScan(STOCK_METADATA).catch(() => null);
+        const scanStocks = (scanPayload?.all || []).filter((r) => r?.type === "stock" && r?.symbol);
+        const scanIndices = (scanPayload?.all || []).filter((r) => r?.type === "index" && r?.symbol);
 
-        const [quotes, scanPayload] = await Promise.all([
-            upstoxQuotes.getQuotesForSymbols(symbolList),
-            fiftyTwoWeekService.get52WeekScan(STOCK_METADATA).catch(() => null),
-        ]);
+        const rawEntries = scanStocks.length
+            ? scanStocks.map((row) => ({
+                  rawSym: row.symbol,
+                  sym: SYMBOL_ALIAS_MAP[row.symbol] || row.symbol,
+                  meta: {
+                      industry: row.industry || row.sector || "Others",
+                      sector: row.sector || row.industry || "Others",
+                      weight: Number(row.weight) || 1,
+                  },
+                  scan: row,
+              }))
+            : Object.entries(STOCK_METADATA).map(([rawSym, meta]) => ({
+                  rawSym,
+                  sym: SYMBOL_ALIAS_MAP[rawSym] || rawSym,
+                  meta,
+                  scan: null,
+              }));
+
+        const quotes = scanStocks.length
+            ? {}
+            : await upstoxQuotes.getQuotesForSymbols(rawEntries.map((e) => e.sym));
 
         const scanBySym = new Map();
         for (const row of scanPayload?.all || []) {
@@ -720,9 +734,9 @@ async function computeIndustryMomentum() {
         let totalNearPdh = 0;
         let totalNearPdl = 0;
 
-        rawEntries.forEach(({ rawSym, sym, meta }) => {
-            const q = quotes[sym] || quotes[rawSym] || { price: 0, change: 0, pChange: 0, volume: 0, source: "offline" };
-            const scan = scanBySym.get(sym.toUpperCase()) || scanBySym.get(rawSym.toUpperCase()) || null;
+        rawEntries.forEach(({ rawSym, sym, meta, scan: preScan }) => {
+            const q = quotes[sym] || quotes[rawSym] || {};
+            const scan = preScan || scanBySym.get(sym.toUpperCase()) || scanBySym.get(rawSym.toUpperCase()) || null;
 
             const price = Number(q.price || scan?.price || 0);
             const pdh = scan?.pdh > 0 ? Number(scan.pdh) : null;
@@ -767,6 +781,8 @@ async function computeIndustryMomentum() {
 
             industriesMap[meta.industry].stocks.push({
                 symbol: sym,
+                name: scan?.name || sym,
+                isFno: Boolean(scan?.isFno),
                 price: Number(price.toFixed(2)),
                 change: Number(change.toFixed(2)),
                 pChange: Number(pChange.toFixed(2)),
@@ -812,6 +828,8 @@ async function computeIndustryMomentum() {
                     topPerformer: topStock
                         ? {
                               symbol: topStock.symbol,
+                              name: topStock.name,
+                              isFno: topStock.isFno,
                               price: topStock.price,
                               pChange: topStock.pChange,
                               pdh: topStock.pdh,
@@ -828,6 +846,25 @@ async function computeIndustryMomentum() {
             })
             .sort((a, b) => b.avgMomentum - a.avgMomentum);
 
+        const indices = scanIndices.map((idx) => ({
+            symbol: idx.symbol,
+            name: idx.name,
+            exchange: idx.exchange,
+            price: idx.price,
+            pChange: idx.pChange,
+            pdh: idx.pdh,
+            pdl: idx.pdl,
+            yearHigh: idx.yearHigh,
+            yearLow: idx.yearLow,
+            distFromHigh: idx.distFromHigh,
+            distFromLow: idx.distFromLow,
+            isNewHighToday: idx.isNewHighToday,
+            isNewLowToday: idx.isNewLowToday,
+            isFno: Boolean(idx.isFno),
+            tradingDays: idx.tradingDays,
+            asOfDate: idx.asOfDate,
+        }));
+
         return {
             status: "success",
             timestamp: new Date().toISOString(),
@@ -840,6 +877,8 @@ async function computeIndustryMomentum() {
                 nearPdh: totalNearPdh,
                 nearPdl: totalNearPdl,
             },
+            indices,
+            constituentsByIndex: scanPayload?.constituentsByIndex || {},
             industries,
         };
     } catch (err) {
@@ -867,16 +906,25 @@ async function getMostActive(req, res) {
         const indexSymbols = MAJOR_INDICES.map((idx) => idx.symbol);
         const allSymbols = [...new Set([...indexSymbols, ...fnoStockSymbols])];
 
-        const quotes = await upstoxQuotes.getQuotesForSymbols(allSymbols);
+        const [quotes, scanPayload] = await Promise.all([
+            upstoxQuotes.getQuotesForSymbols(allSymbols),
+            fiftyTwoWeekService.get52WeekScan(STOCK_METADATA).catch(() => null),
+        ]);
         const indexMetaMap = new Map(MAJOR_INDICES.map((idx) => [idx.symbol, idx]));
+        const scanBySym = new Map();
+        for (const row of scanPayload?.all || []) {
+            if (row?.symbol) scanBySym.set(row.symbol.toUpperCase(), row);
+        }
 
         const list = allSymbols.map((sym) => {
             const isIndex = indexMetaMap.has(sym);
             const idxMeta = indexMetaMap.get(sym);
             const stockMeta = STOCK_METADATA[sym] || {};
             const q = quotes[sym] || { price: 0, change: 0, pChange: 0, open: 0, high: 0, low: 0, close: 0, volume: 0, avgPrice: 0, source: "offline" };
+            const mappedSym = SYMBOL_ALIAS_MAP[sym] || sym;
+            const scan = scanBySym.get(mappedSym.toUpperCase()) || scanBySym.get(sym.toUpperCase()) || null;
 
-            const price = Number(q.price || 0);
+            const price = Number(q.price || scan?.price || 0);
             const high = Number(q.high || price);
             const low = Number(q.low || price);
             const volume = Number(q.volume || 0);
@@ -888,16 +936,32 @@ async function getMostActive(req, res) {
             const distFromHigh = high > 0 ? Number((((high - price) / high) * 100).toFixed(2)) : 0;
             const distFromLow = low > 0 ? Number((((price - low) / low) * 100).toFixed(2)) : 0;
 
+            const pdh = scan?.pdh > 0 ? Number(scan.pdh) : null;
+            const pdl = scan?.pdl > 0 ? Number(scan.pdl) : null;
+            const distFromPdh = pdh > 0 && price > 0 ? Number((((pdh - price) / pdh) * 100).toFixed(2)) : null;
+            const distFromPdl = pdl > 0 && price > 0 ? Number((((price - pdl) / pdl) * 100).toFixed(2)) : null;
+            const crossedAbovePdh = pdh > 0 && price > pdh;
+            const crossedBelowPdl = pdl > 0 && price < pdl;
+            const pdhPdlStatus = getPdhPdlStatus({
+                price,
+                pdh,
+                pdl,
+                distFromPdh,
+                distFromPdl,
+                crossedAbovePdh,
+                crossedBelowPdl,
+            });
+
             return {
                 symbol: sym,
                 name: isIndex ? idxMeta.name : (q.name && q.name !== "NA" ? q.name : sym),
                 type: isIndex ? "index" : "stock",
-                sector: isIndex ? idxMeta.sector : (stockMeta.sector || "Equities"),
-                industry: isIndex ? idxMeta.industry : (stockMeta.industry || "General"),
+                sector: isIndex ? idxMeta.sector : (stockMeta.sector || scan?.sector || "Equities"),
+                industry: isIndex ? idxMeta.industry : (stockMeta.industry || scan?.industry || "General"),
                 mcapTier: isIndex ? idxMeta.mcapTier : (stockMeta.mcapTier || "Large Cap"),
                 price,
-                change: Number(Number(q.change || 0).toFixed(2)),
-                pChange: Number(Number(q.pChange || 0).toFixed(2)),
+                change: Number(Number(q.change ?? scan?.change ?? 0).toFixed(2)),
+                pChange: Number(Number(q.pChange ?? scan?.pChange ?? 0).toFixed(2)),
                 open: Number(q.open || 0),
                 high,
                 low,
@@ -907,19 +971,31 @@ async function getMostActive(req, res) {
                 dayRangePosition,
                 distFromHigh,
                 distFromLow,
-                source: q.source || "offline",
+                pdh,
+                pdl,
+                prevTradeDate: scan?.prevTradeDate || null,
+                distFromPdh,
+                distFromPdl,
+                crossedAbovePdh,
+                crossedBelowPdl,
+                pdhPdlStatus,
+                source: q.source || scan?.source || "offline",
             };
         });
 
         const indices = list.filter((item) => item.type === "index");
         const stocks = list.filter((item) => item.type === "stock");
 
-        // Calculate Market Breadth across stocks
+        // Calculate Market Breadth & PDH/PDL breakout counts
         let advances = 0;
         let declines = 0;
         let unchanged = 0;
         let totalTurnoverCr = 0;
         let totalVolume = 0;
+        let abovePdh = 0;
+        let belowPdl = 0;
+        let nearPdh = 0;
+        let nearPdl = 0;
 
         stocks.forEach((s) => {
             if (s.pChange > 0.05) advances++;
@@ -927,6 +1003,13 @@ async function getMostActive(req, res) {
             else unchanged++;
             totalTurnoverCr += s.turnoverCr;
             totalVolume += s.volume;
+        });
+
+        list.forEach((item) => {
+            if (item.pdhPdlStatus === "above_pdh") abovePdh++;
+            else if (item.pdhPdlStatus === "below_pdl") belowPdl++;
+            else if (item.pdhPdlStatus === "near_pdh") nearPdh++;
+            else if (item.pdhPdlStatus === "near_pdl") nearPdl++;
         });
 
         const topGainers = [...stocks].sort((a, b) => b.pChange - a.pChange).slice(0, 20);
@@ -940,6 +1023,10 @@ async function getMostActive(req, res) {
             advances,
             declines,
             unchanged,
+            abovePdh,
+            belowPdl,
+            nearPdh,
+            nearPdl,
             totalTurnoverCr: Number(totalTurnoverCr.toFixed(2)),
             totalVolume,
             topGainer: topGainers[0] || null,
@@ -949,6 +1036,7 @@ async function getMostActive(req, res) {
         res.json({
             status: "success",
             timestamp: new Date().toISOString(),
+            asOfDate: scanPayload?.asOfDate || null,
             summary,
             indices,
             stocks,
