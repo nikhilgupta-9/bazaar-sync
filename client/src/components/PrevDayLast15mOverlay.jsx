@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiX } from "react-icons/fi";
-import { hasOpenIframeDialog } from "./overlayBadgeRegistry";
+import { hasOpenIframeDialog, getLegendRowTop, getLegendChipColors } from "./overlayBadgeRegistry";
 
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
 const CLOSE_WINDOW_START_MIN = 15 * 60 + 15; // 15:15 IST
@@ -191,7 +191,7 @@ export default function PrevDayLast15mOverlay({
                 } catch { /* ignore */ }
             }
 
-            const legendTop = estimateLegendTopOffset(chart, top, stackIndex);
+            const legendTop = getLegendRowTop(containerRef.current, hostRef.current, chart, top, stackIndex);
             const sig = [
                 left, top, plotW, plotH, legendTop,
                 pr.from.toFixed(5), pr.to.toFixed(5),
@@ -386,7 +386,8 @@ export default function PrevDayLast15mOverlay({
                     ctx.font = '700 9.5px "Inter", -apple-system, sans-serif';
                     ctx.textBaseline = "middle";
                     const tw = ctx.measureText(tag).width + 8;
-                    const tx = Math.max(4, Math.min(plotW - tw - 4, (xLeft + xRight) / 2 - tw / 2));
+                    const rightSafePad = isLatest ? 66 : 6;
+                    const tx = Math.max(4, Math.min(plotW - tw - rightSafePad, (xLeft + xRight) / 2 - tw / 2));
                     const ty = Math.max(12, Math.min(plotH - 18, rTop - 10));
                     ctx.fillStyle = badgeBg;
                     ctx.beginPath();
@@ -416,18 +417,17 @@ export default function PrevDayLast15mOverlay({
 
     return (
         <div className={dialogOpen ? "hidden" : ""}>
-            <canvas ref={canvasRef} className="pointer-events-none absolute z-[3]" aria-hidden="true" />
+            <canvas ref={canvasRef} className="pointer-events-none absolute z-[2]" aria-hidden="true" />
 
             <div
                 onMouseEnter={() => setHovered(true)}
                 onMouseLeave={() => setHovered(false)}
-                className="pointer-events-auto absolute z-[6] inline-flex items-center gap-1.5 rounded-[4px] px-1.5 py-0.5 text-[12px] leading-4 select-none transition-colors"
+                className="pointer-events-auto absolute z-[6] inline-flex h-5 items-center gap-1.5 rounded-[4px] px-1.5 text-[11px] leading-none backdrop-blur-[3px] select-none transition-colors"
                 style={{
                     left: `${legendPos.left}px`,
                     top: `${legendPos.top}px`,
-                    backgroundColor: hovered ? hoverBg : "transparent",
+                    ...getLegendChipColors(theme, isDark, hovered, panelBorder),
                     color: textColor,
-                    border: hovered ? `1px solid ${panelBorder}` : "1px solid transparent",
                 }}
             >
                 <span className="h-2 w-2 rounded-full bg-yellow-400 shrink-0" style={{ opacity: hidden ? 0.35 : 1 }} />

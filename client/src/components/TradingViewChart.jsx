@@ -2887,113 +2887,128 @@ export default function TradingViewChart({
                     isDark={isDark}
                     theme={theme}
                 />
-                <FvgOverlay
-                    open={(fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudies.fvg != null) && !footprintViewOpen}
-                    hostRef={chartHostRef}
-                    containerRef={containerRef}
-                    getActiveChart={getActiveChart}
-                    getLoadedBars={getVisibleSeriesBars}
-                    symbol={cleanSymbol}
-                    resolution={normalizedInterval}
-                    isDark={isDark}
-                    theme={theme}
-                    lastDayOnly={fvgLastOnly}
-                    maxZonesOverride={fvgLastOnly ? 1 : null}
-                    settingsOpenExternal={fvgSettingsOpen}
-                    onSettingsOpenChange={setFvgSettingsOpen}
-                    onClose={() => {
-                        if (onFvgClose) onFvgClose();
-                        else handleRemoveIndicator("fvg");
-                    }}
-                />
-                <OrderBlocksOverlay
-                    open={activeStudies.order_blocks != null && !footprintViewOpen}
-                    hostRef={chartHostRef}
-                    containerRef={containerRef}
-                    getActiveChart={getActiveChart}
-                    getLoadedBars={getVisibleSeriesBars}
-                    symbol={cleanSymbol}
-                    resolution={normalizedInterval}
-                    isDark={isDark}
-                    theme={theme}
-                    stackIndex={activeStudies.fvg != null ? 1 : 0}
-                    settingsOpenExternal={obSettingsOpen}
-                    onSettingsOpenChange={setObSettingsOpen}
-                    onClose={() => handleRemoveIndicator("order_blocks")}
-                />
-                <PdhPdlOverlay
-                    open={(pdhOpenOverride !== undefined ? pdhOpenOverride : activeStudies.prev_day_hl != null) && !footprintViewOpen}
-                    hostRef={chartHostRef}
-                    containerRef={containerRef}
-                    getActiveChart={getActiveChart}
-                    getLoadedBars={getVisibleSeriesBars}
-                    symbol={cleanSymbol}
-                    resolution={normalizedInterval}
-                    isDark={isDark}
-                    theme={theme}
-                    stackIndex={((fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudies.fvg != null) ? 1 : 0) + (activeStudies.order_blocks != null ? 1 : 0)}
-                    settingsOpenExternal={pdhSettingsOpen}
-                    onSettingsOpenChange={setPdhSettingsOpen}
-                    onClose={() => {
-                        if (onPdhClose) onPdhClose();
-                        else handleRemoveIndicator("prev_day_hl");
-                    }}
-                />
-                <AutoFibOverlay
-                    open={activeStudies.auto_fib != null && !footprintViewOpen}
-                    hostRef={chartHostRef}
-                    containerRef={containerRef}
-                    getActiveChart={getActiveChart}
-                    getLoadedBars={getVisibleSeriesBars}
-                    symbol={cleanSymbol}
-                    resolution={normalizedInterval}
-                    isDark={isDark}
-                    theme={theme}
-                    stackIndex={(activeStudies.fvg != null ? 1 : 0) + (activeStudies.order_blocks != null ? 1 : 0) + (activeStudies.prev_day_hl != null ? 1 : 0)}
-                    settingsOpenExternal={fibSettingsOpen}
-                    onSettingsOpenChange={setFibSettingsOpen}
-                    onClose={() => handleRemoveIndicator("auto_fib")}
-                />
-                <AnchoredVwapOverlay
-                    open={activeStudies.anchored_vwap != null && !footprintViewOpen}
-                    hostRef={chartHostRef}
-                    containerRef={containerRef}
-                    getActiveChart={getActiveChart}
-                    getLoadedBars={getVisibleSeriesBars}
-                    symbol={cleanSymbol}
-                    resolution={normalizedInterval}
-                    isDark={isDark}
-                    theme={theme}
-                    stackIndex={(activeStudies.fvg != null ? 1 : 0) + (activeStudies.order_blocks != null ? 1 : 0) + (activeStudies.prev_day_hl != null ? 1 : 0) + (activeStudies.auto_fib != null ? 1 : 0)}
-                    settingsOpenExternal={avwapSettingsOpen}
-                    onSettingsOpenChange={setAvwapSettingsOpen}
-                    onClose={() => handleRemoveIndicator("anchored_vwap")}
-                />
-                {enablePrev15mCloseOverlay && (
-                    <PrevDayLast15mOverlay
-                        open={(prev15mOpen !== undefined ? prev15mOpen : prev15mOverlayVisible) && !footprintViewOpen}
-                        hostRef={chartHostRef}
-                        containerRef={containerRef}
-                        getActiveChart={getActiveChart}
-                        getLoadedBars={getVisibleSeriesBars}
-                        symbol={cleanSymbol}
-                        resolution={normalizedInterval}
-                        isDark={isDark}
-                        theme={theme}
-                        latestOnly={prev15mLatestOnly}
-                        stackIndex={
-                            ((fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudies.fvg != null) ? 1 : 0) +
-                            (activeStudies.order_blocks != null ? 1 : 0) +
-                            ((pdhOpenOverride !== undefined ? pdhOpenOverride : activeStudies.prev_day_hl != null) ? 1 : 0) +
-                            (activeStudies.auto_fib != null ? 1 : 0) +
-                            (activeStudies.anchored_vwap != null ? 1 : 0)
-                        }
-                        onClose={() => {
-                            if (onPrev15mClose) onPrev15mClose();
-                            else setPrev15mOverlayVisible(false);
-                        }}
-                    />
-                )}
+                {(() => {
+                    const isFvgOpen = (fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudies.fvg != null) && !footprintViewOpen;
+                    const isObOpen = activeStudies.order_blocks != null && !footprintViewOpen;
+                    const isPdhOpen = (pdhOpenOverride !== undefined ? pdhOpenOverride : activeStudies.prev_day_hl != null) && !footprintViewOpen;
+                    const isFibOpen = activeStudies.auto_fib != null && !footprintViewOpen;
+                    const isAvwapOpen = activeStudies.anchored_vwap != null && !footprintViewOpen;
+                    const isPrev15mOpen = enablePrev15mCloseOverlay && (prev15mOpen !== undefined ? prev15mOpen : prev15mOverlayVisible) && !footprintViewOpen;
+
+                    const fvgSlot = 0;
+                    const obSlot = isFvgOpen ? 1 : 0;
+                    const pdhSlot = obSlot + (isObOpen ? 1 : 0);
+                    const fibSlot = pdhSlot + (isPdhOpen ? 1 : 0);
+                    const avwapSlot = fibSlot + (isFibOpen ? 1 : 0);
+                    const prev15mSlot = avwapSlot + (isAvwapOpen ? 1 : 0);
+
+                    return (
+                        <>
+                            <FvgOverlay
+                                open={isFvgOpen}
+                                hostRef={chartHostRef}
+                                containerRef={containerRef}
+                                getActiveChart={getActiveChart}
+                                getLoadedBars={getVisibleSeriesBars}
+                                symbol={cleanSymbol}
+                                resolution={normalizedInterval}
+                                isDark={isDark}
+                                theme={theme}
+                                stackIndex={fvgSlot}
+                                lastDayOnly={fvgLastOnly}
+                                maxZonesOverride={fvgLastOnly ? 1 : null}
+                                settingsOpenExternal={fvgSettingsOpen}
+                                onSettingsOpenChange={setFvgSettingsOpen}
+                                onClose={() => {
+                                    if (onFvgClose) onFvgClose();
+                                    else handleRemoveIndicator("fvg");
+                                }}
+                            />
+                            <OrderBlocksOverlay
+                                open={isObOpen}
+                                hostRef={chartHostRef}
+                                containerRef={containerRef}
+                                getActiveChart={getActiveChart}
+                                getLoadedBars={getVisibleSeriesBars}
+                                symbol={cleanSymbol}
+                                resolution={normalizedInterval}
+                                isDark={isDark}
+                                theme={theme}
+                                stackIndex={obSlot}
+                                settingsOpenExternal={obSettingsOpen}
+                                onSettingsOpenChange={setObSettingsOpen}
+                                onClose={() => handleRemoveIndicator("order_blocks")}
+                            />
+                            <PdhPdlOverlay
+                                open={isPdhOpen}
+                                hostRef={chartHostRef}
+                                containerRef={containerRef}
+                                getActiveChart={getActiveChart}
+                                getLoadedBars={getVisibleSeriesBars}
+                                symbol={cleanSymbol}
+                                resolution={normalizedInterval}
+                                isDark={isDark}
+                                theme={theme}
+                                stackIndex={pdhSlot}
+                                settingsOpenExternal={pdhSettingsOpen}
+                                onSettingsOpenChange={setPdhSettingsOpen}
+                                onClose={() => {
+                                    if (onPdhClose) onPdhClose();
+                                    else handleRemoveIndicator("prev_day_hl");
+                                }}
+                            />
+                            <AutoFibOverlay
+                                open={isFibOpen}
+                                hostRef={chartHostRef}
+                                containerRef={containerRef}
+                                getActiveChart={getActiveChart}
+                                getLoadedBars={getVisibleSeriesBars}
+                                symbol={cleanSymbol}
+                                resolution={normalizedInterval}
+                                isDark={isDark}
+                                theme={theme}
+                                stackIndex={fibSlot}
+                                settingsOpenExternal={fibSettingsOpen}
+                                onSettingsOpenChange={setFibSettingsOpen}
+                                onClose={() => handleRemoveIndicator("auto_fib")}
+                            />
+                            <AnchoredVwapOverlay
+                                open={isAvwapOpen}
+                                hostRef={chartHostRef}
+                                containerRef={containerRef}
+                                getActiveChart={getActiveChart}
+                                getLoadedBars={getVisibleSeriesBars}
+                                symbol={cleanSymbol}
+                                resolution={normalizedInterval}
+                                isDark={isDark}
+                                theme={theme}
+                                stackIndex={avwapSlot}
+                                settingsOpenExternal={avwapSettingsOpen}
+                                onSettingsOpenChange={setAvwapSettingsOpen}
+                                onClose={() => handleRemoveIndicator("anchored_vwap")}
+                            />
+                            {enablePrev15mCloseOverlay && (
+                                <PrevDayLast15mOverlay
+                                    open={isPrev15mOpen}
+                                    hostRef={chartHostRef}
+                                    containerRef={containerRef}
+                                    getActiveChart={getActiveChart}
+                                    getLoadedBars={getVisibleSeriesBars}
+                                    symbol={cleanSymbol}
+                                    resolution={normalizedInterval}
+                                    isDark={isDark}
+                                    theme={theme}
+                                    latestOnly={prev15mLatestOnly}
+                                    stackIndex={prev15mSlot}
+                                    onClose={() => {
+                                        if (onPrev15mClose) onPrev15mClose();
+                                        else setPrev15mOverlayVisible(false);
+                                    }}
+                                />
+                            )}
+                        </>
+                    );
+                })()}
                 {footprintViewOpen && (
                     /* Full takeover — the native TradingView chart (candles, its own
                        left drawing toolbar, bottom range bar) must not show through

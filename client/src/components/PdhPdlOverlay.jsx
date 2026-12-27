@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiSettings, FiX } from "react-icons/fi";
 
-import { setOwnerBadges, clearOwnerBadges, getResolvedBadgeY, getBadgeRegistryVersion, hasOpenIframeDialog } from "./overlayBadgeRegistry";
+import { setOwnerBadges, clearOwnerBadges, getResolvedBadgeY, getBadgeRegistryVersion, hasOpenIframeDialog, getLegendRowTop, getLegendChipColors } from "./overlayBadgeRegistry";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
@@ -65,10 +65,10 @@ function getPalette(theme, isDark, prefs) {
 
     const ui =
         theme === "ocean"
-            ? { text: "#e0f2fe", muted: "#7dd3fc", hoverBg: "rgba(14, 42, 66, 0.88)", panelBg: "#0b2235", panelBorder: "rgba(56, 189, 248, 0.28)", inputBg: "#071826", tagBg: "rgba(10, 28, 44, 0.72)" }
+            ? { text: "#e0f2fe", muted: "#7dd3fc", hoverBg: "rgba(14, 42, 66, 0.92)", panelBg: "#0b2235", panelBorder: "rgba(56, 189, 248, 0.28)", inputBg: "#071826", tagBg: "rgba(10, 28, 44, 0.92)" }
             : isLight
-            ? { text: "#131722", muted: "#6a6d78", hoverBg: "rgba(255, 255, 255, 0.92)", panelBg: "#ffffff", panelBorder: "rgba(19, 23, 34, 0.14)", inputBg: "#f0f3fa", tagBg: "rgba(255, 255, 255, 0.82)" }
-            : { text: "#d1d4dc", muted: "#868993", hoverBg: "rgba(30, 34, 45, 0.88)", panelBg: "#1e222d", panelBorder: "rgba(148, 163, 184, 0.22)", inputBg: "#131722", tagBg: "rgba(19, 23, 34, 0.72)" };
+            ? { text: "#131722", muted: "#6a6d78", hoverBg: "rgba(255, 255, 255, 0.95)", panelBg: "#ffffff", panelBorder: "rgba(19, 23, 34, 0.14)", inputBg: "#f0f3fa", tagBg: "rgba(255, 255, 255, 0.95)" }
+            : { text: "#d1d4dc", muted: "#868993", hoverBg: "rgba(30, 34, 45, 0.92)", panelBg: "#1e222d", panelBorder: "rgba(148, 163, 184, 0.22)", inputBg: "#131722", tagBg: "rgba(19, 23, 34, 0.92)" };
 
     return {
         day: prefs.dayColor || defaults.day,
@@ -409,7 +409,7 @@ export default function PdhPdlOverlay({
                 tRight = timeScale.coordinateToTime(Math.max(1, plotW - 1));
             } catch { /* ignore */ }
 
-            const legendTop = estimateLegendTopOffset(chart, top, stackIndex);
+            const legendTop = getLegendRowTop(containerRef.current, hostRef.current, chart, top, stackIndex);
             const sig = [
                 left, top, plotW, plotH, legendTop,
                 pr.from.toFixed(5), pr.to.toFixed(5),
@@ -567,7 +567,18 @@ export default function PdhPdlOverlay({
                     ctx.stroke();
                 }
                 ctx.fillStyle = palette.ui.tagBg;
-                ctx.fillRect(tx - 3, labelY - 7, item.labelW + 2, 14);
+                ctx.beginPath();
+                if (typeof ctx.roundRect === "function") {
+                    ctx.roundRect(tx - 4, labelY - 7.5, item.labelW + 4, 15, 3);
+                } else {
+                    ctx.rect(tx - 4, labelY - 7.5, item.labelW + 4, 15);
+                }
+                ctx.fill();
+                ctx.strokeStyle = item.color;
+                ctx.globalAlpha = 0.35;
+                ctx.lineWidth = 0.75;
+                ctx.stroke();
+                ctx.globalAlpha = 1;
                 ctx.fillStyle = item.color;
                 ctx.fillText(item.text, tx, labelY);
             }
@@ -596,13 +607,12 @@ export default function PdhPdlOverlay({
             <div
                 onMouseEnter={() => setHovered(true)}
                 onMouseLeave={() => setHovered(false)}
-                className="pointer-events-auto absolute z-[6] inline-flex items-center gap-1.5 rounded-[4px] px-1.5 py-0.5 text-[12px] leading-4 select-none transition-colors"
+                className="pointer-events-auto absolute z-[6] inline-flex h-5 items-center gap-1.5 rounded-[4px] px-1.5 text-[11px] leading-none backdrop-blur-[3px] select-none transition-colors"
                 style={{
                     left: `${legendPos.left}px`,
                     top: `${legendPos.top}px`,
-                    backgroundColor: hovered || settingsOpen ? palette.ui.hoverBg : "transparent",
+                    ...getLegendChipColors(theme, isDark, hovered || settingsOpen, palette.ui.panelBorder),
                     color: palette.ui.text,
-                    border: hovered || settingsOpen ? `1px solid ${palette.ui.panelBorder}` : "1px solid transparent",
                 }}
             >
                 <span className="font-medium tracking-tight" style={{ opacity: hidden ? 0.5 : 1 }}>

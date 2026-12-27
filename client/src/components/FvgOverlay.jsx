@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiSettings, FiX } from "react-icons/fi";
 import { detectFVG } from "./indicators/smartMoneyCalc";
-import { hasOpenIframeDialog } from "./overlayBadgeRegistry";
+import { hasOpenIframeDialog, getLegendRowTop, getLegendChipColors } from "./overlayBadgeRegistry";
 
 const FVG_PREFS_KEY = "bs_tv_fvg_prefs_v2";
 
@@ -198,6 +198,7 @@ export default function FvgOverlay({
     resolution,
     isDark,
     theme = "dark",
+    stackIndex = 0,
     settingsOpenExternal = false,
     onSettingsOpenChange,
     onClose,
@@ -381,9 +382,9 @@ export default function FvgOverlay({
                 }
             }
 
-            const legendTop = estimateLegendTopOffset(chart, top);
+            const legendTop = getLegendRowTop(containerRef.current, hostRef.current, chart, top, stackIndex);
             const sig = [
-                left, top, plotW, plotH, legendTop,
+                left, top, plotW, plotH, legendTop, stackIndex,
                 pr.from.toFixed(5), pr.to.toFixed(5),
                 barSpacing.toFixed(3), rightOffset.toFixed(3), scrollPos,
                 vr?.from ?? "", vr?.to ?? "",
@@ -627,7 +628,7 @@ export default function FvgOverlay({
             active = false;
             cancelAnimationFrame(rafId);
         };
-    }, [open, hostRef, containerRef, getActiveChart, getLoadedBars, symbol, resolution, isDark, theme, hidden, prefs, lastDayOnly, maxZonesOverride]);
+    }, [open, hostRef, containerRef, getActiveChart, getLoadedBars, symbol, resolution, isDark, theme, hidden, prefs, lastDayOnly, maxZonesOverride, stackIndex]);
 
     if (!open) return null;
 
@@ -645,13 +646,12 @@ export default function FvgOverlay({
             <div
                 onMouseEnter={() => setHovered(true)}
                 onMouseLeave={() => setHovered(false)}
-                className="pointer-events-auto absolute z-[6] inline-flex items-center gap-1.5 rounded-[4px] px-1.5 py-0.5 text-[12px] leading-4 select-none transition-colors"
+                className="pointer-events-auto absolute z-[6] inline-flex h-5 items-center gap-1.5 rounded-[4px] px-1.5 text-[11px] leading-none backdrop-blur-[3px] select-none transition-colors"
                 style={{
                     left: `${legendPos.left}px`,
                     top: `${legendPos.top}px`,
-                    backgroundColor: hovered || settingsOpen ? palette.ui.hoverBg : "transparent",
+                    ...getLegendChipColors(theme, isDark, hovered || settingsOpen, palette.ui.panelBorder),
                     color: palette.ui.text,
-                    border: hovered || settingsOpen ? `1px solid ${palette.ui.panelBorder}` : "1px solid transparent",
                 }}
             >
                 <span className="font-medium tracking-tight" style={{ opacity: hidden ? 0.5 : 1 }}>

@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FiEye, FiEyeOff, FiSettings, FiX } from "react-icons/fi";
 
-import { setOwnerBadges, clearOwnerBadges, getResolvedBadgeY, getBadgeRegistryVersion, hasOpenIframeDialog } from "./overlayBadgeRegistry";
+import { setOwnerBadges, clearOwnerBadges, getResolvedBadgeY, getBadgeRegistryVersion, hasOpenIframeDialog, getLegendRowTop, getLegendChipColors } from "./overlayBadgeRegistry";
 
 const FIB_PREFS_KEY = "bs_tv_auto_fib_prefs_v1";
 
@@ -373,7 +373,7 @@ export default function AutoFibOverlay({
                 } catch { /* ignore */ }
             }
 
-            const legendTop = estimateLegendTopOffset(chart, top, stackIndex);
+            const legendTop = getLegendRowTop(containerRef.current, hostRef.current, chart, top, stackIndex);
             const sig = [
                 left, top, plotW, plotH, legendTop,
                 pr.from.toFixed(5), pr.to.toFixed(5),
@@ -625,13 +625,12 @@ export default function AutoFibOverlay({
             <div
                 onMouseEnter={() => setHovered(true)}
                 onMouseLeave={() => setHovered(false)}
-                className="pointer-events-auto absolute z-[6] inline-flex items-center gap-1.5 rounded-[4px] px-1.5 py-0.5 text-[12px] leading-4 select-none transition-colors"
+                className="pointer-events-auto absolute z-[6] inline-flex h-5 items-center gap-1.5 rounded-[4px] px-1.5 text-[11px] leading-none backdrop-blur-[3px] select-none transition-colors"
                 style={{
                     left: `${legendPos.left}px`,
                     top: `${legendPos.top}px`,
-                    backgroundColor: hovered || settingsOpen ? ui.hoverBg : "transparent",
+                    ...getLegendChipColors(theme, isDark, hovered || settingsOpen, ui.panelBorder),
                     color: ui.text,
-                    border: hovered || settingsOpen ? `1px solid ${ui.panelBorder}` : "1px solid transparent",
                 }}
             >
                 <span className="font-medium tracking-tight" style={{ opacity: hidden ? 0.5 : 1 }}>
