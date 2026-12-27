@@ -91,7 +91,7 @@ function formatAsOfDate(ymd) {
 
 export default function FiftyTwoWeekHighLow() {
     const navigate = useNavigate();
-    const [selectedKeyIndex, setSelectedKeyIndex] = useState("All Universe");
+    const [selectedKeyIndex, setSelectedKeyIndex] = useState("Index");
     const [activeIndexSymbol, setActiveIndexSymbol] = useState(null); // pinned index 52W spotlight & table filter
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -195,7 +195,7 @@ export default function FiftyTwoWeekHighLow() {
 
     function clearSelectedIndex() {
         setActiveIndexSymbol(null);
-        setSelectedKeyIndex("All Universe");
+        setSelectedKeyIndex("Index");
         setCategoryFilter("equity");
     }
 
@@ -402,7 +402,7 @@ export default function FiftyTwoWeekHighLow() {
 
     function resetFilters() {
         setActiveIndexSymbol(null);
-        setSelectedKeyIndex("All Universe");
+        setSelectedKeyIndex("Index");
         setCategoryFilter("equity");
         setSectorFilter("all");
         setProximityFilter("all");
