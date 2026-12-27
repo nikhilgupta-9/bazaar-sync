@@ -73,14 +73,21 @@ const SIMULATOR_LINKS = [
     },
 ];
 
+const isHistoricalOptionChain = (loc) =>
+    loc.pathname.startsWith("/option-chain") && new URLSearchParams(loc.search).get("mode") === "historical";
+
+const isLiveOptionChain = (loc) =>
+    loc.pathname.startsWith("/option-chain") && new URLSearchParams(loc.search).get("mode") !== "historical";
+
 const OPTION_RADAR_LINKS = [
     {
-        to: "/option-chain/nifty",
-        label: "Option Chain",
-        desc: "Live strikes, OI buildup, PCR, IV & Greeks",
-        badge: "LIVE OI",
-        badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+        to: "/option-chain/nifty?mode=historical",
+        label: "Historical Option Chain",
+        desc: "Past trading days snapshot, OI buildup & Greeks",
+        badge: "HIST",
+        badgeColor: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20",
         icon: FiBarChart2,
+        isActiveMatch: isHistoricalOptionChain,
     },
     {
         to: "/buyers-sellers/nifty",
@@ -194,17 +201,20 @@ const EQUITY_DATA_LINKS = [
 const links = [
     { dropdown: "strategy-builder", label: "Strategy Builder" },
     { dropdown: "simulator", label: "Option Backtesting" },
+    { to: "/option-chain/nifty", label: "Option Chain", isActiveMatch: isLiveOptionChain },
     { dropdown: "option-radar", label: "Option Radar" },
     { to: "/paper-trade", label: "Paper Trade" },
     { to: "/historical-chart", label: "AI Chart" },
 ];
 
 // Professional dropdown with smooth hover intent, hitbox bridge, and fintech styling
-function NavDropdown({ label, basePath, basePaths, items, widthClass = "w-80" }) {
+function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthClass = "w-80" }) {
     const [open, setOpen] = useState(false);
     const location = useLocation();
     const paths = Array.isArray(basePaths) && basePaths.length ? basePaths : basePath ? [basePath] : [];
-    const isActive = paths.some((p) => location.pathname.startsWith(p));
+    const isActive = isActiveMatch
+        ? isActiveMatch(location)
+        : paths.some((p) => location.pathname.startsWith(p));
     const timeoutRef = useRef(null);
 
     const handleMouseEnter = () => {
@@ -281,13 +291,14 @@ function NavDropdown({ label, basePath, basePaths, items, widthClass = "w-80" })
                                 to={link.to}
                                 end={link.end}
                                 onClick={() => setOpen(false)}
-                                className={({ isActive: linkActive }) =>
-                                    `group flex items-center gap-3 rounded-xl transition-all ${link.icon ? "p-2.5" : "px-3 py-2"} ${
-                                        linkActive
+                                className={({ isActive: linkActive }) => {
+                                    const active = link.isActiveMatch ? link.isActiveMatch(location) : linkActive;
+                                    return `group flex items-center gap-3 rounded-xl transition-all ${link.icon ? "p-2.5" : "px-3 py-2"} ${
+                                        active
                                             ? "bg-emerald-50 text-emerald-900 font-bold dark:bg-emerald-950/60 dark:text-emerald-200 ring-1 ring-emerald-500/30"
                                             : "hover:bg-gray-50 text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
-                                    }`
-                                }
+                                    }`;
+                                }}
                             >
                                 {link.icon && (
                                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-700 group-hover:scale-105 group-hover:bg-emerald-100 group-hover:text-emerald-700 dark:bg-slate-800 dark:text-gray-300 dark:group-hover:bg-emerald-900/60 dark:group-hover:text-emerald-300 transition-all">
@@ -337,7 +348,11 @@ function OptionRadarMenu() {
     return (
         <NavDropdown
             label="Option Radar"
-            basePaths={["/option-chain", "/buyers-sellers", "/expected-move"]}
+            isActiveMatch={(loc) =>
+                isHistoricalOptionChain(loc) ||
+                loc.pathname.startsWith("/buyers-sellers") ||
+                loc.pathname.startsWith("/expected-move")
+            }
             items={OPTION_RADAR_LINKS}
             widthClass="w-80"
         />
@@ -435,11 +450,12 @@ export default function TopNav() {
                             <NavLink
                                 key={link.to}
                                 to={link.to}
-                                className={({ isActive }) =>
-                                    isActive
+                                className={({ isActive }) => {
+                                    const active = link.isActiveMatch ? link.isActiveMatch(topNavLocation) : isActive;
+                                    return active
                                         ? "text-emerald-600 font-bold dark:text-emerald-400"
-                                        : "hover:text-gray-900 dark:hover:text-white"
-                                }
+                                        : "hover:text-gray-900 dark:hover:text-white";
+                                }}
                             >
                                 {link.label}
                             </NavLink>
@@ -523,13 +539,14 @@ export default function TopNav() {
                                             to={sub.to}
                                             end={sub.end}
                                             onClick={() => setMobileOpen(false)}
-                                            className={({ isActive }) =>
-                                                `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
-                                                    isActive
+                                            className={({ isActive }) => {
+                                                const active = sub.isActiveMatch ? sub.isActiveMatch(topNavLocation) : isActive;
+                                                return `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
+                                                    active
                                                         ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ring-1 ring-emerald-500/30"
                                                         : "hover:bg-gray-50 text-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
-                                                }`
-                                            }
+                                                }`;
+                                            }}
                                         >
                                             <span>{sub.label}</span>
                                         </NavLink>
@@ -546,13 +563,14 @@ export default function TopNav() {
                                             to={sub.to}
                                             end={sub.end}
                                             onClick={() => setMobileOpen(false)}
-                                            className={({ isActive }) =>
-                                                `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
-                                                    isActive
+                                            className={({ isActive }) => {
+                                                const active = sub.isActiveMatch ? sub.isActiveMatch(topNavLocation) : isActive;
+                                                return `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
+                                                    active
                                                         ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ring-1 ring-emerald-500/30"
                                                         : "hover:bg-gray-50 text-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
-                                                }`
-                                            }
+                                                }`;
+                                            }}
                                         >
                                             <span className="flex items-center gap-2.5">
                                                 <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
@@ -578,13 +596,14 @@ export default function TopNav() {
                                             key={sub.to}
                                             to={sub.to}
                                             onClick={() => setMobileOpen(false)}
-                                            className={({ isActive }) =>
-                                                `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
-                                                    isActive
+                                            className={({ isActive }) => {
+                                                const active = sub.isActiveMatch ? sub.isActiveMatch(topNavLocation) : isActive;
+                                                return `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
+                                                    active
                                                         ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ring-1 ring-emerald-500/30"
                                                         : "hover:bg-gray-50 text-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
-                                                }`
-                                            }
+                                                }`;
+                                            }}
                                         >
                                             <span className="flex items-center gap-2.5">
                                                 <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
@@ -606,13 +625,14 @@ export default function TopNav() {
                                 key={link.to}
                                 to={link.to}
                                 onClick={() => setMobileOpen(false)}
-                                className={({ isActive }) =>
-                                    `rounded-xl px-3 py-2 text-xs font-bold ${
-                                        isActive
+                                className={({ isActive }) => {
+                                    const active = link.isActiveMatch ? link.isActiveMatch(topNavLocation) : isActive;
+                                    return `rounded-xl px-3 py-2 text-xs font-bold ${
+                                        active
                                             ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                                             : "hover:bg-gray-50 text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
-                                    }`
-                                }
+                                    }`;
+                                }}
                             >
                                 {link.label}
                             </NavLink>

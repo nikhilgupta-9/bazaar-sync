@@ -19,7 +19,7 @@ import React, { useMemo, useState, useRef, useEffect, useCallback, useLayoutEffe
 //  • Settings drawer for column customisation, strikes range (±10, ±20, ±30, All), and quick presets
 //  • Complete Dark / Light / Ocean theme support
 
-import { useParams, useNavigate, Navigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation, useSearchParams, Navigate } from "react-router-dom";
 import { useOptionChain } from "../hooks/useOptionChain";
 import { useCryptoOptionChain } from "../hooks/useCryptoOptionChain";
 import { CRYPTO_COINS } from "../services/cryptoOptionChainApi";
@@ -327,14 +327,15 @@ export default function OptionChain() {
 
 function IndianOptionChainPage({ urlSymbol }) {
     const navigate = useNavigate();
+    const location = useLocation();
     const chain = useOptionChain(urlSymbol ? urlSymbol.toUpperCase() : "NIFTY");
     const { symbol } = chain;
 
     useEffect(() => {
         if (symbol && symbol.toLowerCase() !== urlSymbol) {
-            navigate(`/option-chain/${symbol.toLowerCase()}`);
+            navigate(`/option-chain/${symbol.toLowerCase()}${location.search || ""}`, { replace: true });
         }
-    }, [symbol, urlSymbol, navigate]);
+    }, [symbol, urlSymbol, location.search, navigate]);
 
     return <OptionChainView market="indian" {...chain} />;
 }
@@ -348,6 +349,7 @@ function CryptoOptionChainPage({ coin }) {
 
 function OptionChainView({ market, symbol, data: liveData, loading, error, isLive, lastUpdated, setSymbol, load, refresh }) {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const isCrypto = market === "crypto";
     const { user, isPro, canUseDayTrader } = useAuth();
 
@@ -433,13 +435,35 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
     // reads) instead of the live feed — deliberately no different-looking
     // UI, just a date to pick. Indices/stocks only — crypto has its own
     // historical builder, not this one.
-    const [viewMode, setViewMode] = useState(() => {
-        try {
-            return localStorage.getItem("bazaar_oc_view_mode") === "historical" ? "historical" : "live";
-        } catch {
-            return "live";
-        }
+    const urlMode = searchParams.get("mode");
+    const [viewMode, setViewModeState] = useState(() => {
+        if (urlMode === "historical") return "historical";
+        if (urlMode === "live") return "live";
+        return "live";
     });
+
+    // Keep viewMode strictly synced when navigating between Live (/option-chain/nifty)
+    // and Historical (/option-chain/nifty?mode=historical) from TopNav / Option Radar.
+    useEffect(() => {
+        const nextMode = urlMode === "historical" ? "historical" : "live";
+        setViewModeState((prev) => (prev === nextMode ? prev : nextMode));
+    }, [urlMode]);
+
+    const setViewMode = useCallback(
+        (nextMode) => {
+            const clean = nextMode === "historical" ? "historical" : "live";
+            setViewModeState(clean);
+            const nextParams = new URLSearchParams(searchParams);
+            if (clean === "historical") {
+                nextParams.set("mode", "historical");
+            } else {
+                nextParams.delete("mode");
+            }
+            setSearchParams(nextParams, { replace: true });
+        },
+        [searchParams, setSearchParams]
+    );
+
     useEffect(() => {
         try {
             localStorage.setItem("bazaar_oc_view_mode", viewMode);
