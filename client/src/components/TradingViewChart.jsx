@@ -14,6 +14,8 @@ import {
     FiSkipForward,
     FiSliders,
     FiStar,
+    FiTrash2,
+    FiPlus,
     FiX,
 } from "react-icons/fi";
 import {
@@ -539,6 +541,7 @@ export default function TradingViewChart({
     const [prev15mOverlayVisible, setPrev15mOverlayVisible] = useState(Boolean(enablePrev15mCloseOverlay));
     const [mtfPanelOpen, setMtfPanelOpen] = useState(() => !!persisted?.mtfPanelOpen);
     const [optionChainOpen, setOptionChainOpen] = useState(false);
+    const [ctxMenu, setCtxMenu] = useState(null); // { x, y, items: [{ key, label, onRemove }] }
     const [ofUserVolume, setOfUserVolume] = useState(() => !!persisted?.ofUserVolume);
     const [activeStudies, setActiveStudies] = useState({});
     const [saveToast, setSaveToast] = useState("");
@@ -1057,6 +1060,159 @@ export default function TradingViewChart({
             handleRemoveIndicator(id);
         }
     }, [handleRemoveIndicator]);
+
+    // Build live list of every currently removable indicator/overlay on the chart (for right-click menu)
+    const getRemovableIndicators = useCallback(() => {
+        const items = [];
+        const fvgActive = fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudiesRef.current.fvg != null;
+        const obActive = activeStudiesRef.current.order_blocks != null;
+        const pdhActive = pdhOpenOverride !== undefined ? pdhOpenOverride : activeStudiesRef.current.prev_day_hl != null;
+        const fibActive = activeStudiesRef.current.auto_fib != null;
+        const avwapActive = activeStudiesRef.current.anchored_vwap != null;
+        const prev15mActive = enablePrev15mCloseOverlay && (prev15mOpen !== undefined ? prev15mOpen : prev15mOverlayVisible);
+
+        if (pdhActive) {
+            items.push({
+                key: "overlay:pdh",
+                label: "PDH / PDL",
+                isCustomOverlay: true,
+                onRemove: () => {
+                    if (onPdhClose) onPdhClose();
+                    if (activeStudiesRef.current.prev_day_hl != null) handleRemoveIndicator("prev_day_hl");
+                },
+            });
+        }
+        if (prev15mActive) {
+            items.push({
+                key: "overlay:prev15m",
+                label: "Prev 15m Close",
+                isCustomOverlay: true,
+                onRemove: () => {
+                    if (onPrev15mClose) onPrev15mClose();
+                    else setPrev15mOverlayVisible(false);
+                },
+            });
+        }
+        if (fvgActive) {
+            items.push({
+                key: "overlay:fvg",
+                label: "FVG",
+                isCustomOverlay: true,
+                onRemove: () => {
+                    if (onFvgClose) onFvgClose();
+                    if (activeStudiesRef.current.fvg != null) handleRemoveIndicator("fvg");
+                },
+            });
+        }
+        if (obActive) {
+            items.push({
+                key: "overlay:ob",
+                label: "Order Blocks",
+                isCustomOverlay: true,
+                onRemove: () => handleRemoveIndicator("order_blocks"),
+            });
+        }
+        if (fibActive) {
+            items.push({
+                key: "overlay:fib",
+                label: "Auto Fib Retracement",
+                isCustomOverlay: true,
+                onRemove: () => handleRemoveIndicator("auto_fib"),
+            });
+        }
+        if (avwapActive) {
+            items.push({
+                key: "overlay:avwap",
+                label: "Anchored VWAP",
+                isCustomOverlay: true,
+                onRemove: () => handleRemoveIndicator("anchored_vwap"),
+            });
+        }
+
+        // Also include every live native TradingView study (Volume, RSI, MACD, EMA, etc.)
+        const chart = getActiveChart();
+        if (chart && typeof chart.getAllStudies === "function") {
+            try {
+                const seen = new Set();
+                for (const st of chart.getAllStudies() || []) {
+                    if (!st || st.id == null || seen.has(st.id)) continue;
+                    seen.add(st.id);
+                    const matchedId = matchStudyIdFromName(st.name);
+                    if (["fvg", "order_blocks", "prev_day_hl", "auto_fib", "anchored_vwap"].includes(matchedId)) continue;
+                    const label = String(st.name || matchedId || "Indicator").replace(/^STD;/i, "");
+                    const entityId = st.id;
+                    items.push({
+                        key: `tv:${entityId}`,
+                        label,
+                        isCustomOverlay: false,
+                        onRemove: () => {
+                            try {
+                                chart.removeEntity?.(entityId);
+                            } catch { /* ignore */ }
+                            if (matchedId) handleRemoveIndicator(matchedId);
+                        },
+                    });
+                }
+            } catch { /* ignore */ }
+        }
+        return items;
+    }, [
+        fvgOpenOverride,
+        pdhOpenOverride,
+        prev15mOpen,
+        prev15mOverlayVisible,
+        enablePrev15mCloseOverlay,
+        onFvgClose,
+        onPdhClose,
+        onPrev15mClose,
+        handleRemoveIndicator,
+        getActiveChart,
+    ]);
+
+    const getRemovableIndicatorsRef = useRef(getRemovableIndicators);
+    getRemovableIndicatorsRef.current = getRemovableIndicators;
+
+    const syncStudiesFromChartRef = useRef(syncStudiesFromChart);
+    syncStudiesFromChartRef.current = syncStudiesFromChart;
+
+    // Right-click listener ONLY on custom React legend pills outside the TradingView iframe.
+    // The main chart canvas uses TradingView's official `context_menu.items_processor` below
+    // so native options (Copy price, Paste, Lock cursor, Settings...) stay intact.
+    useEffect(() => {
+        const host = chartHostRef.current;
+        if (!host) return undefined;
+
+        const openMenuAt = (clientX, clientY) => {
+            const items = getRemovableIndicatorsRef.current();
+            const menuW = 228;
+            const estH = Math.min(320, 96 + items.length * 32);
+            const x = Math.max(8, Math.min(window.innerWidth - menuW - 8, clientX));
+            const y = Math.max(8, Math.min(window.innerHeight - estH - 8, clientY));
+            setCtxMenu({ x, y, items });
+        };
+
+        const onHostCtx = (e) => {
+            // Only intercept clicks on our custom overlay legend pills (not inside the TV iframe)
+            if (e.target && String(e.target.tagName || "").toUpperCase() === "IFRAME") return;
+            e.preventDefault();
+            e.stopPropagation();
+            openMenuAt(e.clientX, e.clientY);
+        };
+        host.addEventListener("contextmenu", onHostCtx);
+
+        const closeMenu = () => setCtxMenu(null);
+        const onKey = (e) => {
+            if (e.key === "Escape") setCtxMenu(null);
+        };
+        window.addEventListener("keydown", onKey);
+        window.addEventListener("resize", closeMenu);
+
+        return () => {
+            host.removeEventListener("contextmenu", onHostCtx);
+            window.removeEventListener("keydown", onKey);
+            window.removeEventListener("resize", closeMenu);
+        };
+    }, []);
 
     const activateFixedRangeVp = useCallback(() => {
         toggleOrderFlowTool({
@@ -1722,6 +1878,102 @@ export default function TradingViewChart({
                     overrides: {
                         ...buildPaneOverrides(theme),
                         "scalesProperties.fontSize": window.innerWidth >= 2200 ? 13 : window.innerWidth >= 1600 ? 12 : 11,
+                    },
+                    context_menu: {
+                        items_processor: (items, actionsFactory) => {
+                            try {
+                                const list = Array.isArray(items) ? [...items] : [];
+                                const allRemovable = getRemovableIndicatorsRef.current?.() || [];
+                                const removeIdx = list.findIndex((item) => {
+                                    if (!item || typeof item.getState !== "function") return false;
+                                    const st = item.getState();
+                                    const label = String(st?.label || "").trim();
+                                    const actionId = String(st?.actionId || "");
+                                    if (/drawing/i.test(label) || /drawing/i.test(actionId)) return false;
+                                    return (
+                                        /^remove\s+(\d+\s+)?indicators?$/i.test(label) ||
+                                        /removeallindicators|removeallstudies/i.test(actionId)
+                                    );
+                                });
+                                if (removeIdx === -1) return Promise.resolve(list);
+
+                                const origItem = list[removeIdx];
+                                const origState = origItem.getState?.() || {};
+                                const origDisabled = Boolean(origState.disabled);
+                                const origLabel = String(origState.label || "Remove indicators").trim() || "Remove indicators";
+
+                                if (allRemovable.length === 0 && origDisabled) {
+                                    return Promise.resolve(list);
+                                }
+
+                                const removeAllAction = actionsFactory.createAction({
+                                    actionId: "BazaarSync.RemoveAllIndicators",
+                                    label: origLabel,
+                                    disabled: false,
+                                    onExecute: () => {
+                                        // 1. Remove all custom Bazaar Sync overlays (PDH/PDL, Prev 15m Close, FVG, Order Blocks, Auto Fib, Anchored VWAP)
+                                        const latestItems = getRemovableIndicatorsRef.current?.() || [];
+                                        for (const entry of latestItems) {
+                                            if (entry.isCustomOverlay) {
+                                                try { entry.onRemove?.(); } catch { /* ignore */ }
+                                            }
+                                        }
+                                        // 2. Remove all native TradingView studies (Volume, RSI, MACD, EMA, etc.)
+                                        if (!origDisabled && typeof origItem.execute === "function") {
+                                            try { origItem.execute(); } catch { /* ignore */ }
+                                        } else {
+                                            for (const entry of latestItems) {
+                                                if (!entry.isCustomOverlay) {
+                                                    try { entry.onRemove?.(); } catch { /* ignore */ }
+                                                }
+                                            }
+                                        }
+                                        // 3. Sweep & sync React badge counts shortly after
+                                        setTimeout(() => {
+                                            try {
+                                                const ch = widgetRef.current?.activeChart?.();
+                                                if (ch) syncStudiesFromChartRef.current?.(ch);
+                                            } catch { /* ignore */ }
+                                        }, 80);
+                                    },
+                                });
+
+                                const nextList = [...list];
+                                const replacement = [removeAllAction];
+                                // Add compact single-indicator submenu when >= 2 indicators/overlays are active
+                                if (allRemovable.length >= 2) {
+                                    const subItems = allRemovable.map((entry) =>
+                                        actionsFactory.createAction({
+                                            actionId: `BazaarSync.Remove.${entry.key}`,
+                                            label: entry.label,
+                                            disabled: false,
+                                            onExecute: () => {
+                                                try { entry.onRemove?.(); } catch { /* ignore */ }
+                                                setTimeout(() => {
+                                                    try {
+                                                        const ch = widgetRef.current?.activeChart?.();
+                                                        if (ch) syncStudiesFromChartRef.current?.(ch);
+                                                    } catch { /* ignore */ }
+                                                }, 80);
+                                            },
+                                        })
+                                    );
+                                    replacement.push(
+                                        actionsFactory.createAction({
+                                            actionId: "BazaarSync.RemoveSingleIndicator",
+                                            label: "Remove single indicator",
+                                            disabled: false,
+                                            subItems,
+                                        })
+                                    );
+                                }
+                                nextList.splice(removeIdx, 1, ...replacement);
+                                return Promise.resolve(nextList);
+                            } catch (err) {
+                                console.warn("[TradingViewChart] context_menu items_processor error:", err);
+                                return Promise.resolve(items);
+                            }
+                        },
                     },
                     studies_overrides: {
                         "volume.volume.color.0": "#ff1744",
@@ -3045,6 +3297,83 @@ export default function TradingViewChart({
                     onClose={() => setMtfPanelOpen(false)}
                 />
             </div>
+
+            {/* Right-click Remove Indicator Context Menu */}
+            {ctxMenu && (
+                <div
+                    className="fixed inset-0 z-[120]"
+                    onMouseDown={() => setCtxMenu(null)}
+                    onContextMenu={(e) => {
+                        e.preventDefault();
+                        setCtxMenu(null);
+                    }}
+                >
+                    <div
+                        role="menu"
+                        aria-label="Chart indicator actions"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
+                        className="fixed w-[228px] overflow-hidden rounded-xl border border-line bg-surface shadow-2xl text-xs"
+                    >
+                        <div className="border-b border-line bg-surface-muted px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-fg-subtle">
+                            Remove Indicator
+                        </div>
+
+                        {ctxMenu.items.length === 0 ? (
+                            <div className="px-3 py-2.5 text-xs text-fg-muted">No active indicators</div>
+                        ) : (
+                            <div className="max-h-[210px] overflow-y-auto py-1">
+                                {ctxMenu.items.map((item) => (
+                                    <button
+                                        key={item.key}
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                            item.onRemove();
+                                            setCtxMenu(null);
+                                        }}
+                                        className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs font-medium text-fg hover:bg-rose-500/12 hover:text-rose-500 transition cursor-pointer"
+                                    >
+                                        <span className="truncate">{item.label}</span>
+                                        <FiTrash2 size={12} className="shrink-0 opacity-75" />
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="border-t border-line py-1">
+                            {ctxMenu.items.length > 0 && (
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                        for (const item of ctxMenu.items) {
+                                            item.onRemove();
+                                        }
+                                        setCtxMenu(null);
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-bold text-rose-500 hover:bg-rose-500/15 transition cursor-pointer"
+                                >
+                                    <FiTrash2 size={12} className="shrink-0" />
+                                    <span>Remove All Indicators</span>
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                    setCtxMenu(null);
+                                    setIndicatorsOpen(true);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition cursor-pointer"
+                            >
+                                <FiPlus size={12} className="shrink-0" />
+                                <span>Add Indicator…</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <IndicatorsModal
                 open={indicatorsOpen}
