@@ -565,6 +565,10 @@ async function getSectorPerformanceSnapshot({ mode = "live", date = null } = {})
             const change = price - prevClose;
             const pChange = prevClose > 0 ? (change / prevClose) * 100 : 0;
             const returns = computeSectorReturnsFromBars(priorBars, anchorBar.trade_date, price, pChange);
+            const pdh = prevBar?.high != null ? Number(Number(prevBar.high).toFixed(2)) : null;
+            const pdl = prevBar?.low != null ? Number(Number(prevBar.low).toFixed(2)) : null;
+            const distFromPdh = pdh > 0 ? Number((((pdh - price) / pdh) * 100).toFixed(2)) : null;
+            const distFromPdl = pdl > 0 ? Number((((price - pdl) / pdl) * 100).toFixed(2)) : null;
 
             sectors.push({
                 key: meta.id,
@@ -576,6 +580,12 @@ async function getSectorPerformanceSnapshot({ mode = "live", date = null } = {})
                 high: Number(Number(anchorBar.high || price).toFixed(2)),
                 low: Number(Number(anchorBar.low || price).toFixed(2)),
                 prevClose: Number(prevClose.toFixed(2)),
+                pdh,
+                pdl,
+                distFromPdh,
+                distFromPdl,
+                crossedAbovePdh: pdh > 0 && price > pdh,
+                crossedBelowPdl: pdl > 0 && price < pdl,
                 change: Number(change.toFixed(2)),
                 pChange: Number(pChange.toFixed(2)),
                 returns,
@@ -600,6 +610,10 @@ async function getSectorPerformanceSnapshot({ mode = "live", date = null } = {})
         const change = liveQ?.change != null ? Number(liveQ.change) : price - prevClose;
         const pChange = liveQ?.pChange != null ? Number(liveQ.pChange) : prevClose > 0 ? (change / prevClose) * 100 : 0;
         const returns = computeSectorReturnsFromBars(fallbackPrior, anchorDate, price, pChange);
+        const pdh = prevBar?.high != null ? Number(Number(prevBar.high).toFixed(2)) : null;
+        const pdl = prevBar?.low != null ? Number(Number(prevBar.low).toFixed(2)) : null;
+        const distFromPdh = pdh > 0 ? Number((((pdh - price) / pdh) * 100).toFixed(2)) : null;
+        const distFromPdl = pdl > 0 ? Number((((price - pdl) / pdl) * 100).toFixed(2)) : null;
 
         sectors.push({
             key: meta.id,
@@ -611,6 +625,12 @@ async function getSectorPerformanceSnapshot({ mode = "live", date = null } = {})
             high: liveQ?.high != null ? Number(Number(liveQ.high).toFixed(2)) : latestBar?.high ?? null,
             low: liveQ?.low != null ? Number(Number(liveQ.low).toFixed(2)) : latestBar?.low ?? null,
             prevClose: Number(prevClose.toFixed(2)),
+            pdh,
+            pdl,
+            distFromPdh,
+            distFromPdl,
+            crossedAbovePdh: pdh > 0 && price > pdh,
+            crossedBelowPdl: pdl > 0 && price < pdl,
             change: Number(change.toFixed(2)),
             pChange: Number(pChange.toFixed(2)),
             returns,

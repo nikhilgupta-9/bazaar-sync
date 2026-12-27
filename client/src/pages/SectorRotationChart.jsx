@@ -19,6 +19,11 @@ export default function SectorRotationChart() {
 
     const decodedSym = decodeURIComponent(routeSymbol || "NIFTY").trim().toUpperCase();
     const displayLabel = searchParams.get("label") || decodedSym;
+    const fromPage = searchParams.get("from");
+    const closeTarget =
+        fromPage === "sector-performance" ? "/equity-data/sector-performance" : "/equity-data/sector-rotation";
+    const closeTitle =
+        fromPage === "sector-performance" ? "Close & return to Sector Performance" : "Close & return to Sector Rotation";
     const [symbol, setSymbol] = useState(decodedSym);
 
     // Clean defaults on entry from Sector Rotation:
@@ -99,8 +104,8 @@ export default function SectorRotationChart() {
 
                     <button
                         type="button"
-                        onClick={() => navigate("/equity-data/sector-rotation")}
-                        title="Close & return to Sector Rotation"
+                        onClick={() => navigate(closeTarget)}
+                        title={closeTitle}
                         aria-label="Close chart"
                         className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface-muted text-fg-muted hover:border-rose-500/50 hover:bg-rose-500/15 hover:text-rose-500 transition-all cursor-pointer shrink-0"
                     >

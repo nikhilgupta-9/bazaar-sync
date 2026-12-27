@@ -8,8 +8,11 @@ import { NavLink } from "react-router-dom";
 import {
     FiArrowUp,
     FiArrowDown,
+    FiArrowUpRight,
+    FiArrowDownRight,
     FiRefreshCw,
     FiTrendingUp,
+    FiTrendingDown,
     FiActivity,
     FiGrid,
     FiCompass,
@@ -42,6 +45,74 @@ function formatSessionDate(ymd) {
     const dt = new Date(`${ymd}T00:00:00Z`);
     if (Number.isNaN(dt.getTime())) return ymd;
     return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+// Crisp PDH / PDL icon badge derived strictly from real previous-day High/Low values.
+function PdhPdlBadge({ item }) {
+    if (!item) return null;
+    const pdh = Number(item.pdh);
+    const pdl = Number(item.pdl);
+    const hasLevels = pdh > 0 && pdl > 0;
+    if (!hasLevels) return null;
+
+    if (item.crossedAbovePdh) {
+        return (
+            <span
+                title={`Above PDH ₹${formatPrice(pdh)}`}
+                className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0"
+            >
+                <FiArrowUpRight size={11} aria-hidden="true" />
+                <span>PDH</span>
+            </span>
+        );
+    }
+
+    if (item.crossedBelowPdl) {
+        return (
+            <span
+                title={`Below PDL ₹${formatPrice(pdl)}`}
+                className="inline-flex items-center gap-0.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold leading-none text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0"
+            >
+                <FiArrowDownRight size={11} aria-hidden="true" />
+                <span>PDL</span>
+            </span>
+        );
+    }
+
+    const dHigh = item.distFromPdh != null ? Number(item.distFromPdh) : null;
+    const dLow = item.distFromPdl != null ? Number(item.distFromPdl) : null;
+
+    if (dHigh != null && dHigh >= 0 && dHigh <= 0.75) {
+        return (
+            <span
+                title={`Near PDH ₹${formatPrice(pdh)} (${dHigh.toFixed(2)}% below)`}
+                className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/5 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0"
+            >
+                <FiTrendingUp size={10} aria-hidden="true" />
+                <span>PDH</span>
+            </span>
+        );
+    }
+
+    if (dLow != null && dLow >= 0 && dLow <= 0.75) {
+        return (
+            <span
+                title={`Near PDL ₹${formatPrice(pdl)} (${dLow.toFixed(2)}% above)`}
+                className="inline-flex items-center gap-0.5 rounded-md border border-rose-500/30 bg-rose-500/5 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0"
+            >
+                <FiTrendingDown size={10} aria-hidden="true" />
+                <span>PDL</span>
+            </span>
+        );
+    }
+
+    return null;
+}
+
+function getEquityChartHref(symbol, label) {
+    const cleanSym = encodeURIComponent(String(symbol || "").trim());
+    const cleanLabel = encodeURIComponent(String(label || symbol || "").trim());
+    return `/equity-data/sector-rotation/chart/${cleanSym}?label=${cleanLabel}&from=sector-performance`;
 }
 
 // Visual Icon helper for each sector index matching StockMojo & Bazaar Sync UI
@@ -395,13 +466,26 @@ export default function SectorPerformance() {
     }, [rows, tf, niftyBenchmark]);
 
     const activeStocksCacheKey = selectedSector ? getStocksCacheKey(selectedSector.key) : null;
+    const rawActiveSectorStocks = useMemo(
+        () => (activeStocksCacheKey ? sectorStocksMap[activeStocksCacheKey] || [] : []),
+        [activeStocksCacheKey, sectorStocksMap]
+    );
+    const activeStocksPdhCount = useMemo(
+        () => rawActiveSectorStocks.filter((st) => st.crossedAbovePdh).length,
+        [rawActiveSectorStocks]
+    );
+    const activeStocksPdlCount = useMemo(
+        () => rawActiveSectorStocks.filter((st) => st.crossedBelowPdl).length,
+        [rawActiveSectorStocks]
+    );
     const activeSectorStocks = useMemo(() => {
         if (!activeStocksCacheKey) return [];
-        const raw = sectorStocksMap[activeStocksCacheKey] || [];
-        return raw
+        return rawActiveSectorStocks
             .filter((st) => {
                 if (stockFilter === "gainers" && !(st.pChange > 0)) return false;
                 if (stockFilter === "losers" && !(st.pChange < 0)) return false;
+                if (stockFilter === "pdh" && !st.crossedAbovePdh) return false;
+                if (stockFilter === "pdl" && !st.crossedBelowPdl) return false;
                 if (stockQuery.trim() && !st.symbol.toLowerCase().includes(stockQuery.trim().toLowerCase())) {
                     return false;
                 }
@@ -1185,64 +1269,10 @@ export default function SectorPerformance() {
                 )}
             </div>
 
-            {/* Meaningful Context Section: How to Interpret Sector Performance & Cycle Signals */}
-            <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs space-y-3">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <div className="flex items-center gap-2">
-                        <span className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 font-bold">
-                            💡
-                        </span>
-                        <h3 className="text-sm font-bold text-fg">
-                            How to Use Sector Performance for Trading & Investing
-                        </h3>
-                    </div>
-
-                    <NavLink
-                        to="/equity-data/sector-rotation"
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
-                    >
-                        <span>Analyze RRG Rotation Quadrants</span>
-                        <FiCompass size={14} />
-                    </NavLink>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-                    <div className="p-3 rounded-xl border border-line bg-surface-muted space-y-1">
-                        <div className="text-xs font-bold text-fg flex items-center gap-1.5">
-                            <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-micro">1</span>
-                            <span>Tactical Timing (1D & 1W)</span>
-                        </div>
-                        <p className="text-label text-fg-muted leading-relaxed">
-                            Spot short-term breakout momentum and institutional block-buying. High 1D moves indicate catalyst days or earnings-driven sector flows.
-                        </p>
-                    </div>
-
-                    <div className="p-3 rounded-xl border border-line bg-surface-muted space-y-1">
-                        <div className="text-xs font-bold text-fg flex items-center gap-1.5">
-                            <span className="w-4 h-4 rounded-full bg-blue-600 text-white flex items-center justify-center text-micro">2</span>
-                            <span>Positional Swings (1M & 3M)</span>
-                        </div>
-                        <p className="text-label text-fg-muted leading-relaxed">
-                            Filter out daily market noise. Sectors sustaining positive return across 1M and 3M are the durable cycle leaders suited for swing setups.
-                        </p>
-                    </div>
-
-                    <div className="p-3 rounded-xl border border-line bg-surface-muted space-y-1">
-                        <div className="text-xs font-bold text-fg flex items-center gap-1.5">
-                            <span className="w-4 h-4 rounded-full bg-purple-600 text-white flex items-center justify-center text-micro">3</span>
-                            <span>Structural Wealth (1Y & YTD)</span>
-                        </div>
-                        <p className="text-label text-fg-muted leading-relaxed">
-                            Identifies macroeconomic mega-trends (e.g. Defence, PSUs, Infrastructure). Outperformance versus Nifty 50 highlights true alpha generators.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
             {/* Right-Side Sector Constituent Stocks Drawer */}
             {selectedSector && (
                 <div
-                    className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs"
+                    className="fixed inset-0 z-[80] flex justify-end bg-black/45 backdrop-blur-xs"
                     onClick={() => setSelectedSectorKey(null)}
                 >
                     <aside
@@ -1260,6 +1290,7 @@ export default function SectorPerformance() {
                                     <h2 className="text-base sm:text-lg font-bold text-fg truncate">
                                         {selectedSector.label}
                                     </h2>
+                                    <PdhPdlBadge item={selectedSector} />
                                     <span className="rounded-md border border-line bg-surface-muted px-2 py-0.5 text-micro font-mono tabular-nums font-bold text-fg">
                                         ₹{selectedSector.price ? formatPrice(selectedSector.price) : "—"}
                                         <span className={`ml-1.5 ${(selectedSector.returns?.[tf] ?? 0) >= 0 ? "text-up" : "text-down"}`}>
@@ -1268,8 +1299,13 @@ export default function SectorPerformance() {
                                     </span>
                                 </div>
                                 <p className="mt-0.5 text-micro text-fg-muted">
-                                    {selectedSector.category} · {(sectorStocksMap[activeStocksCacheKey] || []).length || "Constituent"} Stocks
+                                    {selectedSector.category} · {rawActiveSectorStocks.length || "Constituent"} Stocks
                                     {dataMode === "historical" && resolvedDate ? ` · ${formatSessionDate(resolvedDate)}` : " · Live"}
+                                    {selectedSector.pdh > 0 && selectedSector.pdl > 0 && (
+                                        <span className="ml-1.5 font-mono tabular-nums text-fg-subtle">
+                                            · PDH ₹{formatPrice(selectedSector.pdh)} / PDL ₹{formatPrice(selectedSector.pdl)}
+                                        </span>
+                                    )}
                                 </p>
                             </div>
 
@@ -1285,12 +1321,11 @@ export default function SectorPerformance() {
                                     <FiRefreshCw size={14} className={stocksLoading ? "animate-spin text-emerald-600" : ""} />
                                 </button>
                                 <a
-                                    href={`/equity-data/chart/${encodeURIComponent(selectedSector.key)}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
+                                    href={getEquityChartHref(selectedSector.key, selectedSector.label)}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition whitespace-nowrap"
+                                    title="Open full-screen Equity chart with PDH & PDL"
                                 >
-                                    <span>AI Chart</span>
+                                    <span>Chart</span>
                                     <FiExternalLink size={12} />
                                 </a>
                                 <button
@@ -1307,25 +1342,40 @@ export default function SectorPerformance() {
                         {/* Inner Filter, Sort (Asc/Desc) & Search */}
                         <div className="space-y-2 border-b border-line bg-surface-muted/50 px-4 py-2.5 sm:px-5 shrink-0">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-1">
+                                <div className="flex flex-wrap items-center gap-1">
                                     {[
                                         { id: "all", label: "All" },
                                         { id: "gainers", label: "Gainers" },
                                         { id: "losers", label: "Losers" },
-                                    ].map((f) => (
-                                        <button
-                                            key={f.id}
-                                            type="button"
-                                            onClick={() => setStockFilter(f.id)}
-                                            className={`rounded-md px-2.5 py-1 text-micro font-semibold cursor-pointer transition ${
-                                                stockFilter === f.id
-                                                    ? "bg-emerald-600 text-white"
-                                                    : "bg-surface border border-line text-fg-muted hover:text-fg"
-                                            }`}
-                                        >
-                                            {f.label}
-                                        </button>
-                                    ))}
+                                        { id: "pdh", label: `PDH (${activeStocksPdhCount})`, tone: "emerald" },
+                                        { id: "pdl", label: `PDL (${activeStocksPdlCount})`, tone: "rose" },
+                                    ].map((f) => {
+                                        const isActive = stockFilter === f.id;
+                                        const activeClass =
+                                            f.tone === "rose"
+                                                ? "bg-rose-600 text-white"
+                                                : "bg-emerald-600 text-white";
+                                        const idleClass =
+                                            f.tone === "emerald"
+                                                ? "bg-surface border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                                                : f.tone === "rose"
+                                                    ? "bg-surface border border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10"
+                                                    : "bg-surface border border-line text-fg-muted hover:text-fg";
+                                        return (
+                                            <button
+                                                key={f.id}
+                                                type="button"
+                                                onClick={() => setStockFilter(f.id)}
+                                                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-micro font-semibold cursor-pointer transition whitespace-nowrap ${
+                                                    isActive ? activeClass : idleClass
+                                                }`}
+                                            >
+                                                {f.id === "pdh" && <FiArrowUpRight size={11} aria-hidden="true" />}
+                                                {f.id === "pdl" && <FiArrowDownRight size={11} aria-hidden="true" />}
+                                                <span>{f.label}</span>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
 
                                 <div className="relative flex-1 sm:flex-none sm:w-44">
@@ -1419,12 +1469,22 @@ export default function SectorPerformance() {
                                             className="rounded-xl border border-line bg-surface-muted/40 hover:bg-surface-hover p-3 transition flex items-center justify-between gap-3"
                                         >
                                             <div className="min-w-0">
-                                                <div className="text-sm font-bold text-fg truncate">
-                                                    {st.symbol}
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <span className="text-sm font-bold text-fg truncate">
+                                                        {st.symbol}
+                                                    </span>
+                                                    <PdhPdlBadge item={st} />
                                                 </div>
                                                 <div className={`mt-0.5 text-micro font-mono tabular-nums font-semibold ${chgVal >= 0 ? "text-up" : "text-down"}`}>
                                                     {chgVal >= 0 ? "+" : "-"}₹{formatPrice(Math.abs(chgVal))} {dataMode === "historical" ? `on ${formatSessionDate(st.prevTradeDate || resolvedDate)}` : "today"}
                                                 </div>
+                                                {st.pdh > 0 && st.pdl > 0 && (
+                                                    <div className="mt-0.5 text-[10px] font-mono tabular-nums text-fg-subtle flex items-center gap-1.5">
+                                                        <span>PDH ₹{formatPrice(st.pdh)}</span>
+                                                        <span className="opacity-40">·</span>
+                                                        <span>PDL ₹{formatPrice(st.pdl)}</span>
+                                                    </div>
+                                                )}
                                             </div>
 
                                             <div className="flex items-center gap-3 shrink-0">
@@ -1439,9 +1499,8 @@ export default function SectorPerformance() {
                                                 </div>
 
                                                 <a
-                                                    href={`/equity-data/chart/${encodeURIComponent(st.symbol)}`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
+                                                    href={getEquityChartHref(st.symbol, st.symbol)}
+                                                    title={`Open ${st.symbol} Equity chart with PDH & PDL`}
                                                     className="inline-flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition whitespace-nowrap"
                                                 >
                                                     <span>Chart</span>
