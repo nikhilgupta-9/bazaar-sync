@@ -494,6 +494,7 @@ export default function TradingViewChart({
     onFvgClose = null,
     pdhOpenOverride = undefined,
     onPdhClose = null,
+    toolbarEndSlot = null,
 }) {
     const { theme, isDark } = useTheme();
     const storageKey = `bs_tv_persist_v1_${contextKey}`;
@@ -2836,6 +2837,7 @@ export default function TradingViewChart({
                         >
                             <TvCameraIcon size={compactToolbar ? 19 : 22} />
                         </button>
+                        {toolbarEndSlot}
                     </div>
                 </div>
             )}

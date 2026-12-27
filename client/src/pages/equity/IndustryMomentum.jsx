@@ -726,7 +726,7 @@ export default function IndustryMomentum() {
                                     <th className="px-3 py-3 font-semibold whitespace-nowrap min-w-[380px]">
                                         Constituents
                                     </th>
-                                    <th className="px-4 py-3 text-right font-semibold whitespace-nowrap w-[90px]">Chart</th>
+                                    <th className="px-4 py-3 text-right font-semibold whitespace-nowrap w-[105px]">AI Chart</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-line">
@@ -856,7 +856,7 @@ export default function IndustryMomentum() {
                                                         to={getEquityChartHref(leader.symbol)}
                                                         className="inline-flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
                                                     >
-                                                        <span>Chart</span>
+                                                        <span>AI Chart</span>
                                                         <FiExternalLink size={11} />
                                                     </Link>
                                                 )}
@@ -1090,7 +1090,7 @@ export default function IndustryMomentum() {
                                                 <th className="py-2 px-2 text-right">Change</th>
                                                 <th className="py-2 px-2 text-right">PDH / PDL</th>
                                                 <th className="py-2 px-2">Status</th>
-                                                <th className="py-2 pl-2 text-right">Chart</th>
+                                                <th className="py-2 pl-2 text-right">AI Chart</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-line">
@@ -1132,7 +1132,7 @@ export default function IndustryMomentum() {
                                                             to={getEquityChartHref(st.symbol)}
                                                             className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
                                                         >
-                                                            <span>Chart</span>
+                                                            <span>AI Chart</span>
                                                             <FiExternalLink size={10} />
                                                         </Link>
                                                     </td>
@@ -1158,7 +1158,7 @@ export default function IndustryMomentum() {
                                     to={getEquityChartHref(selectedIndustry.topPerformer.symbol)}
                                     className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition"
                                 >
-                                    <span>Open {selectedIndustry.topPerformer.symbol} Equity Chart</span>
+                                    <span>Open {selectedIndustry.topPerformer.symbol} AI Chart</span>
                                     <FiExternalLink size={13} />
                                 </Link>
                             )}

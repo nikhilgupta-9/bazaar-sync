@@ -548,7 +548,7 @@ export default function PrevDayHighLow({ mode = "high" }) {
                                     {renderSortButton(isHighMode ? "activeDistHigh" : "activeDistLow", `Dist. ${isHighMode ? levelHighCode : levelLowCode}`, "right")}
                                 </th>
                                 <th scope="col" className="px-3.5 py-2.5 text-right text-micro font-bold uppercase tracking-wider text-fg-subtle whitespace-nowrap">
-                                    Status &amp; Chart
+                                    Status &amp; AI Chart
                                 </th>
                             </tr>
                         </thead>
@@ -685,10 +685,10 @@ export default function PrevDayHighLow({ mode = "high" }) {
                                                     <Link
                                                         to={getEquityChartHref(r.symbol, mode)}
                                                         onClick={(e) => e.stopPropagation()}
-                                                        aria-label={`Open ${r.symbol} Equity Chart`}
+                                                        aria-label={`Open ${r.symbol} AI Chart`}
                                                         className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-micro font-semibold border border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
                                                     >
-                                                        <span>Chart</span>
+                                                        <span>AI Chart</span>
                                                         <FiExternalLink size={10} />
                                                     </Link>
                                                 </div>
@@ -813,7 +813,7 @@ export default function PrevDayHighLow({ mode = "high" }) {
                                     className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
                                 >
                                     <FiExternalLink size={12} />
-                                    Equity Chart
+                                    AI Chart
                                 </Link>
                                 <Link
                                     to="/equity-data/52-week-high-low"

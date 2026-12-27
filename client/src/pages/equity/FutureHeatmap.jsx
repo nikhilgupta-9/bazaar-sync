@@ -909,7 +909,7 @@ export default function FutureHeatmap() {
                                         </th>
                                     ))}
                                     <th className="px-3 py-2.5">Buildup</th>
-                                    <th className="px-3 py-2.5 text-right">Chart</th>
+                                    <th className="px-3 py-2.5 text-right">AI Chart</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-line text-xs">
@@ -964,7 +964,7 @@ export default function FutureHeatmap() {
                                         </td>
                                         <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                                             <Link
-                                                to={`/equity-data/chart/${encodeURIComponent(row.symbol)}`}
+                                                to={`/equity-data/sector-rotation/chart/${encodeURIComponent(row.symbol)}?label=${encodeURIComponent(row.symbol)}&from=future-heatmap`}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-muted px-2 py-1 text-micro font-semibold text-fg hover:border-emerald-500 hover:text-emerald-600"
@@ -1060,7 +1060,7 @@ export default function FutureHeatmap() {
 
                         <div className="flex gap-2">
                             <Link
-                                to={`/equity-data/chart/${encodeURIComponent(modalRow.symbol)}`}
+                                to={`/equity-data/sector-rotation/chart/${encodeURIComponent(modalRow.symbol)}?label=${encodeURIComponent(modalRow.symbol)}&from=future-heatmap`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"

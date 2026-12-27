@@ -1376,7 +1376,7 @@ export default function SectorPerformance() {
                                     className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition whitespace-nowrap"
                                     title="Open full-screen Equity chart with PDH & PDL"
                                 >
-                                    <span>Chart</span>
+                                    <span>AI Chart</span>
                                     <FiExternalLink size={12} />
                                 </a>
                                 <button
@@ -1554,7 +1554,7 @@ export default function SectorPerformance() {
                                                     title={`Open ${st.symbol} Equity chart with PDH & PDL`}
                                                     className="inline-flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition whitespace-nowrap"
                                                 >
-                                                    <span>Chart</span>
+                                                    <span>AI Chart</span>
                                                     <FiExternalLink size={11} />
                                                 </a>
                                             </div>

@@ -762,7 +762,7 @@ export default function MostActive() {
                                             )}
                                         </div>
                                     </th>
-                                    <th className="px-4 py-3 font-semibold text-right select-none">Chart</th>
+                                    <th className="px-4 py-3 font-semibold text-right select-none">AI Chart</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100 dark:divide-gray-800/60">
@@ -918,9 +918,9 @@ export default function MostActive() {
                                                     <Link
                                                         to={getEquityChartHref(item.symbol)}
                                                         className="inline-flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
-                                                        title={`Open ${item.symbol} Equity Chart with PDH & PDL`}
+                                                        title={`Open ${item.symbol} AI Chart with PDH & PDL`}
                                                     >
-                                                        <span>Chart</span>
+                                                        <span>AI Chart</span>
                                                         <FiExternalLink size={11} />
                                                     </Link>
                                                 </td>
@@ -1048,9 +1048,9 @@ export default function MostActive() {
                                     <Link
                                         to={getEquityChartHref(item.symbol)}
                                         className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
-                                        title={`Open ${item.symbol} Equity Chart with PDH & PDL`}
+                                        title={`Open ${item.symbol} AI Chart with PDH & PDL`}
                                     >
-                                        <span>Chart</span>
+                                        <span>AI Chart</span>
                                         <FiExternalLink size={11} />
                                     </Link>
                                 </div>

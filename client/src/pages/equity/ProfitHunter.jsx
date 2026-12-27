@@ -539,7 +539,7 @@ export default function ProfitHunter() {
                                             Stocks ({item.constituents?.total || 0}) →
                                         </button>
                                         <a
-                                            href={`/equity-data/chart/${encodeURIComponent(item.id)}`}
+                                            href={`/equity-data/sector-rotation/chart/${encodeURIComponent(item.id)}?label=${encodeURIComponent(item.label || item.id)}&from=profit-hunter`}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="inline-flex items-center gap-0.5 text-blue-600 dark:text-blue-400 font-semibold hover:underline"
@@ -682,7 +682,7 @@ export default function ProfitHunter() {
                                                         )}
 
                                                         <a
-                                                            href={`/equity-data/chart/${encodeURIComponent(s.id)}`}
+                                                            href={`/equity-data/sector-rotation/chart/${encodeURIComponent(s.id)}?label=${encodeURIComponent(s.label || s.id)}&from=profit-hunter`}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
                                                             onClick={(e) => e.stopPropagation()}
@@ -797,7 +797,7 @@ export default function ProfitHunter() {
 
                                           <div className="flex items-center gap-1.5">
                                               <a
-                                                  href={`/equity-data/chart/${encodeURIComponent(s.id)}`}
+                                                  href={`/equity-data/sector-rotation/chart/${encodeURIComponent(s.id)}?label=${encodeURIComponent(s.label || s.id)}&from=profit-hunter`}
                                                   target="_blank"
                                                   rel="noopener noreferrer"
                                                   onClick={(e) => e.stopPropagation()}
@@ -861,7 +861,7 @@ export default function ProfitHunter() {
 
                             <div className="flex items-center gap-1.5 shrink-0">
                                 <a
-                                    href={`/equity-data/chart/${encodeURIComponent(selectedSector.id)}`}
+                                    href={`/equity-data/sector-rotation/chart/${encodeURIComponent(selectedSector.id)}?label=${encodeURIComponent(selectedSector.label || selectedSector.id)}&from=profit-hunter`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
@@ -979,7 +979,7 @@ export default function ProfitHunter() {
                                                         )}
 
                                                         <a
-                                                            href={`/equity-data/chart/${encodeURIComponent(st.symbol)}`}
+                                                            href={`/equity-data/sector-rotation/chart/${encodeURIComponent(st.symbol)}?label=${encodeURIComponent(st.symbol)}&from=profit-hunter`}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
                                                             className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-micro font-semibold text-white hover:bg-blue-700"
@@ -1037,7 +1037,7 @@ export default function ProfitHunter() {
                                                                         <span className="text-micro text-fg-subtle">Inside</span>
                                                                     )}
                                                                     <a
-                                                                        href={`/equity-data/chart/${encodeURIComponent(st.symbol)}`}
+                                                                        href={`/equity-data/sector-rotation/chart/${encodeURIComponent(st.symbol)}?label=${encodeURIComponent(st.symbol)}&from=profit-hunter`}
                                                                         target="_blank"
                                                                         rel="noopener noreferrer"
                                                                         className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-micro font-semibold border border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition whitespace-nowrap"

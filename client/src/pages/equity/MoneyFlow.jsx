@@ -432,7 +432,7 @@ export default function MoneyFlow() {
                                             </td>
                                             <td className="px-3 py-2.5 text-right">
                                                 <Link
-                                                    to={`/equity-data/chart/${encodeURIComponent(r.symbol)}`}
+                                                    to={`/equity-data/sector-rotation/chart/${encodeURIComponent(r.symbol)}?label=${encodeURIComponent(r.symbol)}&from=money-flow`}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-micro font-bold text-white hover:bg-emerald-700"
@@ -496,7 +496,7 @@ export default function MoneyFlow() {
                                     {formatCr(r.netFlowCr)} · {r.signal}
                                 </span>
                                 <Link
-                                    to={`/equity-data/chart/${encodeURIComponent(r.symbol)}`}
+                                    to={`/equity-data/sector-rotation/chart/${encodeURIComponent(r.symbol)}?label=${encodeURIComponent(r.symbol)}&from=money-flow`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-micro font-bold text-white"

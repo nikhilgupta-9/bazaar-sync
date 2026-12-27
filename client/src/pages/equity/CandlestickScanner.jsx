@@ -949,7 +949,7 @@ export default function CandlestickScanner() {
                                         to={getEquityChartHref(r.symbol)}
                                         className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-micro font-semibold text-white hover:bg-blue-700"
                                     >
-                                        <span>Chart</span>
+                                        <span>AI Chart</span>
                                         <FiExternalLink size={10} />
                                     </Link>
                                 </div>
@@ -1006,7 +1006,7 @@ export default function CandlestickScanner() {
                                         <span>Chg %</span>
                                     </button>
                                 </th>
-                                <th className="px-3 py-2.5 text-right">Chart</th>
+                                <th className="px-3 py-2.5 text-right">AI Chart</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-line">
@@ -1062,7 +1062,7 @@ export default function CandlestickScanner() {
                                                 to={getEquityChartHref(r.symbol)}
                                                 className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2 py-1 text-micro font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition whitespace-nowrap"
                                             >
-                                                <span>Chart</span>
+                                                <span>AI Chart</span>
                                                 <FiExternalLink size={10} />
                                             </Link>
                                         </td>

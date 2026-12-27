@@ -595,7 +595,7 @@ export default function FiftyTwoWeekHighLow() {
                                 to={`/equity-data/sector-rotation/chart/${encodeURIComponent(activeIndexRecord.symbol)}?label=${encodeURIComponent(activeIndexRecord.name)}&from=52-week-high-low`}
                                 className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
                             >
-                                <FiExternalLink size={12} /> Chart
+                                <FiExternalLink size={12} /> AI Chart
                             </Link>
                             <button
                                 type="button"
@@ -1694,7 +1694,7 @@ export default function FiftyTwoWeekHighLow() {
                                 title="Open fullscreen Equity Data chart with PDH & PDL"
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
                             >
-                                <FiExternalLink size={13} /> Equity Chart
+                                <FiExternalLink size={13} /> AI Chart
                             </Link>
                             <button
                                 onClick={() => setSelectedStock(null)}
