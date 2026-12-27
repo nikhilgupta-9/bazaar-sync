@@ -9,8 +9,6 @@ import ThemeSelect from "../../components/ThemeSelect";
 import {
     FiRefreshCw,
     FiSearch,
-    FiTrendingUp,
-    FiTrendingDown,
     FiArrowUp,
     FiArrowDown,
     FiArrowUpRight,
@@ -24,9 +22,12 @@ import {
     FiCheck,
     FiPlus,
     FiTarget,
-    FiActivity,
     FiChevronRight,
 } from "react-icons/fi";
+
+function Bone({ className = "" }) {
+    return <div className={`animate-pulse rounded-md bg-surface-raised ${className}`} />;
+}
 
 export default function ProfitHunter() {
     const [data, setData] = useState(null);
@@ -284,8 +285,8 @@ export default function ProfitHunter() {
 
     return (
         <div className="space-y-3 pb-10">
-            {/* Minimal Hero Header */}
-            <header className="flex flex-wrap items-center justify-between gap-2.5">
+            {/* Minimal Hero Header (Sector Perf / PDH / PDL links removed) */}
+            <header className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2 min-w-0">
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
                         <FiTarget size={16} />
@@ -296,29 +297,6 @@ export default function ProfitHunter() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <Link
-                        to="/equity-data/sector-performance"
-                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover"
-                    >
-                        <FiActivity size={12} />
-                        <span className="hidden sm:inline">Sector Perf</span>
-                        <span className="sm:hidden">Sectors</span>
-                    </Link>
-                    <Link
-                        to="/equity-data/prev-day-high"
-                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover"
-                    >
-                        <FiTrendingUp size={12} />
-                        <span>PDH</span>
-                    </Link>
-                    <Link
-                        to="/equity-data/prev-day-low"
-                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover"
-                    >
-                        <FiTrendingDown size={12} />
-                        <span>PDL</span>
-                    </Link>
-
                     <div className="inline-flex rounded-lg border border-line bg-surface-muted p-0.5">
                         <button
                             type="button"
@@ -366,10 +344,25 @@ export default function ProfitHunter() {
                 </div>
             </header>
 
-            {/* Compact Filter Bar */}
+            {/* Compact Filter Bar (Skeleton while loading, horizontally scrollable on mobile) */}
             <div className="rounded-xl border border-line bg-surface p-2.5 sm:p-3 shadow-xs space-y-2">
+                {loading && !data ? (
+                    <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2" aria-busy="true">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <Bone className="h-8 w-44 rounded-lg" />
+                            <Bone className="h-8 w-16 rounded-lg" />
+                            <Bone className="h-8 w-24 rounded-lg" />
+                            <Bone className="h-8 w-20 rounded-lg" />
+                            <Bone className="h-8 w-24 rounded-lg" />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <Bone className="h-8 flex-1 sm:w-44 sm:flex-none rounded-lg" />
+                            <Bone className="h-8 w-32 rounded-lg" />
+                        </div>
+                    </div>
+                ) : (
                 <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 scrollbar-none sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
                         <div className="inline-flex shrink-0 rounded-lg border border-line bg-surface-muted p-0.5">
                             {[
                                 { key: "day", label: "Day (PDH/L)", shortLabel: "Day" },
@@ -472,6 +465,7 @@ export default function ProfitHunter() {
                         )}
                     </div>
                 </div>
+                )}
             </div>
 
             {error && !loading && (
@@ -568,12 +562,12 @@ export default function ProfitHunter() {
                         <table className="w-full min-w-[680px] text-left text-xs">
                             <thead className="border-b border-line bg-surface-muted">
                                 <tr>
-                                    <th scope="col" className="p-0">{renderSortBtn("label", "Sector", "left")}</th>
+                                    <th scope="col" className="sticky left-0 z-10 bg-surface-muted p-0">{renderSortBtn("label", "Sector", "left")}</th>
                                     <th scope="col" className="p-0">{renderSortBtn("price", "LTP", "right")}</th>
                                     <th scope="col" className="p-0">{renderSortBtn("pChange", "Chg %", "right")}</th>
                                     <th scope="col" className="p-0">{renderSortBtn("activeHigh", `${levelHighCode} / ${levelLowCode}`, "right")}</th>
                                     <th scope="col" className="p-0">{renderSortBtn("activeDistHigh", `Dist. ${levelHighCode}`, "right")}</th>
-                                    <th scope="col" className="px-3 py-2.5 text-right text-micro font-bold uppercase tracking-wider text-fg-subtle">
+                                    <th scope="col" className="px-3 py-2.5 text-right text-micro font-bold uppercase tracking-wider text-fg-subtle whitespace-nowrap">
                                         Status &amp; AI Chart
                                     </th>
                                 </tr>
@@ -581,9 +575,31 @@ export default function ProfitHunter() {
                             <tbody className="divide-y divide-line">
                                 {loading && !enriched.length ? (
                                     Array.from({ length: 8 }, (_, i) => (
-                                        <tr key={i}>
-                                            <td colSpan={6} className="px-4 py-3.5">
-                                                <div className="h-5 rounded bg-surface-raised animate-pulse" />
+                                        <tr key={i} aria-busy="true">
+                                            <td className="sticky left-0 z-10 bg-surface px-3 py-3">
+                                                <div className="flex items-center gap-2">
+                                                    <Bone className="h-5 w-5 rounded-full shrink-0" />
+                                                    <div className="space-y-1.5">
+                                                        <Bone className="h-3.5 w-32" />
+                                                        <Bone className="h-2.5 w-20" />
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="px-3 py-3"><Bone className="ml-auto h-3.5 w-16" /></td>
+                                            <td className="px-3 py-3"><Bone className="ml-auto h-3.5 w-14" /></td>
+                                            <td className="px-3 py-3">
+                                                <div className="space-y-1">
+                                                    <Bone className="ml-auto h-3.5 w-16" />
+                                                    <Bone className="ml-auto h-2.5 w-14" />
+                                                </div>
+                                            </td>
+                                            <td className="px-3 py-3"><Bone className="ml-auto h-3.5 w-12" /></td>
+                                            <td className="px-3 py-3">
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <Bone className="h-5 w-16 rounded-md" />
+                                                    <Bone className="h-5 w-16 rounded-md" />
+                                                    <Bone className="h-5 w-6 rounded-md" />
+                                                </div>
                                             </td>
                                         </tr>
                                     ))
@@ -606,9 +622,13 @@ export default function ProfitHunter() {
                                                     isSelected ? "bg-emerald-500/[0.06]" : ""
                                                 }`}
                                             >
-                                                <td className="px-3 py-2.5">
+                                                <td className={`sticky left-0 z-10 px-3 py-2.5 transition ${
+                                                    isSelected
+                                                        ? "bg-emerald-50/90 dark:bg-emerald-950/60"
+                                                        : "bg-surface group-hover:bg-surface-hover"
+                                                }`}>
                                                     <div className="flex items-center gap-2">
-                                                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-raised text-micro font-bold text-fg-muted font-mono tabular-nums">
+                                                        <span className="hidden sm:flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-raised text-micro font-bold text-fg-muted font-mono tabular-nums">
                                                             {idx + 1}
                                                         </span>
                                                         <div className="min-w-0">
@@ -698,7 +718,27 @@ export default function ProfitHunter() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {loading && !enriched.length
                         ? Array.from({ length: 6 }, (_, i) => (
-                              <div key={i} className="h-36 rounded-xl border border-line bg-surface animate-pulse" />
+                              <div key={i} className="rounded-xl border border-line bg-surface p-3.5 space-y-2.5" aria-busy="true">
+                                  <div className="flex items-start justify-between gap-2">
+                                      <div className="space-y-1.5 flex-1">
+                                          <Bone className="h-4 w-3/4" />
+                                          <Bone className="h-2.5 w-1/2" />
+                                      </div>
+                                      <div className="space-y-1.5 text-right">
+                                          <Bone className="ml-auto h-4 w-16" />
+                                          <Bone className="ml-auto h-3 w-12" />
+                                      </div>
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-2 rounded-lg border border-line bg-surface-muted p-2">
+                                      <Bone className="h-7 w-full" />
+                                      <Bone className="h-7 w-full" />
+                                      <Bone className="h-7 w-full" />
+                                  </div>
+                                  <div className="flex items-center justify-between">
+                                      <Bone className="h-5 w-20 rounded-md" />
+                                      <Bone className="h-5 w-16 rounded-md" />
+                                  </div>
+                              </div>
                           ))
                         : sorted.map((s) => {
                               const isPos = s.pChange >= 0;
@@ -786,7 +826,7 @@ export default function ProfitHunter() {
             {/* Sector Constituent Stocks Drawer / Modal (Mobile Responsive) */}
             {selectedSector && (
                 <div
-                    className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs"
+                    className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs"
                     onClick={() => setSelectedSector(null)}
                 >
                     <div
