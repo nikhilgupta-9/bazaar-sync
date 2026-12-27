@@ -21,8 +21,6 @@ import {
     FiCheck,
     FiCopy,
     FiSliders,
-    FiMaximize2,
-    FiZap,
 } from "react-icons/fi";
 
 const DEFAULT_BATCH_SIZE = 30;
@@ -53,13 +51,13 @@ function getAnnualSpread(yearLow, yearHigh) {
 }
 
 // Interactive mini-gauge showing 52-week price position
-function RangeGauge({ yearLow, yearHigh, rangePos }) {
+function RangeGauge({ yearLow, yearHigh, rangePos, fullWidth = false }) {
     const isBreakout = rangePos >= 85;
     const isBreakdown = rangePos <= 15;
 
     return (
-        <div className="flex flex-col gap-1 w-full max-w-[190px]">
-            <div className="flex items-center justify-between text-micro text-fg-subtle font-mono tabular-nums">
+        <div className={`flex flex-col gap-1.5 w-full min-w-[168px] ${fullWidth ? "" : "max-w-[210px]"}`}>
+            <div className="flex items-center justify-between gap-2 text-micro text-fg-subtle font-mono tabular-nums whitespace-nowrap">
                 <span>₹{formatPrice(yearLow)}</span>
                 <span className={`font-semibold ${isBreakout ? "text-up" : isBreakdown ? "text-down" : "text-fg-muted"}`}>
                     {rangePos}%
@@ -81,6 +79,13 @@ function RangeGauge({ yearLow, yearHigh, rangePos }) {
             </div>
         </div>
     );
+}
+
+function formatAsOfDate(ymd) {
+    if (!ymd) return "";
+    const dt = new Date(`${ymd}T00:00:00Z`);
+    if (Number.isNaN(dt.getTime())) return ymd;
+    return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 export default function FiftyTwoWeekHighLow() {
@@ -136,6 +141,18 @@ export default function FiftyTwoWeekHighLow() {
     useEffect(() => {
         setVisibleCount(batchSize);
     }, [tab, categoryFilter, sectorFilter, proximityFilter, query, sortKey, sortDir, viewMode, batchSize]);
+
+    // Handle tab switching with sensible default sorting
+    function selectTab(nextTab) {
+        setTab(nextTab);
+        if (nextTab === "nearLow" || nextTab === "newLow") {
+            setSortKey("distFromLow");
+            setSortDir("asc");
+        } else {
+            setSortKey("distFromHigh");
+            setSortDir("asc");
+        }
+    }
 
     // Handle column sorting
     function handleSort(key) {
@@ -196,9 +213,9 @@ export default function FiftyTwoWeekHighLow() {
     // Filter by Category, Sector, Proximity, and Search
     const filteredList = useMemo(() => {
         return enrichedBaseList.filter((item) => {
-            // Category Filter
-            if (categoryFilter === "fno" && !item.isFno) return false;
-            if (categoryFilter === "equity" && (item.isFno || item.type === "index")) return false;
+            // Category Filter (matches real API summary counts)
+            if (categoryFilter === "fno" && !(item.isFno && item.type === "stock")) return false;
+            if (categoryFilter === "equity" && item.type !== "stock") return false;
             if (categoryFilter === "indices" && item.type !== "index") return false;
             if (categoryFilter === "Large Cap" && item.mcapTier !== "Large Cap") return false;
             if (categoryFilter === "Mid Cap" && item.mcapTier !== "Mid Cap") return false;
@@ -345,14 +362,16 @@ export default function FiftyTwoWeekHighLow() {
 
     const summary = data?.summary || {
         totalScanned: 0,
-        totalFno: 217,
+        totalFno: 0,
         totalEquities: 0,
+        totalIndices: 0,
         nearHighCount: 0,
         nearLowCount: 0,
         newHighCount: 0,
         newLowCount: 0,
     };
 
+    const isLowTab = tab === "nearLow" || tab === "newLow";
     const lazyProgressPercent = sortedList.length > 0 ? Math.round((visibleItems.length / sortedList.length) * 100) : 100;
 
     return (
@@ -360,16 +379,20 @@ export default function FiftyTwoWeekHighLow() {
             {/* Header */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-2xl">
                             52-Week High / Low Scanner
                         </h2>
-                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-400">
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-400 whitespace-nowrap">
                             Equity & Options Universe
                         </span>
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400 sm:text-sm mt-0.5">
-                        Live proximity scan of {summary.totalScanned || "thousands of"} Indian equities & F&O contracts trading near milestone levels.
+                        {summary.totalScanned > 0
+                            ? `${summary.totalScanned} verified Indian stocks & indices with 200+ trading days of history`
+                            : "Loading verified Indian stocks & indices with 200+ trading days of history"}
+                        {data?.asOfDate ? ` · As of ${formatAsOfDate(data.asOfDate)}` : ""}
+                        {data?.statsSyncing ? " · Syncing full universe…" : ""}
                     </p>
                 </div>
 
@@ -425,7 +448,7 @@ export default function FiftyTwoWeekHighLow() {
             {/* Error Banner */}
             {error && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-400">
-                    Failed to fetch live scanner data: {error}. Showing fallback records.
+                    Failed to fetch live scanner data: {error}.{data ? " Showing last cached snapshot." : ""}
                 </div>
             )}
 
@@ -452,8 +475,8 @@ export default function FiftyTwoWeekHighLow() {
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     {/* Near High */}
                     <button
-                        onClick={() => setTab(tab === "nearHigh" ? "all" : "nearHigh")}
-                        className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
+                        onClick={() => selectTab(tab === "nearHigh" ? "all" : "nearHigh")}
+                        className={`flex flex-col rounded-xl border p-3.5 text-left transition cursor-pointer ${
                             tab === "nearHigh"
                                 ? "border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-500 dark:bg-emerald-950/30"
                                 : "border-gray-200 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-900 dark:hover:border-gray-700"
@@ -467,14 +490,14 @@ export default function FiftyTwoWeekHighLow() {
                             <span className="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 sm:text-2xl">
                                 {summary.nearHighCount}
                             </span>
-                            <span className="text-label text-gray-400">&lt;5% away</span>
+                            <span className="text-label text-gray-400 whitespace-nowrap">within 5%</span>
                         </div>
                     </button>
 
                     {/* Near Low */}
                     <button
-                        onClick={() => setTab(tab === "nearLow" ? "all" : "nearLow")}
-                        className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
+                        onClick={() => selectTab(tab === "nearLow" ? "all" : "nearLow")}
+                        className={`flex flex-col rounded-xl border p-3.5 text-left transition cursor-pointer ${
                             tab === "nearLow"
                                 ? "border-rose-500 bg-rose-50/60 ring-1 ring-rose-500 dark:bg-rose-950/30"
                                 : "border-gray-200 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-900 dark:hover:border-gray-700"
@@ -488,14 +511,14 @@ export default function FiftyTwoWeekHighLow() {
                             <span className="text-xl font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 sm:text-2xl">
                                 {summary.nearLowCount}
                             </span>
-                            <span className="text-label text-gray-400">&lt;5% away</span>
+                            <span className="text-label text-gray-400 whitespace-nowrap">within 5%</span>
                         </div>
                     </button>
 
                     {/* New High Today */}
                     <button
-                        onClick={() => setTab(tab === "newHigh" ? "all" : "newHigh")}
-                        className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
+                        onClick={() => selectTab(tab === "newHigh" ? "all" : "newHigh")}
+                        className={`flex flex-col rounded-xl border p-3.5 text-left transition cursor-pointer ${
                             tab === "newHigh"
                                 ? "border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-500 dark:bg-emerald-950/30"
                                 : "border-gray-200 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-900 dark:hover:border-gray-700"
@@ -511,14 +534,14 @@ export default function FiftyTwoWeekHighLow() {
                             <span className="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 sm:text-2xl">
                                 {summary.newHighCount}
                             </span>
-                            <span className="text-label text-gray-400">Stocks</span>
+                            <span className="text-label text-gray-400">{summary.newHighCount === 1 ? "Stock" : "Stocks"}</span>
                         </div>
                     </button>
 
                     {/* New Low Today */}
                     <button
-                        onClick={() => setTab(tab === "newLow" ? "all" : "newLow")}
-                        className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
+                        onClick={() => selectTab(tab === "newLow" ? "all" : "newLow")}
+                        className={`flex flex-col rounded-xl border p-3.5 text-left transition cursor-pointer ${
                             tab === "newLow"
                                 ? "border-rose-500 bg-rose-50/60 ring-1 ring-rose-500 dark:bg-rose-950/30"
                                 : "border-gray-200 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-900 dark:hover:border-gray-700"
@@ -534,7 +557,7 @@ export default function FiftyTwoWeekHighLow() {
                             <span className="text-xl font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 sm:text-2xl">
                                 {summary.newLowCount}
                             </span>
-                            <span className="text-label text-gray-400">Stocks</span>
+                            <span className="text-label text-gray-400">{summary.newLowCount === 1 ? "Stock" : "Stocks"}</span>
                         </div>
                     </button>
                 </div>
@@ -546,18 +569,20 @@ export default function FiftyTwoWeekHighLow() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3 dark:border-gray-800">
                     <div className="flex flex-wrap gap-1.5 sm:gap-2">
                         {[
-                            { id: "all", label: "All Universe", count: summary.totalScanned },
-                            { id: "nearHigh", label: "Near 52W High", count: summary.nearHighCount },
-                            { id: "nearLow", label: "Near 52W Low", count: summary.nearLowCount },
-                            { id: "newHigh", label: "New High Today", count: summary.newHighCount },
-                            { id: "newLow", label: "New Low Today", count: summary.newLowCount },
+                            { id: "all", label: "All Universe", count: summary.totalScanned, tone: "emerald" },
+                            { id: "nearHigh", label: "Near 52W High", count: summary.nearHighCount, tone: "emerald" },
+                            { id: "nearLow", label: "Near 52W Low", count: summary.nearLowCount, tone: "rose" },
+                            { id: "newHigh", label: "New High Today", count: summary.newHighCount, tone: "emerald" },
+                            { id: "newLow", label: "New Low Today", count: summary.newLowCount, tone: "rose" },
                         ].map((t) => (
                             <button
                                 key={t.id}
-                                onClick={() => setTab(t.id)}
-                                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                                onClick={() => selectTab(t.id)}
+                                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                                     tab === t.id
-                                        ? "bg-emerald-600 text-white shadow-xs"
+                                        ? t.tone === "rose"
+                                            ? "bg-rose-600 text-white shadow-xs"
+                                            : "bg-emerald-600 text-white shadow-xs"
                                         : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
                                 }`}
                             >
@@ -585,16 +610,11 @@ export default function FiftyTwoWeekHighLow() {
                         {loading && !data ? (
                             <Bone className="h-4 w-28" />
                         ) : (
-                            <div className="inline-flex items-center gap-1.5">
-                                <span className="inline-flex items-center gap-1 rounded-md bg-surface-raised px-2 py-0.5 text-micro font-medium text-fg-muted">
-                                    <FiZap size={11} className="text-emerald-500" />
-                                    <span>Lazy Loaded</span>
-                                </span>
-                                <span>
-                                    <strong className="text-gray-900 dark:text-white font-mono tabular-nums">{visibleItems.length}</strong> of{" "}
-                                    <strong className="text-gray-900 dark:text-white font-mono tabular-nums">{sortedList.length}</strong>
-                                </span>
-                            </div>
+                            <span>
+                                Showing{" "}
+                                <strong className="text-gray-900 dark:text-white font-mono tabular-nums">{visibleItems.length}</strong> of{" "}
+                                <strong className="text-gray-900 dark:text-white font-mono tabular-nums">{sortedList.length}</strong>
+                            </span>
                         )}
                     </div>
                 </div>
@@ -603,20 +623,20 @@ export default function FiftyTwoWeekHighLow() {
                 <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex flex-wrap items-center gap-2">
                         {/* Universe Pills */}
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                             <span className="text-xs font-medium text-gray-400 dark:text-gray-500 mr-0.5">Universe:</span>
                             {[
                                 { id: "all", label: "All" },
-                                { id: "fno", label: "F&O" },
-                                { id: "equity", label: "Equities" },
-                                { id: "indices", label: "Indices" },
+                                { id: "equity", label: `Stocks (${summary.totalEquities})` },
+                                { id: "fno", label: `F&O (${summary.totalFno})` },
+                                { id: "indices", label: `Indices (${summary.totalIndices})` },
                                 { id: "Large Cap", label: "Large Cap" },
                                 { id: "Mid Cap", label: "Mid Cap" },
                             ].map((c) => (
                                 <button
                                     key={c.id}
                                     onClick={() => setCategoryFilter(c.id)}
-                                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
                                         categoryFilter === c.id
                                             ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
                                             : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800"
@@ -648,21 +668,23 @@ export default function FiftyTwoWeekHighLow() {
 
                     <div className="flex flex-wrap items-center gap-2">
                         {/* Proximity Distance Chips */}
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                             <FiSliders size={12} className="text-gray-400" />
                             <span className="text-xs font-medium text-gray-400 dark:text-gray-500">Distance:</span>
                             {[
                                 { id: "all", label: "All" },
-                                { id: "2", label: "≤2% Breakout" },
-                                { id: "5", label: "≤5% Target" },
+                                { id: "2", label: "≤2%" },
+                                { id: "5", label: "≤5%" },
                                 { id: "10", label: "≤10%" },
                             ].map((p) => (
                                 <button
                                     key={p.id}
                                     onClick={() => setProximityFilter(p.id)}
-                                    className={`rounded-lg px-2 py-1 text-xs font-medium transition ${
+                                    className={`rounded-lg px-2 py-1 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
                                         proximityFilter === p.id
-                                            ? "bg-emerald-600 text-white"
+                                            ? isLowTab
+                                                ? "bg-rose-600 text-white"
+                                                : "bg-emerald-600 text-white"
                                             : "border border-line bg-surface text-fg-muted hover:bg-surface-hover"
                                     }`}
                                 >
@@ -715,7 +737,7 @@ export default function FiftyTwoWeekHighLow() {
                                 <tr>
                                     <th
                                         onClick={() => handleSort("symbol")}
-                                        className="cursor-pointer px-4 py-3 font-semibold hover:text-gray-900 dark:hover:text-white select-none"
+                                        className="sticky left-0 z-10 bg-gray-50 dark:bg-gray-800 cursor-pointer px-4 py-3 font-semibold hover:text-gray-900 dark:hover:text-white select-none whitespace-nowrap"
                                     >
                                         <div className="flex items-center gap-1">
                                             <span>Asset & Sector</span>
@@ -759,22 +781,22 @@ export default function FiftyTwoWeekHighLow() {
                                     </th>
                                     <th
                                         onClick={() => handleSort("yearHigh")}
-                                        className="cursor-pointer px-4 py-3 font-semibold text-right hover:text-gray-900 dark:hover:text-white select-none"
+                                        className="cursor-pointer px-4 py-3 font-semibold text-right hover:text-gray-900 dark:hover:text-white select-none whitespace-nowrap"
                                     >
                                         <div className="flex items-center justify-end gap-1">
-                                            <span>52W High</span>
+                                            <span>Annual Swing</span>
                                             {sortKey === "yearHigh" && (
                                                 sortDir === "asc" ? <FiArrowUp size={12} /> : <FiArrowDown size={12} />
                                             )}
                                         </div>
                                     </th>
                                     <th
-                                        onClick={() => handleSort("distFromHigh")}
-                                        className="cursor-pointer px-4 py-3 font-semibold text-right hover:text-gray-900 dark:hover:text-white select-none"
+                                        onClick={() => handleSort(isLowTab ? "distFromLow" : "distFromHigh")}
+                                        className="cursor-pointer px-4 py-3 font-semibold text-right hover:text-gray-900 dark:hover:text-white select-none whitespace-nowrap"
                                     >
                                         <div className="flex items-center justify-end gap-1">
-                                            <span>Proximity Status</span>
-                                            {sortKey === "distFromHigh" && (
+                                            <span>{isLowTab ? "From 52W Low" : "Proximity Status"}</span>
+                                            {(sortKey === "distFromHigh" || sortKey === "distFromLow") && (
                                                 sortDir === "asc" ? <FiArrowUp size={12} /> : <FiArrowDown size={12} />
                                             )}
                                         </div>
@@ -865,14 +887,14 @@ export default function FiftyTwoWeekHighLow() {
                                                         isIndex ? "bg-blue-50/20 dark:bg-blue-950/10" : ""
                                                     }`}
                                                 >
-                                                    {/* Stock & Sector */}
-                                                    <td className="px-4 py-3">
+                                                    {/* Stock & Sector (sticky on mobile horizontal scroll) */}
+                                                    <td className={`sticky left-0 z-10 px-4 py-3 transition ${isIndex ? "bg-surface" : "bg-surface"} group-hover:bg-gray-50 dark:group-hover:bg-gray-800`}>
                                                         <div className="flex items-center gap-2.5">
-                                                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-100 text-micro font-bold text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+                                                            <span className="hidden sm:flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-100 text-micro font-bold text-gray-500 dark:bg-gray-800 dark:text-gray-400">
                                                                 {idx + 1}
                                                             </span>
-                                                            <div>
-                                                                <div className="flex items-center gap-1.5">
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-1.5 whitespace-nowrap">
                                                                     <span className="font-bold text-gray-900 dark:text-white text-xs sm:text-sm group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
                                                                         {item.symbol}
                                                                     </span>
@@ -885,11 +907,13 @@ export default function FiftyTwoWeekHighLow() {
                                                                             F&O
                                                                         </span>
                                                                     ) : null}
-                                                                    <span className="rounded-sm bg-gray-100 px-1 py-0.2 text-micro font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-400">
-                                                                        {item.mcapTier}
-                                                                    </span>
+                                                                    {item.mcapTier && item.mcapTier !== "F&O" && (
+                                                                        <span className="hidden sm:inline rounded-sm bg-gray-100 px-1 py-0.2 text-micro font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-400">
+                                                                            {item.mcapTier}
+                                                                        </span>
+                                                                    )}
                                                                 </div>
-                                                                <div className="text-label text-gray-400 dark:text-gray-500 truncate max-w-[160px] sm:max-w-[220px]">
+                                                                <div className="text-label text-gray-400 dark:text-gray-500 truncate max-w-[140px] sm:max-w-[220px]">
                                                                     {item.name !== item.symbol ? item.name : item.sector}
                                                                 </div>
                                                             </div>
@@ -924,24 +948,50 @@ export default function FiftyTwoWeekHighLow() {
                                                         </div>
                                                     </td>
 
-                                                    {/* 52W High */}
-                                                    <td className="px-4 py-3 text-right font-mono tabular-nums">
-                                                        <div className="font-semibold text-fg">₹{formatPrice(item.yearHigh)}</div>
+                                                    {/* Annual Swing (non-duplicative) */}
+                                                    <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                                                        <div className="font-semibold text-fg">
+                                                            {getAnnualSpread(item.yearLow, item.yearHigh)}%
+                                                        </div>
                                                         <div className="text-micro text-fg-subtle">
-                                                            Low: ₹{formatPrice(item.yearLow)}
+                                                            {item.tradingDays ? `${item.tradingDays}d range` : "52W span"}
                                                         </div>
                                                     </td>
 
-                                                    {/* Proximity Status & Inspect Action */}
-                                                    <td className="px-4 py-3 text-right font-mono tabular-nums">
-                                                        <div className="inline-flex items-center gap-1.5">
-                                                            {item.isNewHighToday ? (
-                                                                <span className="rounded-md bg-emerald-600 px-2 py-1 text-xs font-bold text-white shadow-xs">
-                                                                    ★ New High
-                                                                </span>
-                                                            ) : item.isNewLowToday ? (
-                                                                <span className="rounded-md bg-rose-600 px-2 py-1 text-xs font-bold text-white shadow-xs">
-                                                                    ★ New Low
+                                                    {/* Proximity Status */}
+                                                    <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                                                        <div className="inline-flex flex-col items-end gap-0.5">
+                                                            {item.isNewHighToday && !isLowTab ? (
+                                                                <>
+                                                                    <span
+                                                                        title={`Intraday High ₹${formatPrice(item.dayHigh || item.yearHigh)} hit a new 52W High`}
+                                                                        className="rounded-md bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white shadow-xs"
+                                                                    >
+                                                                        ★ High Today
+                                                                    </span>
+                                                                    {item.distFromHigh > 0.05 && (
+                                                                        <span className="text-[10px] text-fg-subtle">
+                                                                            LTP -{item.distFromHigh}% off high
+                                                                        </span>
+                                                                    )}
+                                                                </>
+                                                            ) : item.isNewLowToday && (isLowTab || !item.isNewHighToday) ? (
+                                                                <>
+                                                                    <span
+                                                                        title={`Intraday Low ₹${formatPrice(item.dayLow || item.yearLow)} hit a new 52W Low`}
+                                                                        className="rounded-md bg-rose-600 px-2 py-0.5 text-xs font-bold text-white shadow-xs"
+                                                                    >
+                                                                        ★ Low Today
+                                                                    </span>
+                                                                    {item.distFromLow > 0.05 && (
+                                                                        <span className="text-[10px] text-fg-subtle">
+                                                                            LTP +{item.distFromLow}% off low
+                                                                        </span>
+                                                                    )}
+                                                                </>
+                                                            ) : isLowTab ? (
+                                                                <span className="rounded-md bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                                                                    +{item.distFromLow}% Low
                                                                 </span>
                                                             ) : isNearHigh ? (
                                                                 <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -956,16 +1006,6 @@ export default function FiftyTwoWeekHighLow() {
                                                                     -{item.distFromHigh}% / +{item.distFromLow}%
                                                                 </span>
                                                             )}
-                                                            <button
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setSelectedStock(item);
-                                                                }}
-                                                                className="rounded-md p-1 text-fg-subtle opacity-0 group-hover:opacity-100 hover:text-fg hover:bg-surface-raised transition"
-                                                                title="Inspect Telemetry"
-                                                            >
-                                                                <FiMaximize2 size={13} />
-                                                            </button>
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -1073,9 +1113,11 @@ export default function FiftyTwoWeekHighLow() {
                                                                 F&O
                                                             </span>
                                                         ) : null}
-                                                        <span className="rounded-sm bg-surface-raised px-1.5 py-0.2 text-micro font-medium text-fg-muted">
-                                                            {item.mcapTier}
-                                                        </span>
+                                                        {item.mcapTier && item.mcapTier !== "F&O" && (
+                                                            <span className="rounded-sm bg-surface-raised px-1.5 py-0.2 text-micro font-medium text-fg-muted">
+                                                                {item.mcapTier}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                     <div className="text-label text-fg-muted truncate max-w-[160px]">
                                                         {item.name !== item.symbol ? item.name : item.sector}
@@ -1104,6 +1146,7 @@ export default function FiftyTwoWeekHighLow() {
                                                 yearLow={item.yearLow}
                                                 yearHigh={item.yearHigh}
                                                 rangePos={item.rangePosition}
+                                                fullWidth
                                             />
                                         </div>
 
@@ -1113,13 +1156,17 @@ export default function FiftyTwoWeekHighLow() {
                                                 Swing: <strong className="text-fg font-mono tabular-nums">{getAnnualSpread(item.yearLow, item.yearHigh)}%</strong>
                                             </div>
                                             <div>
-                                                {item.isNewHighToday ? (
+                                                {item.isNewHighToday && !isLowTab ? (
                                                     <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-micro font-bold text-white shadow-xs">
-                                                        ★ New High
+                                                        ★ High Today
                                                     </span>
-                                                ) : item.isNewLowToday ? (
+                                                ) : item.isNewLowToday && (isLowTab || !item.isNewHighToday) ? (
                                                     <span className="rounded-md bg-rose-600 px-2 py-0.5 text-micro font-bold text-white shadow-xs">
-                                                        ★ New Low
+                                                        ★ Low Today
+                                                    </span>
+                                                ) : isLowTab ? (
+                                                    <span className="rounded-md bg-rose-50 px-2 py-0.5 text-micro font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                                                        +{item.distFromLow}% Low
                                                     </span>
                                                 ) : isNearHigh ? (
                                                     <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-micro font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -1163,35 +1210,36 @@ export default function FiftyTwoWeekHighLow() {
                 </div>
             )}
 
-            {/* Infinite Scroll / Lazy Loading Sentinel & Bulk Control */}
+            {/* Infinite Scroll / Pagination Footer */}
             <div ref={observerRef} className="py-6 text-center space-y-3">
-                {/* Progress Bar & Counter */}
-                <div className="space-y-1 max-w-xs mx-auto">
-                    <div className="flex items-center justify-between text-micro text-fg-subtle font-mono tabular-nums">
-                        <span>Lazy Loaded: {visibleItems.length} of {sortedList.length}</span>
-                        <span>{lazyProgressPercent}%</span>
+                {sortedList.length > batchSize && (
+                    <div className="space-y-1 max-w-xs mx-auto">
+                        <div className="flex items-center justify-between text-micro text-fg-subtle font-mono tabular-nums">
+                            <span>Showing {visibleItems.length} of {sortedList.length}</span>
+                            <span>{lazyProgressPercent}%</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-surface-raised overflow-hidden">
+                            <div
+                                className="h-full bg-emerald-500 transition-all duration-300"
+                                style={{ width: `${lazyProgressPercent}%` }}
+                            />
+                        </div>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-surface-raised overflow-hidden">
-                        <div
-                            className="h-full bg-emerald-500 transition-all duration-300"
-                            style={{ width: `${lazyProgressPercent}%` }}
-                        />
-                    </div>
-                </div>
+                )}
 
                 {hasMore ? (
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                         <button
                             onClick={loadNextBatch}
                             disabled={isLoadingMore}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover shadow-xs active:scale-95 transition"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover shadow-xs active:scale-95 transition cursor-pointer"
                         >
                             <FiRefreshCw size={12} className={isLoadingMore ? "animate-spin text-emerald-600" : ""} />
                             <span>Load Next {batchSize}</span>
                         </button>
                         <button
                             onClick={() => setVisibleCount(sortedList.length)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:text-fg hover:bg-surface-hover transition"
+                            className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:text-fg hover:bg-surface-hover transition cursor-pointer"
                         >
                             <span>Load All ({sortedList.length})</span>
                         </button>
@@ -1201,7 +1249,7 @@ export default function FiftyTwoWeekHighLow() {
                                 <button
                                     key={b}
                                     onClick={() => setBatchSize(b)}
-                                    className={`rounded px-1.5 py-0.5 font-mono tabular-nums transition ${
+                                    className={`rounded px-1.5 py-0.5 font-mono tabular-nums transition cursor-pointer ${
                                         batchSize === b
                                             ? "bg-emerald-600 text-white font-bold"
                                             : "bg-surface-raised text-fg-muted hover:text-fg"
@@ -1215,7 +1263,9 @@ export default function FiftyTwoWeekHighLow() {
                 ) : sortedList.length > 0 ? (
                     <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                         <FiCheck size={14} />
-                        <span>All {sortedList.length} securities loaded</span>
+                        <span>
+                            All {sortedList.length} {sortedList.length === 1 ? "security" : "securities"} loaded
+                        </span>
                     </div>
                 ) : null}
             </div>
@@ -1223,10 +1273,13 @@ export default function FiftyTwoWeekHighLow() {
             {/* Interactive Stock Telemetry Quick Modal */}
             {selectedStock && (
                 <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+                    className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
                     onClick={() => setSelectedStock(null)}
                 >
                     <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="w52-modal-title"
                         className="w-full max-w-lg rounded-2xl border border-line bg-surface p-5 shadow-2xl space-y-4"
                         onClick={(e) => e.stopPropagation()}
                     >
@@ -1234,7 +1287,7 @@ export default function FiftyTwoWeekHighLow() {
                         <div className="flex items-start justify-between">
                             <div>
                                 <div className="flex items-center gap-2">
-                                    <h3 className="text-base sm:text-lg font-bold text-fg">
+                                    <h3 id="w52-modal-title" className="text-base sm:text-lg font-bold text-fg">
                                         {selectedStock.symbol}
                                     </h3>
                                     {selectedStock.type === "index" ? (
@@ -1246,9 +1299,11 @@ export default function FiftyTwoWeekHighLow() {
                                             F&O
                                         </span>
                                     ) : null}
-                                    <span className="rounded-sm bg-surface-raised px-1.5 py-0.2 text-micro font-medium text-fg-muted">
-                                        {selectedStock.mcapTier}
-                                    </span>
+                                    {selectedStock.mcapTier && selectedStock.mcapTier !== "F&O" && (
+                                        <span className="rounded-sm bg-surface-raised px-1.5 py-0.2 text-micro font-medium text-fg-muted">
+                                            {selectedStock.mcapTier}
+                                        </span>
+                                    )}
                                 </div>
                                 <p className="text-label text-fg-muted mt-0.5">
                                     {selectedStock.name !== selectedStock.symbol ? selectedStock.name : selectedStock.sector}
@@ -1383,7 +1438,7 @@ export default function FiftyTwoWeekHighLow() {
                         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-line">
                             {selectedStock.isFno && (
                                 <Link
-                                    to={`/option-chain?symbol=${selectedStock.symbol}`}
+                                    to={`/option-chain/${encodeURIComponent(selectedStock.symbol.toLowerCase())}`}
                                     onClick={() => setSelectedStock(null)}
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover transition"
                                 >
@@ -1397,17 +1452,16 @@ export default function FiftyTwoWeekHighLow() {
                             >
                                 <FiTrendingUp size={13} /> Market Map
                             </Link>
-                            <a
-                                href={`https://in.tradingview.com/chart/?symbol=NSE:${selectedStock.symbol}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover transition"
+                            <Link
+                                to={`/equity-data/sector-rotation/chart/${encodeURIComponent(selectedStock.symbol)}?label=${encodeURIComponent(selectedStock.symbol)}&from=52-week-high-low`}
+                                onClick={() => setSelectedStock(null)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
                             >
                                 <FiExternalLink size={13} /> Chart
-                            </a>
+                            </Link>
                             <button
                                 onClick={() => setSelectedStock(null)}
-                                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition"
+                                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition cursor-pointer"
                             >
                                 Close
                             </button>

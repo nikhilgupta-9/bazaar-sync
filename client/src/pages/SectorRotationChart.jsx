@@ -21,9 +21,17 @@ export default function SectorRotationChart() {
     const displayLabel = searchParams.get("label") || decodedSym;
     const fromPage = searchParams.get("from");
     const closeTarget =
-        fromPage === "sector-performance" ? "/equity-data/sector-performance" : "/equity-data/sector-rotation";
+        fromPage === "sector-performance"
+            ? "/equity-data/sector-performance"
+            : fromPage === "52-week-high-low"
+              ? "/equity-data/52-week-high-low"
+              : "/equity-data/sector-rotation";
     const closeTitle =
-        fromPage === "sector-performance" ? "Close & return to Sector Performance" : "Close & return to Sector Rotation";
+        fromPage === "sector-performance"
+            ? "Close & return to Sector Performance"
+            : fromPage === "52-week-high-low"
+              ? "Close & return to 52-Week High / Low"
+              : "Close & return to Sector Rotation";
     const [symbol, setSymbol] = useState(decodedSym);
 
     // Clean defaults on entry from Sector Rotation:
