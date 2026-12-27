@@ -1,9 +1,10 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
 // pages/equity/FiftyTwoWeekHighLow.jsx — 52-Week High & Low Interactive Scanner Cockpit with Lazy Loading
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { fetch52WeekHighLow } from "../../services/equityApi";
 import { formatPrice, formatNumber } from "../../utils/format";
 import ThemeSelect from "../../components/ThemeSelect";
+import KeyIndicesDropdown from "../../components/KeyIndicesDropdown";
 import {
     FiRefreshCw,
     FiSearch,
@@ -89,11 +90,14 @@ function formatAsOfDate(ymd) {
 }
 
 export default function FiftyTwoWeekHighLow() {
+    const navigate = useNavigate();
+    const [selectedKeyIndex, setSelectedKeyIndex] = useState("All Universe");
+    const [activeIndexSymbol, setActiveIndexSymbol] = useState(null); // pinned index 52W spotlight & table filter
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [tab, setTab] = useState("all"); // 'all' | 'nearHigh' | 'nearLow' | 'newHigh' | 'newLow'
-    const [categoryFilter, setCategoryFilter] = useState("all"); // 'all' | 'fno' | 'equity' | 'indices' | 'Large Cap' | 'Mid Cap'
+    const [categoryFilter, setCategoryFilter] = useState("equity"); // default: stocks only ('all' | 'fno' | 'equity' | 'indices' | 'Large Cap' | 'Mid Cap')
     const [sectorFilter, setSectorFilter] = useState("all"); // 'all' | specific sector
     const [proximityFilter, setProximityFilter] = useState("all"); // 'all' | '2' | '5' | '10'
     const [viewMode, setViewMode] = useState("table"); // 'table' | 'grid'
@@ -159,9 +163,41 @@ export default function FiftyTwoWeekHighLow() {
     }, []);
 
     // Reset pagination when filter/search/tab/batch size changes
+    // Expand to 100 rows on index/Top-100 views (keeps Nifty 50/100/sectors 100% visible without freezing DOM on Nifty 500)
     useEffect(() => {
-        setVisibleCount(batchSize);
-    }, [tab, categoryFilter, sectorFilter, proximityFilter, query, sortKey, sortDir, viewMode, batchSize]);
+        if (activeIndexSymbol || tab === "nearHigh" || tab === "nearLow") {
+            setVisibleCount(Math.max(batchSize, 100));
+        } else {
+            setVisibleCount(batchSize);
+        }
+    }, [tab, activeIndexSymbol, categoryFilter, sectorFilter, proximityFilter, query, sortKey, sortDir, viewMode, batchSize]);
+
+    function handleSelectKeyIndex(item) {
+        setSelectedKeyIndex(item.label);
+        if (item.isFnoShortcut) {
+            setActiveIndexSymbol(null);
+            setTab("all");
+            setCategoryFilter("fno");
+            setSectorFilter("all");
+            setProximityFilter("all");
+            setQuery("");
+            return;
+        }
+        // Select index: pin its 52W High/Low card on top and show ALL its stocks in the table below
+        const sym = String(item.symbol || "").toUpperCase();
+        setActiveIndexSymbol(sym);
+        setTab("all");
+        setCategoryFilter("equity");
+        setSectorFilter("all");
+        setProximityFilter("all");
+        setQuery("");
+    }
+
+    function clearSelectedIndex() {
+        setActiveIndexSymbol(null);
+        setSelectedKeyIndex("All Universe");
+        setCategoryFilter("equity");
+    }
 
     // Handle tab switching with sensible default sorting
     function selectTab(nextTab) {
@@ -181,7 +217,7 @@ export default function FiftyTwoWeekHighLow() {
             setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
         } else {
             setSortKey(key);
-            setSortDir(key === "pChange" || key === "rangePosition" ? "desc" : "asc");
+            setSortDir(key === "pChange" || key === "rangePosition" || key === "annualSwing" ? "desc" : "asc");
         }
     }
 
@@ -223,17 +259,47 @@ export default function FiftyTwoWeekHighLow() {
         return Object.entries(counts).sort((a, b) => b[1] - a[1]);
     }, [data]);
 
-    // Enriched list with pre-computed range position
+    // Enriched list with pre-computed range position & numeric annual swing %
     const enrichedBaseList = useMemo(() => {
         return baseList.map((item) => ({
             ...item,
             rangePosition: getRangePosition(item.price, item.yearLow, item.yearHigh),
+            annualSwing: Number(getAnnualSpread(item.yearLow, item.yearHigh)),
         }));
     }, [baseList]);
 
-    // Filter by Category, Sector, Proximity, and Search
+    // Currently pinned Index object (for the inline 52W High/Low spotlight card)
+    const activeIndexRecord = useMemo(() => {
+        if (!activeIndexSymbol || !data?.all) return null;
+        const found = data.all.find((r) => r.symbol.toUpperCase() === activeIndexSymbol);
+        if (!found) return null;
+        return {
+            ...found,
+            rangePosition: getRangePosition(found.price, found.yearLow, found.yearHigh),
+        };
+    }, [activeIndexSymbol, data]);
+
+    const activeIndexConstituents = useMemo(() => {
+        if (!activeIndexSymbol || !data?.constituentsByIndex) return null;
+        const list = data.constituentsByIndex[activeIndexSymbol];
+        return Array.isArray(list) && list.length ? new Set(list.map((s) => String(s).toUpperCase())) : null;
+    }, [activeIndexSymbol, data]);
+
+    // Filter by Category, Sector, Selected Index, Proximity, and Search
     const filteredList = useMemo(() => {
         return enrichedBaseList.filter((item) => {
+            // Selected Index filter from dropdown: show ONLY the constituent stocks
+            // inside this index in the Asset & Sector table (the index's own 52W H/L
+            // is pinned cleanly in the Spotlight Card right above).
+            if (activeIndexSymbol) {
+                const sym = item.symbol.toUpperCase();
+                if (activeIndexConstituents) {
+                    if (item.type !== "stock" || !activeIndexConstituents.has(sym)) return false;
+                } else {
+                    if (sym !== activeIndexSymbol) return false;
+                }
+            }
+
             // Category Filter (matches real API summary counts)
             if (categoryFilter === "fno" && !(item.isFno && item.type === "stock")) return false;
             if (categoryFilter === "equity" && item.type !== "stock") return false;
@@ -268,7 +334,7 @@ export default function FiftyTwoWeekHighLow() {
 
             return true;
         });
-    }, [enrichedBaseList, categoryFilter, sectorFilter, proximityFilter, tab, query]);
+    }, [enrichedBaseList, activeIndexSymbol, activeIndexConstituents, categoryFilter, sectorFilter, proximityFilter, tab, query]);
 
     // Sorted List
     const sortedList = useMemo(() => {
@@ -328,13 +394,16 @@ export default function FiftyTwoWeekHighLow() {
 
     // Active filters count & reset
     const activeFiltersCount =
-        (categoryFilter !== "all" ? 1 : 0) +
+        (activeIndexSymbol ? 1 : 0) +
+        (categoryFilter !== "equity" ? 1 : 0) +
         (sectorFilter !== "all" ? 1 : 0) +
         (proximityFilter !== "all" ? 1 : 0) +
         (query.trim() ? 1 : 0);
 
     function resetFilters() {
-        setCategoryFilter("all");
+        setActiveIndexSymbol(null);
+        setSelectedKeyIndex("All Universe");
+        setCategoryFilter("equity");
         setSectorFilter("all");
         setProximityFilter("all");
         setQuery("");
@@ -417,7 +486,14 @@ export default function FiftyTwoWeekHighLow() {
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2 self-start sm:self-auto">
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    {/* NSE | BSE Key Indices Dropdown */}
+                    <KeyIndicesDropdown
+                        selectedLabel={selectedKeyIndex}
+                        onSelect={handleSelectKeyIndex}
+                        align="right"
+                    />
+
                     {/* View Switcher: Table vs Cards */}
                     <div className="inline-flex rounded-lg border border-line bg-surface p-0.5 shadow-xs">
                         <button
@@ -461,7 +537,7 @@ export default function FiftyTwoWeekHighLow() {
                         className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-xs hover:bg-gray-50 active:scale-95 disabled:opacity-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
                     >
                         <FiRefreshCw size={13} className={loading ? "animate-spin text-emerald-600" : ""} />
-                        <span>Refresh</span>
+                        <span className="hidden sm:inline">Refresh</span>
                     </button>
                 </div>
             </div>
@@ -470,6 +546,117 @@ export default function FiftyTwoWeekHighLow() {
             {error && (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-400">
                     Failed to fetch live scanner data: {error}.{data ? " Showing last cached snapshot." : ""}
+                </div>
+            )}
+
+            {/* Pinned Selected Index 52-Week High / Low Spotlight Card */}
+            {activeIndexRecord && (
+                <div className="rounded-2xl border border-blue-500/40 bg-blue-500/5 p-4 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="text-base sm:text-lg font-bold text-fg">
+                                    {activeIndexRecord.name}
+                                </h3>
+                                <span className="rounded-md bg-blue-500/15 border border-blue-500/30 px-1.5 py-0.5 text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                                    {activeIndexRecord.exchange} · INDEX
+                                </span>
+                                {activeIndexRecord.isNewHighToday && (
+                                    <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                        ★ 52W High Today
+                                    </span>
+                                )}
+                                {activeIndexRecord.isNewLowToday && (
+                                    <span className="rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                        ★ 52W Low Today
+                                    </span>
+                                )}
+                            </div>
+                            <p className="text-xs text-fg-muted mt-0.5">
+                                {activeIndexRecord.tradingDays} trading days range
+                                {activeIndexRecord.asOfDate ? ` · As of ${formatAsOfDate(activeIndexRecord.asOfDate)}` : ""}
+                                {activeIndexConstituents
+                                    ? ` · Showing ${filteredList.length} ${filteredList.length === 1 ? "stock" : "stocks"} inside ${activeIndexRecord.name} below`
+                                    : ""}
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {activeIndexRecord.isFno && (
+                                <Link
+                                    to={`/option-chain/${encodeURIComponent(activeIndexRecord.symbol.toLowerCase())}`}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover transition"
+                                >
+                                    <FiExternalLink size={12} /> Option Chain
+                                </Link>
+                            )}
+                            <Link
+                                to={`/equity-data/sector-rotation/chart/${encodeURIComponent(activeIndexRecord.symbol)}?label=${encodeURIComponent(activeIndexRecord.name)}&from=52-week-high-low`}
+                                className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition"
+                            >
+                                <FiExternalLink size={12} /> Chart
+                            </Link>
+                            <button
+                                type="button"
+                                onClick={clearSelectedIndex}
+                                className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover transition cursor-pointer"
+                                title="Clear selected index and show full universe"
+                            >
+                                <FiX size={13} /> Clear
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-center">
+                        <div className="rounded-xl border border-line bg-surface p-2.5">
+                            <span className="text-[10px] font-semibold uppercase text-fg-subtle block">LTP</span>
+                            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-fg">
+                                ₹{formatPrice(activeIndexRecord.price)}
+                            </div>
+                            <span className={`text-[11px] font-bold font-mono tabular-nums ${activeIndexRecord.pChange >= 0 ? "text-up" : "text-down"}`}>
+                                {activeIndexRecord.pChange >= 0 ? "+" : ""}{activeIndexRecord.pChange}%
+                            </span>
+                        </div>
+
+                        <div className="rounded-xl border border-line bg-surface p-2.5">
+                            <span className="text-[10px] font-semibold uppercase text-fg-subtle block">52W High</span>
+                            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-up">
+                                ₹{formatPrice(activeIndexRecord.yearHigh)}
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-fg-muted">
+                                -{activeIndexRecord.distFromHigh}% away
+                            </span>
+                        </div>
+
+                        <div className="rounded-xl border border-line bg-surface p-2.5">
+                            <span className="text-[10px] font-semibold uppercase text-fg-subtle block">52W Low</span>
+                            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-down">
+                                ₹{formatPrice(activeIndexRecord.yearLow)}
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-fg-muted">
+                                +{activeIndexRecord.distFromLow}% above
+                            </span>
+                        </div>
+
+                        <div className="rounded-xl border border-line bg-surface p-2.5">
+                            <span className="text-[10px] font-semibold uppercase text-fg-subtle block">Annual Swing</span>
+                            <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-fg">
+                                {getAnnualSpread(activeIndexRecord.yearLow, activeIndexRecord.yearHigh)}%
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-fg-muted">
+                                {activeIndexRecord.rangePosition}% of range
+                            </span>
+                        </div>
+
+                        <div className="col-span-2 sm:col-span-1 rounded-xl border border-line bg-surface p-2.5 flex items-center">
+                            <RangeGauge
+                                yearLow={activeIndexRecord.yearLow}
+                                yearHigh={activeIndexRecord.yearHigh}
+                                rangePos={activeIndexRecord.rangePosition}
+                                fullWidth
+                            />
+                        </div>
+                    </div>
                 </div>
             )}
 
@@ -504,14 +691,14 @@ export default function FiftyTwoWeekHighLow() {
                         }`}
                     >
                         <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-                            <span className="font-medium">Near 52W High</span>
+                            <span className="font-medium">Top 52W High</span>
                             <FiTrendingUp className="text-emerald-500" size={14} />
                         </div>
                         <div className="mt-1 flex items-baseline gap-1.5">
                             <span className="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 sm:text-2xl">
                                 {summary.nearHighCount}
                             </span>
-                            <span className="text-label text-gray-400 whitespace-nowrap">within 5%</span>
+                            <span className="text-label text-gray-400 whitespace-nowrap">closest to high</span>
                         </div>
                     </button>
 
@@ -525,14 +712,14 @@ export default function FiftyTwoWeekHighLow() {
                         }`}
                     >
                         <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-                            <span className="font-medium">Near 52W Low</span>
+                            <span className="font-medium">Top 52W Low</span>
                             <FiTrendingDown className="text-rose-500" size={14} />
                         </div>
                         <div className="mt-1 flex items-baseline gap-1.5">
                             <span className="text-xl font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 sm:text-2xl">
                                 {summary.nearLowCount}
                             </span>
-                            <span className="text-label text-gray-400 whitespace-nowrap">within 5%</span>
+                            <span className="text-label text-gray-400 whitespace-nowrap">closest to low</span>
                         </div>
                     </button>
 
@@ -591,8 +778,8 @@ export default function FiftyTwoWeekHighLow() {
                     <div className="flex flex-wrap gap-1.5 sm:gap-2">
                         {[
                             { id: "all", label: "All Universe", count: summary.totalScanned, tone: "emerald" },
-                            { id: "nearHigh", label: "Near 52W High", count: summary.nearHighCount, tone: "emerald" },
-                            { id: "nearLow", label: "Near 52W Low", count: summary.nearLowCount, tone: "rose" },
+                            { id: "nearHigh", label: "Top 100 High", count: summary.nearHighCount, tone: "emerald" },
+                            { id: "nearLow", label: "Top 100 Low", count: summary.nearLowCount, tone: "rose" },
                             { id: "newHigh", label: "New High Today", count: summary.newHighCount, tone: "emerald" },
                             { id: "newLow", label: "New Low Today", count: summary.newLowCount, tone: "rose" },
                         ].map((t) => (
@@ -656,7 +843,10 @@ export default function FiftyTwoWeekHighLow() {
                             ].map((c) => (
                                 <button
                                     key={c.id}
-                                    onClick={() => setCategoryFilter(c.id)}
+                                    onClick={() => {
+                                        if (c.id === "indices") clearSelectedIndex();
+                                        setCategoryFilter(c.id);
+                                    }}
                                     className={`rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
                                         categoryFilter === c.id
                                             ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
@@ -801,12 +991,12 @@ export default function FiftyTwoWeekHighLow() {
                                         </div>
                                     </th>
                                     <th
-                                        onClick={() => handleSort("yearHigh")}
+                                        onClick={() => handleSort("annualSwing")}
                                         className="cursor-pointer px-4 py-3 font-semibold text-right hover:text-gray-900 dark:hover:text-white select-none whitespace-nowrap"
                                     >
                                         <div className="flex items-center justify-end gap-1">
                                             <span>Annual Swing</span>
-                                            {sortKey === "yearHigh" && (
+                                            {sortKey === "annualSwing" && (
                                                 sortDir === "asc" ? <FiArrowUp size={12} /> : <FiArrowDown size={12} />
                                             )}
                                         </div>
@@ -972,7 +1162,7 @@ export default function FiftyTwoWeekHighLow() {
                                                     {/* Annual Swing (non-duplicative) */}
                                                     <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                                                         <div className="font-semibold text-fg">
-                                                            {getAnnualSpread(item.yearLow, item.yearHigh)}%
+                                                            {item.annualSwing.toFixed(1)}%
                                                         </div>
                                                         <div className="text-micro text-fg-subtle">
                                                             {item.tradingDays ? `${item.tradingDays}d range` : "52W span"}
@@ -1455,6 +1645,68 @@ export default function FiftyTwoWeekHighLow() {
                             </div>
                         </div>
 
+                        {/* Previous Day High / Low (PDH / PDL) Levels */}
+                        {selectedStock.pdh > 0 && selectedStock.pdl > 0 && (
+                            <div className="rounded-xl border border-line bg-surface p-3.5 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold text-fg">
+                                        Previous Day Levels (PDH / PDL)
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                        {selectedStock.crossedAbovePdh && (
+                                            <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                                <FiArrowUpRight size={10} /> Above PDH
+                                            </span>
+                                        )}
+                                        {selectedStock.crossedBelowPdl && (
+                                            <span className="inline-flex items-center gap-0.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                                                <FiArrowDownRight size={10} /> Below PDL
+                                            </span>
+                                        )}
+                                        {selectedStock.prevTradeDate && (
+                                            <span className="text-[10px] font-mono text-fg-subtle">
+                                                {formatAsOfDate(selectedStock.prevTradeDate)}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                    <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5">
+                                        <span className="text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-400 block">
+                                            PDH (Prev High)
+                                        </span>
+                                        <div className="text-sm font-bold font-mono tabular-nums text-fg mt-0.5">
+                                            ₹{formatPrice(selectedStock.pdh)}
+                                        </div>
+                                        {selectedStock.distFromPdh != null && (
+                                            <span className={`text-[10px] font-mono tabular-nums ${selectedStock.crossedAbovePdh ? "text-up font-semibold" : "text-fg-muted"}`}>
+                                                {selectedStock.crossedAbovePdh
+                                                    ? `+${Math.abs(selectedStock.distFromPdh).toFixed(2)}% above`
+                                                    : `${Math.abs(selectedStock.distFromPdh).toFixed(2)}% below`}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <div className="rounded-lg border border-rose-500/20 bg-rose-500/5 p-2.5">
+                                        <span className="text-[10px] font-semibold uppercase text-rose-700 dark:text-rose-400 block">
+                                            PDL (Prev Low)
+                                        </span>
+                                        <div className="text-sm font-bold font-mono tabular-nums text-fg mt-0.5">
+                                            ₹{formatPrice(selectedStock.pdl)}
+                                        </div>
+                                        {selectedStock.distFromPdl != null && (
+                                            <span className={`text-[10px] font-mono tabular-nums ${selectedStock.crossedBelowPdl ? "text-down font-semibold" : "text-fg-muted"}`}>
+                                                {selectedStock.crossedBelowPdl
+                                                    ? `-${Math.abs(selectedStock.distFromPdl).toFixed(2)}% below`
+                                                    : `${Math.abs(selectedStock.distFromPdl).toFixed(2)}% above`}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Quick Navigation Links */}
                         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-line">
                             {selectedStock.isFno && (
@@ -1469,9 +1721,10 @@ export default function FiftyTwoWeekHighLow() {
                             <Link
                                 to={`/equity-data/sector-rotation/chart/${encodeURIComponent(selectedStock.symbol)}?label=${encodeURIComponent(selectedStock.symbol)}&from=52-week-high-low`}
                                 onClick={() => setSelectedStock(null)}
+                                title="Open fullscreen Equity Data chart with PDH & PDL"
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
                             >
-                                <FiExternalLink size={13} /> Chart
+                                <FiExternalLink size={13} /> Equity Chart
                             </Link>
                             <button
                                 onClick={() => setSelectedStock(null)}

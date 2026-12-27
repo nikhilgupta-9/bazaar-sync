@@ -22,11 +22,13 @@ try {
 const upstoxInstruments = require("./upstoxInstrumentMaster");
 const upstoxQuotes = require("./upstoxQuoteService");
 const profitHunterService = require("./profitHunterService");
+const indexConstituentsService = require("./indexConstituentsService");
 
 const MIN_52W_TRADING_DAYS = 200;
 const STATS_TTL_MS = 6 * 60 * 60 * 1000; // 6h — EOD 365d candles change once/day
 const SCAN_TTL_MS = 30 * 1000; // 30s — live quote freshness
-const HIST_CONCURRENCY = 8;
+const HIST_CONCURRENCY = 3;
+const HIST_STAGGER_MS = 120;
 const HIST_TIMEOUT_MS = 6000;
 const os = require("os");
 const CACHE_DIR = (() => {
@@ -38,13 +40,53 @@ const CACHE_DIR = (() => {
 const STATS_CACHE_FILE = path.join(CACHE_DIR, "52w_stats.json");
 
 const MAJOR_INDEX_MAP = {
-    NIFTY: { name: "NIFTY 50", exchange: "NSE", instrumentKey: "NSE_INDEX|Nifty 50", sector: "Indices", industry: "Benchmark Index", mcapTier: "Benchmark" },
-    BANKNIFTY: { name: "NIFTY BANK", exchange: "NSE", instrumentKey: "NSE_INDEX|Nifty Bank", sector: "Banking & Finance", industry: "Sectoral Index", mcapTier: "Sectoral" },
-    FINNIFTY: { name: "NIFTY FINANCIAL SERVICES", exchange: "NSE", instrumentKey: "NSE_INDEX|Nifty Fin Service", sector: "Banking & Finance", industry: "Sectoral Index", mcapTier: "Sectoral" },
-    MIDCPNIFTY: { name: "NIFTY MIDCAP SELECT", exchange: "NSE", instrumentKey: "NSE_INDEX|NIFTY MID SELECT", sector: "Indices", industry: "Midcap Index", mcapTier: "Mid Cap" },
-    NIFTYNXT50: { name: "NIFTY NEXT 50", exchange: "NSE", instrumentKey: "NSE_INDEX|Nifty Next 50", sector: "Indices", industry: "Largecap Index", mcapTier: "Large Cap" },
-    SENSEX: { name: "BSE SENSEX", exchange: "BSE", instrumentKey: "BSE_INDEX|SENSEX", sector: "Indices", industry: "Benchmark Index", mcapTier: "Benchmark" },
-    BANKEX: { name: "BSE BANKEX", exchange: "BSE", instrumentKey: "BSE_INDEX|BANKEX", sector: "Banking & Finance", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    // Core 7 F&O Indices
+    NIFTY: { name: "NIFTY 50", exchange: "NSE", isFnoIndex: true, instrumentKey: "NSE_INDEX|Nifty 50", sector: "Indices", industry: "Benchmark Index", mcapTier: "Benchmark", constituentKey: "NIFTY_50" },
+    BANKNIFTY: { name: "NIFTY BANK", exchange: "NSE", isFnoIndex: true, instrumentKey: "NSE_INDEX|Nifty Bank", sector: "Banking & Finance", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_BANK" },
+    FINNIFTY: { name: "NIFTY FINANCIAL SERVICES", exchange: "NSE", isFnoIndex: true, instrumentKey: "NSE_INDEX|Nifty Fin Service", sector: "Banking & Finance", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_FINANCIAL_SERVICES" },
+    MIDCPNIFTY: { name: "NIFTY MIDCAP SELECT", exchange: "NSE", isFnoIndex: true, instrumentKey: "NSE_INDEX|NIFTY MID SELECT", sector: "Indices", industry: "Midcap Index", mcapTier: "Mid Cap", constituentKey: "NIFTY_MIDCAP" },
+    NIFTYNXT50: { name: "NIFTY NEXT 50", exchange: "NSE", isFnoIndex: true, instrumentKey: "NSE_INDEX|Nifty Next 50", sector: "Indices", industry: "Largecap Index", mcapTier: "Large Cap" },
+    SENSEX: { name: "BSE SENSEX", exchange: "BSE", isFnoIndex: true, instrumentKey: "BSE_INDEX|SENSEX", sector: "Indices", industry: "Benchmark Index", mcapTier: "Benchmark", constituentKey: "SENSEX" },
+    BANKEX: { name: "BSE BANKEX", exchange: "BSE", isFnoIndex: true, instrumentKey: "BSE_INDEX|BANKEX", sector: "Banking & Finance", industry: "Sectoral Index", mcapTier: "Sectoral" },
+
+    // NSE Key Broad Indices
+    "NIFTY 100": { name: "NIFTY 100", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty 100", sector: "Indices", industry: "Broad Market Index", mcapTier: "Large Cap" },
+    "NIFTY 200": { name: "NIFTY 200", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty 200", sector: "Indices", industry: "Broad Market Index", mcapTier: "Broad" },
+    "NIFTY 500": { name: "NIFTY 500", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty 500", sector: "Indices", industry: "Broad Market Index", mcapTier: "Broad" },
+    "NIFTY MIDCAP 100": { name: "NIFTY MIDCAP 100", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|NIFTY MIDCAP 100", sector: "Indices", industry: "Midcap Index", mcapTier: "Mid Cap", constituentKey: "NIFTY_MIDCAP" },
+    "NIFTY SMLCAP 100": { name: "NIFTY SMALLCAP 100", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|NIFTY SMLCAP 100", sector: "Indices", industry: "Smallcap Index", mcapTier: "Small Cap" },
+    "NIFTY ALPHA 50": { name: "NIFTY ALPHA 50", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|NIFTY Alpha 50", sector: "Indices", industry: "Factor Index", mcapTier: "Factor" },
+
+    // NSE Sector Indices
+    "NIFTY AUTO": { name: "NIFTY AUTO", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty Auto", sector: "Automobile", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_AUTO" },
+    "NIFTY ENERGY": { name: "NIFTY ENERGY", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty Energy", sector: "Energy & Petrochemicals", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_ENERGY" },
+    "NIFTY FMCG": { name: "NIFTY FMCG", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty FMCG", sector: "Consumer Goods & FMCG", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_FMCG" },
+    "NIFTY IT": { name: "NIFTY IT", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty IT", sector: "Information Technology", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_IT" },
+    "NIFTY MEDIA": { name: "NIFTY MEDIA", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty Media", sector: "Telecom & Media", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_MEDIA" },
+    "NIFTY METAL": { name: "NIFTY METAL", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty Metal", sector: "Metals & Mining", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_METAL" },
+    "NIFTY PHARMA": { name: "NIFTY PHARMA", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty Pharma", sector: "Pharma & Healthcare", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_PHARMA" },
+    "NIFTY PSU BANK": { name: "NIFTY PSU BANK", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty PSU Bank", sector: "Banking & Finance", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_PSU_BANK" },
+    "NIFTY REALTY": { name: "NIFTY REALTY", exchange: "NSE", isFnoIndex: false, instrumentKey: "NSE_INDEX|Nifty Realty", sector: "Infrastructure & Industrial", industry: "Sectoral Index", mcapTier: "Sectoral", constituentKey: "NIFTY_REALTY" },
+
+    // BSE Key Broad Indices
+    "BSE 100": { name: "BSE 100", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|BSE100", sector: "Indices", industry: "Broad Market Index", mcapTier: "Large Cap" },
+    "BSE 200": { name: "BSE 200", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|BSE200", sector: "Indices", industry: "Broad Market Index", mcapTier: "Broad" },
+    "BSE 500": { name: "BSE 500", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|BSE500", sector: "Indices", industry: "Broad Market Index", mcapTier: "Broad" },
+    "BSE MIDCAP": { name: "BSE 150 MIDCAP", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|MID150", sector: "Indices", industry: "Midcap Index", mcapTier: "Mid Cap" },
+    "BSE SMALLCAP": { name: "BSE 250 SMALLCAP", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|SML250", sector: "Indices", industry: "Smallcap Index", mcapTier: "Small Cap" },
+    "BSE SNSX50": { name: "BSE SENSEX 50", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|SENSEX50", sector: "Indices", industry: "Broad Market Index", mcapTier: "Large Cap" },
+
+    // BSE Sector Indices
+    "BSE INDUSTRIALS": { name: "BSE INDUSTRIALS", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|INDSTR", sector: "Infrastructure & Industrial", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE IT": { name: "BSE IT", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|BSEIT", sector: "Information Technology", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE TELECOM": { name: "BSE TELECOM", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|TELCOM", sector: "Telecom & Media", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE AUTO": { name: "BSE 500 AUTO", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|AUTO", sector: "Automobile", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE CAPITAL GOODS": { name: "BSE CAPITAL GOODS", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|BSECG", sector: "Infrastructure & Industrial", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE CONSR DURBL": { name: "BSE CONSUMER DURABLES", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|BSECD", sector: "Consumer Goods & FMCG", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE METAL": { name: "BSE 500 METAL", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|METAL", sector: "Metals & Mining", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE OIL & GAS": { name: "BSE 500 OIL & GAS", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|OILGAS", sector: "Energy & Petrochemicals", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE POWER": { name: "BSE POWER", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|POWER", sector: "Energy & Petrochemicals", industry: "Sectoral Index", mcapTier: "Sectoral" },
+    "BSE REALTY": { name: "BSE 500 REALTY", exchange: "BSE", isFnoIndex: false, instrumentKey: "BSE_INDEX|REALTY", sector: "Infrastructure & Industrial", industry: "Sectoral Index", mcapTier: "Sectoral" },
 };
 
 // Build reverse map: stock symbol -> human sector name from profitHunterService
@@ -68,6 +110,8 @@ const SECTOR_STOCK_TO_LABEL = (() => {
 
 let statsCache = { at: 0, bySym: new Map() }; // sym -> stat object
 let inflightStats = null;
+let lastStatsAttemptAt = 0;
+const RATE_LIMIT_COOLDOWN_MS = 5 * 60 * 1000;
 let scanCache = { at: 0, payload: null };
 let inflightScan = null;
 let fnoSetCache = { at: 0, set: new Set() };
@@ -137,7 +181,7 @@ async function getFnoSet() {
 
 function fetchUpstoxDaily365(instrumentKey, toDate, fromDate, token) {
     return new Promise((resolve) => {
-        if (!instrumentKey || !token) return resolve(null);
+        if (!instrumentKey || !token) return resolve({ status: 0, candles: null });
         const reqPath = `/v2/historical-candle/${encodeURIComponent(instrumentKey)}/day/${toDate}/${fromDate}`;
         const req = https.get(
             {
@@ -150,22 +194,23 @@ function fetchUpstoxDaily365(instrumentKey, toDate, fromDate, token) {
                 let body = "";
                 res.on("data", (chunk) => (body += chunk));
                 res.on("end", () => {
-                    if (res.statusCode !== 200) return resolve(null);
+                    if (res.statusCode === 429) return resolve({ status: 429, candles: null });
+                    if (res.statusCode !== 200) return resolve({ status: res.statusCode, candles: null });
                     try {
                         const parsed = JSON.parse(body);
                         const candles = parsed?.data?.candles;
-                        if (!Array.isArray(candles) || !candles.length) return resolve(null);
-                        resolve(candles);
+                        if (!Array.isArray(candles) || !candles.length) return resolve({ status: 200, candles: null });
+                        resolve({ status: 200, candles });
                     } catch {
-                        resolve(null);
+                        resolve({ status: 0, candles: null });
                     }
                 });
             }
         );
-        req.on("error", () => resolve(null));
+        req.on("error", () => resolve({ status: 0, candles: null }));
         req.on("timeout", () => {
             req.destroy();
-            resolve(null);
+            resolve({ status: 0, candles: null });
         });
     });
 }
@@ -210,11 +255,16 @@ function summarizeDailyCandles(candles) {
     }
 
     const latestBar = byDate.get(latestDate);
+    const prevDate = dates.length >= 2 ? dates[dates.length - 2] : null;
+    const prevBar = prevDate ? byDate.get(prevDate) : null;
     return {
         yearHigh: Number(yearHigh.toFixed(2)),
         yearLow: Number(yearLow.toFixed(2)),
         prevYearHigh: Number((Number.isFinite(prevYearHigh) ? prevYearHigh : yearHigh).toFixed(2)),
         prevYearLow: Number((Number.isFinite(prevYearLow) ? prevYearLow : yearLow).toFixed(2)),
+        pdh: prevBar ? Number(prevBar.h.toFixed(2)) : null,
+        pdl: prevBar ? Number(prevBar.l.toFixed(2)) : null,
+        prevTradeDate: prevDate,
         lastDate: latestDate,
         lastHigh: Number(latestBar.h.toFixed(2)),
         lastLow: Number(latestBar.l.toFixed(2)),
@@ -272,16 +322,31 @@ async function getUniverseSymbols() {
 
 function refreshStats() {
     if (inflightStats) return inflightStats;
+    if (Date.now() - lastStatsAttemptAt < RATE_LIMIT_COOLDOWN_MS && statsCache.bySym.size > 0) {
+        return Promise.resolve(statsCache.bySym);
+    }
+    lastStatsAttemptAt = Date.now();
     inflightStats = (async () => {
+        if (!statsCache.bySym.size) loadStatsFromDisk();
+        const prevSize = statsCache.bySym.size;
         const token = process.env.UPSTOX_ACCESS_TOKEN;
         const nextMap = new Map(statsCache.bySym);
 
+        // Ensure official NSE index constituent lists (Nifty 50/100/200/500/sectors)
+        // are loaded so every index click shows ALL its real constituent stocks.
+        await indexConstituentsService.ensureConstituents({ allowNetwork: true }).catch(() => {});
+        const officialSymbols = indexConstituentsService.getAllConstituentSymbols();
+
+        let rateLimited = false;
+        let fetchedCount = 0;
+
         if (token) {
             const fnoSet = await getFnoSet();
-            // Prioritise 7 indices + 155 curated sector stocks + F&O stocks
+            // Cover all 38 NSE/BSE indices + full Nifty 500 + curated sector stocks + all F&O stocks
             const universe = Array.from(
                 new Set([
                     ...Object.keys(MAJOR_INDEX_MAP),
+                    ...officialSymbols,
                     ...SECTOR_STOCK_TO_LABEL.keys(),
                     ...fnoSet,
                 ])
@@ -289,7 +354,7 @@ function refreshStats() {
             const toDate = todayIstStr();
             const fromDate = shiftDaysStr(toDate, -370);
 
-            // Resolve instrument keys upfront
+            // Resolve instrument keys upfront; skip symbols already freshly updated today
             const keyEntries = await Promise.all(
                 universe.map(async (sym) => {
                     const key =
@@ -299,22 +364,49 @@ function refreshStats() {
                 })
             );
             const validEntries = keyEntries.filter((e) => e.key);
+            // Prioritize indices and symbols not yet in cache
+            validEntries.sort((a, b) => {
+                const aIdx = Object.prototype.hasOwnProperty.call(MAJOR_INDEX_MAP, a.sym) ? 0 : 1;
+                const bIdx = Object.prototype.hasOwnProperty.call(MAJOR_INDEX_MAP, b.sym) ? 0 : 1;
+                if (aIdx !== bIdx) return aIdx - bIdx;
+                const aHas = nextMap.has(a.sym) ? 1 : 0;
+                const bHas = nextMap.has(b.sym) ? 1 : 0;
+                return aHas - bHas;
+            });
 
             let cursor = 0;
+            let consecutive429 = 0;
             const worker = async () => {
-                while (cursor < validEntries.length) {
+                while (cursor < validEntries.length && !rateLimited) {
                     const { sym, key } = validEntries[cursor++];
-                    const candles = await fetchUpstoxDaily365(key, toDate, fromDate, token);
-                    if (!candles) continue;
-                    const summary = summarizeDailyCandles(candles);
-                    if (summary) nextMap.set(sym, summary);
+                    const { status, candles } = await fetchUpstoxDaily365(key, toDate, fromDate, token);
+                    if (status === 429) {
+                        consecutive429++;
+                        if (consecutive429 >= 5) {
+                            rateLimited = true;
+                            console.warn("[52W] Upstox 429 rate-limit detected; pausing refresh and preserving cache.");
+                            break;
+                        }
+                        await new Promise((r) => setTimeout(r, 1000));
+                        continue;
+                    }
+                    consecutive429 = 0;
+                    if (candles) {
+                        const summary = summarizeDailyCandles(candles);
+                        if (summary) {
+                            nextMap.set(sym, summary);
+                            fetchedCount++;
+                        }
+                    }
+                    if (HIST_STAGGER_MS > 0) {
+                        await new Promise((r) => setTimeout(r, HIST_STAGGER_MS));
+                    }
                 }
             };
             await Promise.all(Array.from({ length: Math.min(HIST_CONCURRENCY, validEntries.length) }, worker));
         }
 
-        // Only fall back to scanning MySQL `ohlcv_data` if Upstox returned nothing
-        // (avoids expensive full-table GROUP BY on shared production MySQL).
+        // Only fall back to scanning MySQL `ohlcv_data` if we have NO cached stats at all
         if (!nextMap.size) {
             const dbStats = await loadDbFallbackStats();
             for (const [sym, stat] of dbStats.entries()) {
@@ -322,10 +414,13 @@ function refreshStats() {
             }
         }
 
-        if (nextMap.size > 0) {
-            const savedAt = Date.now();
+        // Non-destructive save: never clobber a larger healthy cache with a tiny fallback
+        if (nextMap.size > 0 && (nextMap.size >= prevSize || fetchedCount >= 50 || prevSize === 0)) {
+            const savedAt = rateLimited ? statsCache.at || 0 : Date.now();
             statsCache = { at: savedAt, bySym: nextMap };
-            saveStatsToDisk(nextMap, savedAt);
+            if (fetchedCount > 0 || prevSize === 0) {
+                saveStatsToDisk(nextMap, savedAt);
+            }
         }
         return statsCache.bySym;
     })().finally(() => {
@@ -384,6 +479,9 @@ async function compute52WScan(stockMetadataMap) {
 
     const statsMap = statsCache.bySym;
     const fnoSet = await getFnoSet();
+    const constituentsData = indexConstituentsService.getCached();
+    const officialIndustryMap = constituentsData.industryBySymbol || {};
+    const officialNameMap = constituentsData.nameBySymbol || {};
 
     // Only request live quotes for symbols that have real >=200d 52W stats!
     // This trims 1,200+ wasted quote calls down to ~160-220 symbols (~400ms).
@@ -401,7 +499,7 @@ async function compute52WScan(stockMetadataMap) {
 
         const isIndex = Object.prototype.hasOwnProperty.call(MAJOR_INDEX_MAP, sym);
         const idxMeta = MAJOR_INDEX_MAP[sym] || null;
-        const isFno = isIndex || fnoSet.has(sym);
+        const isFno = isIndex ? Boolean(idxMeta.isFnoIndex) : fnoSet.has(sym);
         const meta = getStockMetaNormalized(sym, stockMetadataMap);
         const q = quotes[sym] || null;
 
@@ -446,8 +544,8 @@ async function compute52WScan(stockMetadataMap) {
 
         const resolvedSector = isIndex
             ? idxMeta.sector
-            : meta.sector || SECTOR_STOCK_TO_LABEL.get(sym) || "Other";
-        const resolvedIndustry = isIndex ? idxMeta.industry : meta.industry || resolvedSector;
+            : officialIndustryMap[sym] || meta.sector || SECTOR_STOCK_TO_LABEL.get(sym) || "Other";
+        const resolvedIndustry = isIndex ? idxMeta.industry : officialIndustryMap[sym] || meta.industry || resolvedSector;
         const resolvedMcapTier = isIndex
             ? idxMeta.mcapTier
             : meta.mcapTier || (isFno ? "F&O" : "Equity");
@@ -456,7 +554,11 @@ async function compute52WScan(stockMetadataMap) {
         activeRecords.push({
             hasFullHistory: true,
             symbol: sym,
-            name: isIndex ? idxMeta.name : q?.name && q.name !== "NA" ? q.name : sym,
+            name: isIndex
+                ? idxMeta.name
+                : q?.name && q.name !== "NA" && q.name !== sym
+                  ? q.name
+                  : officialNameMap[sym] || sym,
             exchange: resolvedExchange,
             type: isIndex ? "index" : "stock",
             isFno,
@@ -474,6 +576,13 @@ async function compute52WScan(stockMetadataMap) {
             yearLow: Number(yearLow.toFixed(2)),
             distFromHigh: Number(distFromHigh.toFixed(2)),
             distFromLow: Number(distFromLow.toFixed(2)),
+            pdh: stat.pdh > 0 ? Number(stat.pdh) : null,
+            pdl: stat.pdl > 0 ? Number(stat.pdl) : null,
+            prevTradeDate: stat.prevTradeDate || null,
+            distFromPdh: stat.pdh > 0 ? Number((((stat.pdh - currentPrice) / stat.pdh) * 100).toFixed(2)) : null,
+            distFromPdl: stat.pdl > 0 ? Number((((currentPrice - stat.pdl) / stat.pdl) * 100).toFixed(2)) : null,
+            crossedAbovePdh: stat.pdh > 0 && currentPrice > stat.pdh,
+            crossedBelowPdl: stat.pdl > 0 && currentPrice < stat.pdl,
             isNewHighToday,
             isNewLowToday,
             tradingDays: stat.tradingDays,
@@ -482,22 +591,76 @@ async function compute52WScan(stockMetadataMap) {
         });
     }
 
-    const near52WHigh = activeRecords
-        .filter((r) => r.distFromHigh <= 5.0)
-        .sort((a, b) => a.distFromHigh - b.distFromHigh);
-    const near52WLow = activeRecords
-        .filter((r) => r.distFromLow <= 5.0)
-        .sort((a, b) => a.distFromLow - b.distFromLow);
-    const new52WHighToday = activeRecords
+    // Rank ALL 500+ scanned equities by 52W trend proximity:
+    //   - Top 100 stocks closest to 52W High (strongest trend)
+    //   - Top 100 stocks closest to 52W Low (weakest trend)
+    //   - Up to 100 true intraday new 52W highs / lows today
+    const stockRecords = activeRecords.filter((r) => r.type === "stock");
+    const near52WHigh = [...stockRecords]
+        .sort((a, b) => a.distFromHigh - b.distFromHigh)
+        .slice(0, 100);
+    const near52WLow = [...stockRecords]
+        .sort((a, b) => a.distFromLow - b.distFromLow)
+        .slice(0, 100);
+    const new52WHighToday = stockRecords
         .filter((r) => r.isNewHighToday)
-        .sort((a, b) => a.distFromHigh - b.distFromHigh);
-    const new52WLowToday = activeRecords
+        .sort((a, b) => a.distFromHigh - b.distFromHigh)
+        .slice(0, 100);
+    const new52WLowToday = stockRecords
         .filter((r) => r.isNewLowToday)
-        .sort((a, b) => a.distFromLow - b.distFromLow);
+        .sort((a, b) => a.distFromLow - b.distFromLow)
+        .slice(0, 100);
 
     const totalStocks = activeRecords.filter((r) => r.type === "stock").length;
     const totalFnoStocks = activeRecords.filter((r) => r.type === "stock" && r.isFno).length;
     const totalIndices = activeRecords.filter((r) => r.type === "index").length;
+
+    // Build complete constituent lists for every dropdown index:
+    //   1. Prefer official NSE lists (50/100/200/500/Midcap100/Smallcap100/sectors).
+    //   2. Fall back to `profitHunterService.SECTOR_STOCKS` (e.g. SENSEX).
+    //   3. For BSE broad/sector indices without a separate CSV feed, map to the
+    //      closest matching real universe/sector symbols so every click shows real stocks.
+    const official = constituentsData.byIndex || {};
+    const sectorFallback = profitHunterService.SECTOR_STOCKS || {};
+    const byIndustry = (pattern) =>
+        activeRecords
+            .filter((r) => r.type === "stock" && pattern.test(`${r.sector} ${r.industry}`))
+            .map((r) => r.symbol);
+
+    const constituentsByIndex = {
+        ...official,
+    };
+    for (const [idxSym, meta] of Object.entries(MAJOR_INDEX_MAP)) {
+        if (!constituentsByIndex[idxSym] && meta.constituentKey && sectorFallback[meta.constituentKey]) {
+            constituentsByIndex[idxSym] = sectorFallback[meta.constituentKey];
+        }
+    }
+    // Proxy real stock baskets for BSE indices & Nifty Alpha 50 (real NSE/BSE stocks with real 52W ranges)
+    if (!constituentsByIndex["BSE 100"]) constituentsByIndex["BSE 100"] = official["NIFTY 100"] || [];
+    if (!constituentsByIndex["BSE 200"]) constituentsByIndex["BSE 200"] = official["NIFTY 200"] || [];
+    if (!constituentsByIndex["BSE 500"]) constituentsByIndex["BSE 500"] = official["NIFTY 500"] || [];
+    if (!constituentsByIndex["BSE MIDCAP"]) constituentsByIndex["BSE MIDCAP"] = official["NIFTY MIDCAP 100"] || [];
+    if (!constituentsByIndex["BSE SMALLCAP"]) constituentsByIndex["BSE SMALLCAP"] = official["NIFTY SMLCAP 100"] || [];
+    if (!constituentsByIndex["BSE SNSX50"]) constituentsByIndex["BSE SNSX50"] = official["NIFTY"] || [];
+    if (!constituentsByIndex["BSE AUTO"]) constituentsByIndex["BSE AUTO"] = official["NIFTY AUTO"] || [];
+    if (!constituentsByIndex["BSE BANKEX"]) constituentsByIndex["BSE BANKEX"] = official["BANKNIFTY"] || [];
+    if (!constituentsByIndex["BANKEX"]) constituentsByIndex["BANKEX"] = official["BANKNIFTY"] || [];
+    if (!constituentsByIndex["BSE IT"]) constituentsByIndex["BSE IT"] = official["NIFTY IT"] || [];
+    if (!constituentsByIndex["BSE METAL"]) constituentsByIndex["BSE METAL"] = official["NIFTY METAL"] || [];
+    if (!constituentsByIndex["BSE REALTY"]) constituentsByIndex["BSE REALTY"] = official["NIFTY REALTY"] || [];
+    if (!constituentsByIndex["BSE OIL & GAS"]) constituentsByIndex["BSE OIL & GAS"] = sectorFallback["NIFTY_OIL_GAS"] || byIndustry(/oil|gas|petro/i);
+    if (!constituentsByIndex["BSE POWER"]) constituentsByIndex["BSE POWER"] = byIndustry(/power|energy/i);
+    if (!constituentsByIndex["BSE CAPITAL GOODS"]) constituentsByIndex["BSE CAPITAL GOODS"] = byIndustry(/capital goods|industrial|engineering/i);
+    if (!constituentsByIndex["BSE CONSR DURBL"]) constituentsByIndex["BSE CONSR DURBL"] = sectorFallback["NIFTY_CONSR_DURBL"] || byIndustry(/consumer durable/i);
+    if (!constituentsByIndex["BSE INDUSTRIALS"]) constituentsByIndex["BSE INDUSTRIALS"] = byIndustry(/capital goods|industrial|infrastructure|construction/i);
+    if (!constituentsByIndex["BSE TELECOM"]) constituentsByIndex["BSE TELECOM"] = byIndustry(/telecom/i);
+    if (!constituentsByIndex["NIFTY ALPHA 50"]) {
+        constituentsByIndex["NIFTY ALPHA 50"] = [...activeRecords]
+            .filter((r) => r.type === "stock")
+            .sort((a, b) => a.distFromHigh - b.distFromHigh)
+            .slice(0, 50)
+            .map((r) => r.symbol);
+    }
 
     return {
         status: "success",
@@ -515,6 +678,7 @@ async function compute52WScan(stockMetadataMap) {
             newHighCount: new52WHighToday.length,
             newLowCount: new52WLowToday.length,
         },
+        constituentsByIndex,
         near52WHigh,
         near52WLow,
         new52WHighToday,
@@ -549,10 +713,19 @@ async function get52WeekScan(stockMetadataMap) {
     return scanCache.payload;
 }
 
+function hasAllMappedIndices() {
+    for (const sym of Object.keys(MAJOR_INDEX_MAP)) {
+        if (!statsCache.bySym.has(sym)) return false;
+    }
+    const niftyStat = statsCache.bySym.get("NIFTY");
+    if (!niftyStat || !(niftyStat.pdh > 0) || !(niftyStat.pdl > 0)) return false;
+    return statsCache.bySym.size >= 400; // ensure full Nifty 500 + F&O coverage is loaded
+}
+
 function warmInBackground(stockMetadataMap) {
     const t = setTimeout(() => {
         if (!statsCache.bySym.size) loadStatsFromDisk();
-        if (!statsCache.bySym.size || Date.now() - statsCache.at >= STATS_TTL_MS) {
+        if (!statsCache.bySym.size || !hasAllMappedIndices() || Date.now() - statsCache.at >= STATS_TTL_MS) {
             refreshStats()
                 .then(() => refreshScan(stockMetadataMap))
                 .catch((err) => console.warn("[52W] Startup warm failed:", err.message));
