@@ -52,6 +52,7 @@ const equityRoutes = require("./routes/equity");
 const cryptoRoutes = require("./routes/cryptoRoutes");
 const dayTraderRoutes = require("./routes/dayTrader");
 const algoRoutes = require("./routes/algo");
+const nseDataRoutes = require("./routes/nseData");
 
 const app = express();
 
@@ -223,6 +224,7 @@ app.use("/api/crypto", cryptoRoutes);
 app.use("/api/day-trader", dayTraderRoutes);
 app.use("/api/algo", algoRoutes);
 app.use("/api/margin", require("./routes/margin"));
+app.use("/api/nse", nseDataRoutes);
 // warm the NSE SPAN file in the background so the first margin request is instant
 setTimeout(() => require("./services/spanMarginService").ensureLoaded().catch((e) => console.warn("[span] warm-up failed:", e.message)), 5000);
 

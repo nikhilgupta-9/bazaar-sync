@@ -51,7 +51,9 @@ const EQUITY_ANALYTICS = [
 
 const COMPANY_LINKS = [
     { to: "/pricing", label: "Pro Membership Plans" },
-    { to: "/events", label: "Market Events & Expiry Calendar" },
+    { to: "/news", label: "Market News" },
+    { to: "/event-calendar", label: "Event Calendar" },
+    { to: "/events", label: "Webinars & Workshops" },
     { to: "/terms", label: "Terms & Conditions" },
     { to: "/privacy-policy", label: "Privacy Policy" },
     { to: "/login", label: "Trader Login / Sign Up" },

@@ -21,6 +21,8 @@ import SectorPerformance from "./pages/SectorPerformance";
 import ChartWindow from "./pages/equity/ChartWindow";
 import Pricing from "./pages/Pricing";
 import EventsPage from "./pages/Events";
+import News from "./pages/News";
+import EventCalendar from "./pages/EventCalendar";
 import Terms from "./pages/Terms";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import Auth from "./pages/Auth";
@@ -77,6 +79,8 @@ function App() {
                     <Route path="/equity-data/:tool" element={<EquityData />} />
                     <Route path="/pricing" element={<Pricing />} />
                     <Route path="/events" element={<EventsPage />} />
+                    <Route path="/news" element={<News />} />
+                    <Route path="/event-calendar" element={<EventCalendar />} />
                     <Route path="/terms" element={<Terms />} />
                     <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                     <Route path="/privacy" element={<Navigate to="/privacy-policy" replace />} />
