@@ -5,7 +5,7 @@ import DataTable from "./DataTable";
 
 export default function EventAccordion({
     icon: Icon,
-    gradient = "from-emerald-500 to-cyan-500",
+    gradient = "from-emerald-500 to-cyan-500 text-white",
     title,
     subtitle,
     count = 0,
@@ -26,9 +26,9 @@ export default function EventAccordion({
             >
                 <div className="flex min-w-0 items-center gap-3 sm:gap-4">
                     <div
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${gradient} text-white shadow-md sm:h-12 sm:w-12`}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${gradient} shadow-md sm:h-12 sm:w-12`}
                     >
-                        {Icon && <Icon size={18} className="sm:h-5 sm:w-5" />}
+                        {Icon && <Icon size={18} className="sm:w-5 sm:h-5" />}
                     </div>
 
                     <div className="min-w-0">
@@ -39,7 +39,7 @@ export default function EventAccordion({
                             </span>
                         </div>
                         {subtitle && (
-                            <p className="mt-0.5 truncate text-xs text-fg-muted">{subtitle}</p>
+                            <p className="mt-0.5 text-xs text-fg-muted line-clamp-2 sm:line-clamp-1">{subtitle}</p>
                         )}
                     </div>
                 </div>
@@ -53,13 +53,14 @@ export default function EventAccordion({
                 </span>
             </button>
 
-            {/* Smooth CSS Grid height animation */}
+            {/* Smooth CSS Grid height animation — table completely hidden when collapsed */}
             <div
+                aria-hidden={!isOpen}
                 className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
-                    isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                    isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
                 }`}
             >
-                <div className="overflow-hidden border-t border-line/70">
+                <div className={`overflow-hidden ${isOpen ? "border-t border-line/70" : "invisible"}`}>
                     <DataTable
                         columns={columns}
                         rows={rows}

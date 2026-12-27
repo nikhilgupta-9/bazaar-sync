@@ -66,8 +66,8 @@ export default function DataTable({
     }
 
     return (
-        <div className="w-full overflow-x-auto [-webkit-overflow-scrolling:touch]">
-            <table className="w-full min-w-[600px] border-collapse text-left text-xs sm:text-sm">
+        <div className="w-full overflow-x-auto">
+            <table className="w-full min-w-[680px] border-collapse text-left text-xs sm:text-sm">
                 <thead>
                     <tr className="border-b border-line bg-surface-muted/90 text-[11px] font-bold uppercase tracking-wider text-fg-subtle">
                         {columns.map((col) => {
@@ -75,7 +75,7 @@ export default function DataTable({
                             return (
                                 <th
                                     key={col.key}
-                                    className={`px-3 py-2.5 sm:px-4 sm:py-3 whitespace-nowrap ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.className || ""}`}
+                                    className={`px-3 py-3 sm:px-4 whitespace-nowrap ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.className || ""}`}
                                 >
                                     {col.sortable ? (
                                         <button

@@ -9,7 +9,7 @@ export default function TabSwitcher({ tabs = [], activeTab, onChange }) {
         <div
             role="tablist"
             aria-label="Market News and Events sections"
-            className="relative grid w-full sm:max-w-md grid-cols-2 rounded-2xl border border-line bg-surface-muted p-1.5 shadow-sm"
+            className="relative grid w-full max-w-md grid-cols-2 rounded-2xl border border-line bg-surface-muted p-1.5 shadow-sm"
         >
             {/* Animated sliding active pill */}
             <div

@@ -1,23 +1,27 @@
 // MarketNewsEvents.jsx — Unified Market News & Events dashboard powering /news and /event-calendar.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
     FiAlertCircle,
     FiBell,
+    FiBellOff,
     FiCalendar,
     FiChevronDown,
     FiExternalLink,
-    FiMoon,
     FiRefreshCw,
     FiSearch,
-    FiSun,
     FiX,
     FiZap,
-    FiDroplet,
 } from "react-icons/fi";
 import { fetchEventCalendar, fetchNews } from "../../services/nseDataApi";
-import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
+import {
+    ALERT_GROUPS,
+    ALERTS_UPDATED_EVENT,
+    getAlertStatusLabel,
+    loadAlertPrefs,
+    saveAlertPrefs,
+} from "../../utils/newsAlerts";
 import TabSwitcher from "./TabSwitcher";
 import FilterChip from "./FilterChip";
 import NewsCard from "./NewsCard";
@@ -27,29 +31,16 @@ import {
     EVENT_TYPES,
     NEWS_CATEGORIES,
     TAB_ITEMS,
+    classifyEventCategory,
     extractCompanyLabel,
     extractTickerInfo,
     formatDisplayDate,
     formatRelativeTime,
     getDateBounds,
     getEventStatus,
-    parseNewsDate,
     parseYmd,
     toLocalYmd,
 } from "./constants";
-
-const ALERTS_STORAGE_KEY = "bazaar_sync_news_alerts_v1";
-
-function loadSavedAlerts() {
-    try {
-        const raw = localStorage.getItem(ALERTS_STORAGE_KEY);
-        if (!raw) return { All: true };
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === "object" ? parsed : { All: true };
-    } catch {
-        return { All: true };
-    }
-}
 
 function StatusPill({ status }) {
     const toneCls =
@@ -245,7 +236,7 @@ function buildColumnsForType(typeKey, todayStart) {
                     : "border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300";
                 const heading = isMacro ? r.title : extractCompanyLabel(r.title);
                 return (
-                    <div className="flex items-start gap-2.5 min-w-[220px] max-w-[360px] lg:max-w-none">
+                    <div className="flex items-start gap-2.5 min-w-[240px] max-w-[460px]">
                         <span className={`mt-0.5 inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[10px] font-mono font-bold ${tagCls}`}>
                             {tk?.ticker || exch}
                         </span>
@@ -315,12 +306,12 @@ function buildColumnsForType(typeKey, todayStart) {
 
 export default function MarketNewsEvents({ defaultTab = "news" }) {
     const navigate = useNavigate();
-    const { theme, toggleTheme, isDark } = useTheme();
+    const location = useLocation();
     const { isPro } = useAuth();
+    const alertsPanelRef = useRef(null);
 
     const [activeTab, setActiveTab] = useState(defaultTab);
-    const [notifOpen, setNotifOpen] = useState(false);
-    const notifRef = useRef(null);
+    const [alertsHighlight, setAlertsHighlight] = useState(false);
 
     // News state
     const [newsRows, setNewsRows] = useState([]);
@@ -330,7 +321,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
     const [newsError, setNewsError] = useState(null);
     const [newsQuery, setNewsQuery] = useState("");
     const [newsCategory, setNewsCategory] = useState("All");
-    const [alerts, setAlerts] = useState(loadSavedAlerts);
+    const [alerts, setAlerts] = useState(loadAlertPrefs);
 
     // Events state
     const [eventsRaw, setEventsRaw] = useState([]);
@@ -347,17 +338,25 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
         setActiveTab(defaultTab);
     }, [defaultTab]);
 
-    // Close notifications popover on outside click
+    // Sync alerts if changed elsewhere (e.g. another tab)
     useEffect(() => {
-        if (!notifOpen) return undefined;
-        const onClick = (e) => {
-            if (notifRef.current && !notifRef.current.contains(e.target)) {
-                setNotifOpen(false);
-            }
-        };
-        window.addEventListener("mousedown", onClick);
-        return () => window.removeEventListener("mousedown", onClick);
-    }, [notifOpen]);
+        const sync = () => setAlerts(loadAlertPrefs());
+        window.addEventListener(ALERTS_UPDATED_EVENT, sync);
+        return () => window.removeEventListener(ALERTS_UPDATED_EVENT, sync);
+    }, []);
+
+    // Jump & softly highlight News Alerts panel when opened via global bell gear icon (/news#alerts)
+    useEffect(() => {
+        if (location.hash === "#alerts" && activeTab === "news") {
+            const t = setTimeout(() => {
+                alertsPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                setAlertsHighlight(true);
+                setTimeout(() => setAlertsHighlight(false), 1600);
+            }, 120);
+            return () => clearTimeout(t);
+        }
+        return undefined;
+    }, [location.hash, activeTab]);
 
     const loadNews = useCallback((force = false) => {
         setNewsLoading(true);
@@ -394,26 +393,25 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
     };
 
     const toggleAlert = (key) => {
-        setAlerts((prev) => {
-            const next = { ...prev };
-            if (key === "All") {
-                const enableAll = !prev.All;
-                return { All: enableAll };
-            }
-            next.All = false;
-            next[key] = !prev[key];
-            try {
-                localStorage.setItem(ALERTS_STORAGE_KEY, JSON.stringify(next));
-            } catch { /* ignore */ }
-            return next;
-        });
+        let next;
+        if (key === "All") {
+            const enableAll = !alerts.All;
+            next = {
+                All: enableAll,
+                Results: enableAll,
+                General: enableAll,
+                Global: enableAll,
+            };
+        } else {
+            const toggled = !alerts[key];
+            next = { ...alerts, [key]: toggled };
+            next.All = next.Results && next.General && next.Global;
+        }
+        setAlerts(next);
+        saveAlertPrefs(next);
     };
 
-    useEffect(() => {
-        try {
-            localStorage.setItem(ALERTS_STORAGE_KEY, JSON.stringify(alerts));
-        } catch { /* ignore */ }
-    }, [alerts]);
+    const alertStatusLabel = getAlertStatusLabel(alerts);
 
     // ---------- NEWS DERIVED ----------
     const newsCategoryCounts = useMemo(() => {
@@ -437,27 +435,6 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
         });
     }, [newsRows, newsQuery, newsCategory]);
 
-    // Alert-matching items for notification bell badge
-    const alertNotifications = useMemo(() => {
-        const matchingNews = newsRows
-            .filter((r) => alerts.All || alerts[r.category || "Market"])
-            .slice(0, 5)
-            .map((r, i) => ({
-                id: `n-${i}`,
-                kind: r.category || "Market",
-                title: r.title || r.desc,
-                time: formatRelativeTime(parseNewsDate(r)),
-                link: r.link || r.attchmntFile || null,
-            }));
-        return matchingNews;
-    }, [newsRows, alerts]);
-
-    const activeAlertCount = alerts.All
-        ? newsRows.length > 0
-            ? Math.min(newsRows.length, 99)
-            : 0
-        : newsRows.filter((r) => alerts[r.category || "Market"]).length;
-
     // ---------- EVENTS DERIVED ----------
     const todayStart = useMemo(() => {
         const d = new Date();
@@ -472,11 +449,13 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
             .map((e, idx) => {
                 const _date = parseYmd(e.date);
                 if (!_date) return null;
+                const _category = classifyEventCategory(e);
                 return {
                     ...e,
                     _date,
+                    _category,
                     _ymd: toLocalYmd(_date),
-                    _rowKey: `${e.type}-${e.date}-${e.symbol || idx}`,
+                    _rowKey: `${e.type}-${_category}-${e.date}-${e.symbol || idx}`,
                 };
             })
             .filter(Boolean)
@@ -488,7 +467,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
         return normalizedEvents.filter((ev) => {
             if (ev._date < dateBounds.start || ev._date > dateBounds.end) return false;
             if (!q) return true;
-            return [ev.title, ev.description, ev.symbol, ev.source, ev.type]
+            return [ev.title, ev.description, ev.symbol, ev.source, ev.type, ev._category]
                 .filter(Boolean)
                 .some((v) => String(v).toLowerCase().includes(q));
         });
@@ -498,22 +477,22 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
         const c = { all: rangedEvents.length };
         for (const t of EVENT_TYPES) c[t.key] = 0;
         for (const ev of rangedEvents) {
-            if (c[ev.type] != null) c[ev.type] += 1;
+            if (c[ev._category] != null) c[ev._category] += 1;
         }
         return c;
     }, [rangedEvents]);
 
     const visibleEvents = useMemo(() => {
         if (eventCategory === "all") return rangedEvents;
-        return rangedEvents.filter((ev) => ev.type === eventCategory);
+        return rangedEvents.filter((ev) => ev._category === eventCategory);
     }, [rangedEvents, eventCategory]);
 
     const visibleEventTypes = useMemo(() => {
         return EVENT_TYPES.filter((t) => {
             if (eventCategory !== "all" && t.key !== eventCategory) return false;
-            return rangedEvents.some((ev) => ev.type === t.key);
+            return rangedEvents.some((ev) => ev._category === t.key);
         });
-    }, [EVENT_TYPES, eventCategory, rangedEvents]);
+    }, [eventCategory, rangedEvents]);
 
     const allExpanded = useMemo(() => {
         if (visibleEventTypes.length === 0) return true;
@@ -539,15 +518,13 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
         [newsRows.length, rangedEvents.length]
     );
 
-    const ThemeIcon = theme === "light" ? FiMoon : theme === "ocean" ? FiDroplet : FiSun;
-
     return (
-        <div className="w-full px-3.5 py-5 sm:px-6 sm:py-7 lg:px-8 xl:px-10">
-            <div className="space-y-5 sm:space-y-6 pb-12">
+        <div className="w-full px-3 py-4 sm:px-6 sm:py-6 lg:px-8 xl:px-10">
+            <div className="space-y-4 sm:space-y-6 pb-12">
                 {/* ───────────────── HEADER ───────────────── */}
-                <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                        <h1 className="text-2xl font-extrabold tracking-tight text-fg sm:text-3xl">
+                        <h1 className="text-xl font-extrabold tracking-tight text-fg sm:text-2xl lg:text-3xl">
                             Market News &amp; Events
                         </h1>
                         <p className="mt-1 text-xs text-fg-muted sm:text-sm">
@@ -555,7 +532,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
                         {/* Membership status badge */}
                         <span
                             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${
@@ -575,75 +552,11 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                             disabled={isRefreshing}
                             title="Refresh live feed"
                             aria-label="Refresh live feed"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface text-fg-muted transition hover:border-emerald-500/40 hover:bg-surface-hover hover:text-fg disabled:opacity-50 cursor-pointer"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-xs font-semibold text-fg-muted transition hover:border-emerald-500/40 hover:bg-surface-hover hover:text-fg disabled:opacity-50 cursor-pointer"
                         >
-                            <FiRefreshCw size={15} className={isRefreshing ? "animate-spin text-emerald-500" : ""} />
+                            <FiRefreshCw size={14} className={isRefreshing ? "animate-spin text-emerald-500" : ""} />
+                            <span>Refresh</span>
                         </button>
-
-                        {/* Theme toggle button */}
-                        <button
-                            type="button"
-                            onClick={toggleTheme}
-                            title={`Switch theme (current: ${theme})`}
-                            aria-label="Toggle color theme"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface text-fg-muted transition hover:border-emerald-500/40 hover:bg-surface-hover hover:text-fg cursor-pointer"
-                        >
-                            <ThemeIcon size={15} />
-                        </button>
-
-                        {/* Notifications button with count badge */}
-                        <div ref={notifRef} className="relative">
-                            <button
-                                type="button"
-                                onClick={() => setNotifOpen((o) => !o)}
-                                title="News alerts"
-                                aria-label="View news alerts"
-                                aria-expanded={notifOpen}
-                                className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface text-fg-muted transition hover:border-emerald-500/40 hover:bg-surface-hover hover:text-fg cursor-pointer"
-                            >
-                                <FiBell size={15} />
-                                {activeAlertCount > 0 && (
-                                    <span className="absolute -top-1 -right-1 inline-flex min-w-[18px] items-center justify-center rounded-full bg-gradient-to-r from-emerald-500 to-cyan-500 px-1 py-0.5 text-[9px] font-mono font-extrabold text-white shadow-sm leading-none">
-                                        {activeAlertCount > 9 ? "9+" : activeAlertCount}
-                                    </span>
-                                )}
-                            </button>
-
-                            {notifOpen && (
-                                <div className="absolute right-0 mt-2 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-3 shadow-2xl">
-                                    <div className="flex items-center justify-between border-b border-line pb-2">
-                                        <span className="text-xs font-bold text-fg">Active Alerts</span>
-                                        <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                                            {activeAlertCount} matching
-                                        </span>
-                                    </div>
-                                    <div className="mt-2 max-h-64 space-y-2 overflow-y-auto pr-0.5">
-                                        {alertNotifications.length === 0 ? (
-                                            <p className="py-4 text-center text-xs text-fg-muted">
-                                                No alert categories enabled. Toggle chips in the Alerts panel below.
-                                            </p>
-                                        ) : (
-                                            alertNotifications.map((n) => (
-                                                <a
-                                                    key={n.id}
-                                                    href={n.link || undefined}
-                                                    target={n.link ? "_blank" : undefined}
-                                                    rel={n.link ? "noopener noreferrer" : undefined}
-                                                    onClick={() => setNotifOpen(false)}
-                                                    className="block rounded-xl border border-line/70 bg-surface-muted/60 p-2.5 transition hover:border-emerald-500/40 hover:bg-surface-hover"
-                                                >
-                                                    <div className="flex items-center justify-between text-[10px]">
-                                                        <span className="font-bold text-emerald-600 dark:text-emerald-400">{n.kind}</span>
-                                                        <span className="font-mono text-fg-subtle">{n.time}</span>
-                                                    </div>
-                                                    <p className="mt-1 text-xs font-semibold text-fg line-clamp-2">{n.title}</p>
-                                                </a>
-                                            ))
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
                     </div>
                 </header>
 
@@ -666,8 +579,8 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                         <section className="rounded-2xl border border-line bg-gradient-to-br from-surface via-surface to-emerald-500/[0.06] p-4 sm:p-6 shadow-sm">
                             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                                 <div className="flex items-start gap-3 sm:gap-4">
-                                    <div className="flex h-10 w-10 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white shadow-lg shadow-emerald-500/20">
-                                        <FiZap size={20} className="sm:h-[22px] sm:w-[22px]" />
+                                    <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white shadow-lg shadow-emerald-500/20">
+                                        <FiZap size={20} />
                                     </div>
                                     <div className="min-w-0">
                                         <div className="flex flex-wrap items-center gap-2">
@@ -682,30 +595,49 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                     </div>
                                 </div>
 
-                                {/* Right-aligned Alerts panel */}
-                                <div className="w-full rounded-2xl border border-line bg-surface-muted/80 p-3 sm:p-3.5 lg:w-auto lg:max-w-xl">
-                                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-fg-subtle">
-                                        <FiBell size={12} className="text-emerald-500" />
-                                        <span>Alerts</span>
+                                {/* Right-aligned NEWS ALERTS compact panel */}
+                                <div
+                                    id="alerts"
+                                    ref={alertsPanelRef}
+                                    className={`w-full rounded-2xl border bg-surface-muted/85 p-3 sm:p-3.5 lg:w-auto lg:max-w-lg transition-all duration-300 ${
+                                        alertsHighlight
+                                            ? "border-emerald-400 ring-2 ring-emerald-500/35 shadow-lg shadow-emerald-500/10"
+                                            : "border-line"
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-fg-subtle">
+                                            <FiBell size={12} className={alertStatusLabel === "All Off" ? "text-fg-subtle" : "text-emerald-400"} />
+                                            <span>NEWS ALERTS</span>
+                                        </div>
+                                        <span
+                                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                                alertStatusLabel === "All Off"
+                                                    ? "border-line bg-surface text-fg-subtle"
+                                                    : "border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                            }`}
+                                        >
+                                            {alertStatusLabel}
+                                        </span>
                                     </div>
-                                    <div className="mt-2 flex flex-wrap gap-1.5">
-                                        {NEWS_CATEGORIES.map((c) => {
-                                            const isOn = c.key === "All" ? Boolean(alerts.All) : Boolean(alerts.All || alerts[c.key]);
+                                    <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-2 thin-scrollbar">
+                                        {ALERT_GROUPS.map((g) => {
+                                            const isOn = g.key === "All" ? Boolean(alerts.All) : Boolean(alerts.All || alerts[g.key]);
+                                            const AlertIcon = isOn ? FiBell : FiBellOff;
                                             return (
                                                 <button
-                                                    key={c.key}
+                                                    key={g.key}
                                                     type="button"
-                                                    onClick={() => toggleAlert(c.key)}
+                                                    onClick={() => toggleAlert(g.key)}
                                                     aria-pressed={isOn}
-                                                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
                                                         isOn
-                                                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                                            : "border-line bg-surface text-fg-subtle hover:text-fg"
+                                                            ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                                            : "border-line bg-surface text-fg-muted hover:border-line hover:text-fg"
                                                     }`}
                                                 >
-                                                    <span className={`h-1.5 w-1.5 rounded-full ${isOn ? "bg-emerald-400" : "bg-fg-subtle/50"}`} />
-                                                    <span>{c.key === "All" ? "All" : c.label}</span>
-                                                    <span className="text-[9px] font-mono uppercase opacity-75">{isOn ? "ON" : "OFF"}</span>
+                                                    <AlertIcon size={12} className={isOn ? "text-emerald-500 dark:text-emerald-400" : "text-fg-subtle"} />
+                                                    <span>{g.label}</span>
                                                 </button>
                                             );
                                         })}
@@ -736,7 +668,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                         </div>
 
                         {/* Horizontal scrollable category filter chips */}
-                        <div className="-mx-3.5 px-3.5 sm:mx-0 sm:px-0 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
                             {NEWS_CATEGORIES.map((c) => (
                                 <FilterChip
                                     key={c.key}
@@ -759,9 +691,9 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
 
                         {/* Loading skeleton */}
                         {newsLoading && newsRows.length === 0 && (
-                            <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 2xl:grid-cols-3">
                                 {Array.from({ length: 6 }, (_, i) => (
-                                    <div key={i} className="rounded-2xl border border-line bg-surface p-4 sm:p-6 animate-pulse space-y-3">
+                                    <div key={i} className="rounded-2xl border border-line bg-surface p-4 sm:p-5 animate-pulse space-y-3">
                                         <div className="flex justify-between gap-3">
                                             <div className="flex gap-2">
                                                 <div className="h-5 w-20 rounded-full bg-surface-raised" />
@@ -795,9 +727,9 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                             </div>
                         )}
 
-                        {/* Responsive news card feed (single-column mobile/tablet, 2-col wide desktop) */}
+                        {/* Full-width responsive feed grid (vertical stack on mobile/tablet, 2–3 cols on wide desktop) */}
                         {filteredNews.length > 0 && (
-                            <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 2xl:grid-cols-3">
                                 {filteredNews.map((row, idx) => (
                                     <NewsCard key={`${row.source || "src"}-${idx}-${(row.title || "").slice(0, 24)}`} row={row} />
                                 ))}
@@ -816,7 +748,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                 {activeTab === "events" && (
                     <div key="tab-events" className="space-y-5 animate-[fadeIn_220ms_ease-out]">
                         {/* Hero banner card */}
-                        <section className="rounded-2xl border border-line bg-gradient-to-br from-surface via-surface to-cyan-500/[0.06] p-4 sm:p-6 shadow-sm">
+                        <section className="rounded-2xl border border-line bg-gradient-to-br from-surface via-surface to-cyan-500/[0.06] p-5 sm:p-6 shadow-sm">
                             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="flex items-start gap-4">
                                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/20">
@@ -843,8 +775,8 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                         </section>
 
                         {/* Segmented date-range selector */}
-                        <div className="-mx-3.5 px-3.5 sm:mx-0 sm:px-0 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                            <div className="inline-flex shrink-0 rounded-full border border-line bg-surface-raised p-1">
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                            <div className="inline-flex min-w-max rounded-full border border-line bg-surface-raised p-1">
                                 {DATE_RANGES.map((dr) => {
                                     const isActive = dateRange === dr.key;
                                     return (
@@ -912,7 +844,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                         </div>
 
                         {/* Category chip row */}
-                        <div className="-mx-3.5 px-3.5 sm:mx-0 sm:px-0 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
                             <FilterChip
                                 label="All Events"
                                 dotColor="bg-emerald-400"
@@ -994,12 +926,17 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                             </div>
                         )}
 
-                        {/* Accordion sections per event type */}
+                        {/* Accordion sections per event type (unique gradient icon per category, no pagination) */}
                         {visibleEventTypes.length > 0 && (
                             <div className="space-y-4">
                                 {visibleEventTypes.map((meta) => {
-                                    const sectionRows = rangedEvents.filter((ev) => ev.type === meta.key);
-                                    const cols = buildColumnsForType(meta.key, todayStart);
+                                    const sectionRows = rangedEvents.filter((ev) => ev._category === meta.key);
+                                    const cols = buildColumnsForType(
+                                        meta.key === "expiry" || meta.key === "holiday" || meta.key === "macro"
+                                            ? meta.key
+                                            : "corporate",
+                                        todayStart
+                                    );
                                     return (
                                         <EventAccordion
                                             key={meta.key}

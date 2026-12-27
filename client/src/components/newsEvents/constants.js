@@ -7,6 +7,11 @@ import {
     FiZap,
     FiBarChart2,
     FiLayers,
+    FiScissors,
+    FiFileText,
+    FiAward,
+    FiRepeat,
+    FiDollarSign,
 } from "react-icons/fi";
 
 // Primary accent: Bazaar Sync Emerald (#07b36a / #2ee08e)
@@ -24,24 +29,74 @@ export const NEWS_CAT_MAP = Object.fromEntries(NEWS_CATEGORIES.map((c) => [c.key
 
 export const EVENT_TYPES = [
     {
+        key: "stock_split",
+        label: "Stock Split",
+        shortLabel: "Split",
+        subtitle: "Share face-value sub-divisions & ratio announcements",
+        icon: FiScissors,
+        dot: "bg-purple-400",
+        gradient: "from-purple-500 to-violet-600 text-white",
+        badgeTint: "border-purple-500/30 bg-purple-500/12 text-purple-700 dark:text-purple-300",
+    },
+    {
+        key: "rights_issue",
+        label: "Rights Issue",
+        shortLabel: "Rights",
+        subtitle: "Existing shareholder rights offerings & entitlement dates",
+        icon: FiFileText,
+        dot: "bg-cyan-400",
+        gradient: "from-cyan-500 to-blue-600 text-white",
+        badgeTint: "border-cyan-500/30 bg-cyan-500/12 text-cyan-700 dark:text-cyan-300",
+    },
+    {
+        key: "results",
+        label: "Results",
+        shortLabel: "Results",
+        subtitle: "Quarterly & annual financial earnings announcements",
+        icon: FiBarChart2,
+        dot: "bg-slate-300",
+        gradient: "from-white to-slate-300 text-slate-900 border border-slate-300/60",
+        badgeTint: "border-slate-400/40 bg-slate-500/12 text-slate-700 dark:text-slate-200",
+    },
+    {
+        key: "buyback",
+        label: "Share Buyback",
+        shortLabel: "Buyback",
+        subtitle: "Open-market & tender-offer share repurchase programs",
+        icon: FiRepeat,
+        dot: "bg-orange-400",
+        gradient: "from-orange-500 to-amber-600 text-white",
+        badgeTint: "border-orange-500/30 bg-orange-500/12 text-orange-700 dark:text-orange-300",
+    },
+    {
+        key: "dividend",
+        label: "Dividend",
+        shortLabel: "Dividend",
+        subtitle: "Interim, final & special cash dividend declarations",
+        icon: FiDollarSign,
+        dot: "bg-emerald-400",
+        gradient: "from-emerald-500 to-green-600 text-white",
+        badgeTint: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+    },
+    {
         key: "expiry",
         label: "F&O Expiries",
         shortLabel: "F&O Expiry",
         subtitle: "Weekly & monthly index/derivatives settlement dates",
         icon: FiTrendingUp,
-        dot: "bg-emerald-400",
-        gradient: "from-emerald-500 to-teal-500",
-        badgeTint: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+        dot: "bg-teal-400",
+        gradient: "from-teal-500 to-emerald-600 text-white",
+        badgeTint: "border-teal-500/30 bg-teal-500/12 text-teal-700 dark:text-teal-300",
     },
     {
         key: "corporate",
         label: "Corporate Actions",
         shortLabel: "Corporate",
-        subtitle: "Results, IPOs, board meetings, dividends & filings",
+        subtitle: "IPOs, listings, board meetings & regulatory filings",
         icon: FiBriefcase,
-        dot: "bg-cyan-400",
-        gradient: "from-cyan-500 to-blue-500",
-        badgeTint: "border-cyan-500/30 bg-cyan-500/12 text-cyan-700 dark:text-cyan-300",
+        dot: "bg-sky-400",
+        gradient: "from-sky-500 to-indigo-600 text-white",
+        badgeTint: "border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300",
     },
     {
         key: "macro",
@@ -49,9 +104,9 @@ export const EVENT_TYPES = [
         shortLabel: "Macro & RBI",
         subtitle: "Monetary policy, inflation, global & fiscal updates",
         icon: FiGlobe,
-        dot: "bg-violet-400",
-        gradient: "from-violet-500 to-indigo-500",
-        badgeTint: "border-violet-500/30 bg-violet-500/12 text-violet-700 dark:text-violet-300",
+        dot: "bg-fuchsia-400",
+        gradient: "from-fuchsia-500 to-indigo-600 text-white",
+        badgeTint: "border-fuchsia-500/30 bg-fuchsia-500/12 text-fuchsia-700 dark:text-fuchsia-300",
     },
     {
         key: "holiday",
@@ -60,12 +115,32 @@ export const EVENT_TYPES = [
         subtitle: "NSE & BSE equity and F&O non-trading sessions",
         icon: FiCoffee,
         dot: "bg-amber-400",
-        gradient: "from-amber-500 to-orange-500",
+        gradient: "from-amber-400 to-rose-500 text-white",
         badgeTint: "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300",
     },
 ];
 
 export const EVENT_TYPE_MAP = Object.fromEntries(EVENT_TYPES.map((t) => [t.key, t]));
+
+/**
+ * Maps raw backend events into specific unique-gradient accordion categories
+ * without inventing any fake records.
+ */
+export function classifyEventCategory(ev) {
+    const rawType = String(ev?.type || "").toLowerCase();
+    if (rawType === "expiry") return "expiry";
+    if (rawType === "holiday") return "holiday";
+    if (rawType === "macro") return "macro";
+
+    const text = `${ev?.title || ""} ${ev?.description || ""}`.toLowerCase();
+    if (/\b(stock\s+split|share\s+split|sub-?division)\b/.test(text)) return "stock_split";
+    if (/\b(rights?\s+issue)\b/.test(text)) return "rights_issue";
+    if (/\b(buyback|buy-?back|tender\s+offer)\b/.test(text)) return "buyback";
+    if (/\b(dividend)\b/.test(text) && !/\b(q[1-4]\s+results?|earnings\s+result)\b/.test(text)) return "dividend";
+    if (/\b(q[1-4]\s+results?|earnings\s+result|financial\s+results?|quarterly\s+results?|results\s+date)\b/.test(text)) return "results";
+    if (/\b(dividend)\b/.test(text)) return "dividend";
+    return "corporate";
+}
 
 export const DATE_RANGES = [
     { key: "this_week", label: "This Week" },

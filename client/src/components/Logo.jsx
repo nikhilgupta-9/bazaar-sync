@@ -35,7 +35,7 @@ export default function Logo({ size = "md", showTagline = false, compactIcon = f
             </span>
             <div className="leading-tight">
                 {/* Crisp bold size bump next to logo for clear visibility on desktop & 150-inch institute walls */}
-                <div className={`flex items-center gap-1 font-bold tracking-tight ${isSm ? "text-2xl sm:text-[1.6rem]" : "text-3xl sm:text-[2.6rem]"}`}>
+                <div className={`flex items-center gap-1 font-bold tracking-tight ${isSm ? "text-lg sm:text-2xl lg:text-[1.6rem]" : "text-2xl sm:text-[2.6rem]"}`}>
                     <span className="text-emerald-600 dark:text-emerald-400">Bazaar</span>
                     <span className="text-gray-900 dark:text-white">Sync</span>
                 </div>

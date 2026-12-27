@@ -23,6 +23,7 @@ import {
     FiTarget,
 } from "react-icons/fi";
 import Logo from "./Logo";
+import NotificationBell from "./NotificationBell";
 import MarketTickerBar from "./MarketTickerBar";
 
 // Cycles Light -> Ocean -> Dark -> Light on each click (single-button UX,
@@ -416,19 +417,9 @@ export default function TopNav() {
     return (
         <header ref={headerRef} className="sticky top-0 z-[70] border-b border-gray-200 bg-white/95 dark:border-gray-800 dark:bg-gray-900/95 backdrop-blur-md">
             {!hideTicker && <MarketTickerBar />}
-            <div className="flex items-center justify-between px-4 py-3 sm:px-6 lg:py-1.5">
-                <NavLink to="/" onClick={() => setMobileOpen(false)}>
-                    {/* Slightly smaller badge from lg: up, where the row's own
-                        padding also shrinks (see above) — the 36px badge was
-                        forcing a tall minimum row height on desktop even after
-                        trimming padding, since padding alone can't shrink a row
-                        below its tallest child. */}
-                    <span className="lg:hidden">
-                        <Logo compactIcon />
-                    </span>
-                    <span className="hidden lg:block">
-                        <Logo size="sm" compactIcon />
-                    </span>
+            <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:px-6 lg:py-1.5">
+                <NavLink to="/" onClick={() => setMobileOpen(false)} className="shrink-0">
+                    <Logo size="sm" compactIcon />
                 </NavLink>
 
                 {/* Full nav — hidden below xl: up to 1279px a logged-in user's
@@ -464,7 +455,8 @@ export default function TopNav() {
                     <EquityDataMenu />
                 </nav>
 
-                <div className="flex items-center gap-2 sm:gap-3">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+                    <NotificationBell />
                     <ThemeToggle />
                     {loading ? (
                         <div className="w-20" />
@@ -509,7 +501,7 @@ export default function TopNav() {
                         <button
                             type="button"
                             onClick={() => navigate("/login")}
-                            className="rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs transition sm:px-4"
+                            className="rounded-xl bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs transition sm:px-4 whitespace-nowrap"
                         >
                             Login
                         </button>
