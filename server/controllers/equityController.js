@@ -681,16 +681,70 @@ async function getIndustryMomentum(req, res) {
     }
 }
 
+const SYMBOL_ALIAS_MAP = {
+    M_M: "M&M",
+    BAJAJ_AUTO: "BAJAJ-AUTO",
+};
+
+function getPdhPdlStatus({ price, pdh, pdl, distFromPdh, distFromPdl, crossedAbovePdh, crossedBelowPdl }) {
+    if (!(pdh > 0) || !(pdl > 0) || !(price > 0)) return "unknown";
+    if (crossedAbovePdh) return "above_pdh";
+    if (crossedBelowPdl) return "below_pdl";
+    if (distFromPdh != null && distFromPdh >= 0 && distFromPdh <= 0.75) return "near_pdh";
+    if (distFromPdl != null && distFromPdl >= 0 && distFromPdl <= 0.75) return "near_pdl";
+    return "inside";
+}
+
 async function computeIndustryMomentum() {
     try {
-        const symbolList = Object.keys(STOCK_METADATA);
-        const quotes = await upstoxQuotes.getQuotesForSymbols(symbolList);
+        const rawEntries = Object.entries(STOCK_METADATA).map(([rawSym, meta]) => ({
+            rawSym,
+            sym: SYMBOL_ALIAS_MAP[rawSym] || rawSym,
+            meta,
+        }));
+        const symbolList = rawEntries.map((e) => e.sym);
+
+        const [quotes, scanPayload] = await Promise.all([
+            upstoxQuotes.getQuotesForSymbols(symbolList),
+            fiftyTwoWeekService.get52WeekScan(STOCK_METADATA).catch(() => null),
+        ]);
+
+        const scanBySym = new Map();
+        for (const row of scanPayload?.all || []) {
+            if (row?.symbol) scanBySym.set(row.symbol.toUpperCase(), row);
+        }
 
         const industriesMap = {};
+        let totalAbovePdh = 0;
+        let totalBelowPdl = 0;
+        let totalNearPdh = 0;
+        let totalNearPdl = 0;
 
-        symbolList.forEach((sym) => {
-            const meta = STOCK_METADATA[sym];
-            const q = quotes[sym] || { price: 0, change: 0, pChange: 0, volume: 0, source: "offline" };
+        rawEntries.forEach(({ rawSym, sym, meta }) => {
+            const q = quotes[sym] || quotes[rawSym] || { price: 0, change: 0, pChange: 0, volume: 0, source: "offline" };
+            const scan = scanBySym.get(sym.toUpperCase()) || scanBySym.get(rawSym.toUpperCase()) || null;
+
+            const price = Number(q.price || scan?.price || 0);
+            const pdh = scan?.pdh > 0 ? Number(scan.pdh) : null;
+            const pdl = scan?.pdl > 0 ? Number(scan.pdl) : null;
+            const distFromPdh = pdh > 0 && price > 0 ? Number((((pdh - price) / pdh) * 100).toFixed(2)) : null;
+            const distFromPdl = pdl > 0 && price > 0 ? Number((((price - pdl) / pdl) * 100).toFixed(2)) : null;
+            const crossedAbovePdh = pdh > 0 && price > pdh;
+            const crossedBelowPdl = pdl > 0 && price < pdl;
+            const pdhPdlStatus = getPdhPdlStatus({
+                price,
+                pdh,
+                pdl,
+                distFromPdh,
+                distFromPdl,
+                crossedAbovePdh,
+                crossedBelowPdl,
+            });
+
+            if (pdhPdlStatus === "above_pdh") totalAbovePdh++;
+            else if (pdhPdlStatus === "below_pdl") totalBelowPdl++;
+            else if (pdhPdlStatus === "near_pdh") totalNearPdh++;
+            else if (pdhPdlStatus === "near_pdl") totalNearPdl++;
 
             if (!industriesMap[meta.industry]) {
                 industriesMap[meta.industry] = {
@@ -701,43 +755,91 @@ async function computeIndustryMomentum() {
                     weightedPChange: 0,
                     advancers: 0,
                     decliners: 0,
+                    abovePdhCount: 0,
+                    belowPdlCount: 0,
+                    nearPdhCount: 0,
+                    nearPdlCount: 0,
                 };
             }
 
+            const pChange = Number(q.pChange ?? scan?.pChange ?? 0);
+            const change = Number(q.change ?? scan?.change ?? 0);
+
             industriesMap[meta.industry].stocks.push({
                 symbol: sym,
-                price: q.price,
-                change: q.change,
-                pChange: q.pChange,
-                volume: q.volume,
+                price: Number(price.toFixed(2)),
+                change: Number(change.toFixed(2)),
+                pChange: Number(pChange.toFixed(2)),
+                volume: Number(q.volume || scan?.volume || 0),
                 weight: meta.weight,
-                source: q.source,
+                source: q.source || scan?.source || "offline",
+                pdh,
+                pdl,
+                prevTradeDate: scan?.prevTradeDate || null,
+                distFromPdh,
+                distFromPdl,
+                crossedAbovePdh,
+                crossedBelowPdl,
+                pdhPdlStatus,
             });
 
             industriesMap[meta.industry].totalWeight += meta.weight;
-            industriesMap[meta.industry].weightedPChange += (q.pChange * meta.weight);
-            if (q.pChange > 0) industriesMap[meta.industry].advancers++;
-            else if (q.pChange < 0) industriesMap[meta.industry].decliners++;
+            industriesMap[meta.industry].weightedPChange += pChange * meta.weight;
+            if (pChange > 0) industriesMap[meta.industry].advancers++;
+            else if (pChange < 0) industriesMap[meta.industry].decliners++;
+            if (pdhPdlStatus === "above_pdh") industriesMap[meta.industry].abovePdhCount++;
+            else if (pdhPdlStatus === "below_pdl") industriesMap[meta.industry].belowPdlCount++;
+            else if (pdhPdlStatus === "near_pdh") industriesMap[meta.industry].nearPdhCount++;
+            else if (pdhPdlStatus === "near_pdl") industriesMap[meta.industry].nearPdlCount++;
         });
 
-        const industries = Object.values(industriesMap).map((ind) => {
-            const avgMomentum = ind.totalWeight > 0 ? ind.weightedPChange / ind.totalWeight : 0;
-            const topStock = [...ind.stocks].sort((a, b) => b.pChange - a.pChange)[0];
-            return {
-                industry: ind.industry,
-                sector: ind.sector,
-                stockCount: ind.stocks.length,
-                advancers: ind.advancers,
-                decliners: ind.decliners,
-                avgMomentum: Number(avgMomentum.toFixed(2)),
-                topPerformer: topStock ? { symbol: topStock.symbol, pChange: topStock.pChange } : null,
-                stocks: ind.stocks.sort((a, b) => b.pChange - a.pChange),
-            };
-        }).sort((a, b) => b.avgMomentum - a.avgMomentum);
+        const industries = Object.values(industriesMap)
+            .map((ind) => {
+                const avgMomentum = ind.totalWeight > 0 ? ind.weightedPChange / ind.totalWeight : 0;
+                const sortedStocks = ind.stocks.sort((a, b) => b.pChange - a.pChange);
+                const topStock = sortedStocks[0] || null;
+                return {
+                    industry: ind.industry,
+                    sector: ind.sector,
+                    stockCount: sortedStocks.length,
+                    advancers: ind.advancers,
+                    decliners: ind.decliners,
+                    abovePdhCount: ind.abovePdhCount,
+                    belowPdlCount: ind.belowPdlCount,
+                    nearPdhCount: ind.nearPdhCount,
+                    nearPdlCount: ind.nearPdlCount,
+                    avgMomentum: Number(avgMomentum.toFixed(2)),
+                    topPerformer: topStock
+                        ? {
+                              symbol: topStock.symbol,
+                              price: topStock.price,
+                              pChange: topStock.pChange,
+                              pdh: topStock.pdh,
+                              pdl: topStock.pdl,
+                              distFromPdh: topStock.distFromPdh,
+                              distFromPdl: topStock.distFromPdl,
+                              crossedAbovePdh: topStock.crossedAbovePdh,
+                              crossedBelowPdl: topStock.crossedBelowPdl,
+                              pdhPdlStatus: topStock.pdhPdlStatus,
+                          }
+                        : null,
+                    stocks: sortedStocks,
+                };
+            })
+            .sort((a, b) => b.avgMomentum - a.avgMomentum);
 
         return {
             status: "success",
             timestamp: new Date().toISOString(),
+            asOfDate: scanPayload?.asOfDate || null,
+            summary: {
+                totalIndustries: industries.length,
+                totalStocks: rawEntries.length,
+                abovePdh: totalAbovePdh,
+                belowPdl: totalBelowPdl,
+                nearPdh: totalNearPdh,
+                nearPdl: totalNearPdl,
+            },
             industries,
         };
     } catch (err) {
