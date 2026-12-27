@@ -22,9 +22,9 @@ export default function SectorRotationChart() {
     const [symbol, setSymbol] = useState(decodedSym);
 
     // Clean defaults on entry from Sector Rotation:
-    // Last day's 15m closing candle (yellow) + last FVG of last day + PDH/PDL all ON.
+    // Last day's 15m closing candle (yellow) + PDH/PDL ON; FVG (Last) OFF.
     const [showLast15m, setShowLast15m] = useState(true);
-    const [showLastFvg, setShowLastFvg] = useState(true);
+    const [showLastFvg, setShowLastFvg] = useState(false);
     const [showPdhPdl, setShowPdhPdl] = useState(true);
 
     useEffect(() => {
