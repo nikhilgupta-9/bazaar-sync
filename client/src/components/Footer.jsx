@@ -40,7 +40,6 @@ const ALGO_STRATEGIES = [
 const EQUITY_ANALYTICS = [
     { to: "/equity-data/sector-rotation", label: "Sector Rotation Tracker" },
     { to: "/equity-data/sector-performance", label: "Sector Performance Matrix" },
-    { to: "/equity-data/market-map", label: "Live Market Heatmap" },
     { to: "/equity-data/52-week-high-low", label: "52-Week High / Low Breakouts" },
     { to: "/equity-data/industry-momentum", label: "Industry Momentum Stocks" },
     { to: "/equity-data/most-active", label: "High Activity Options" },

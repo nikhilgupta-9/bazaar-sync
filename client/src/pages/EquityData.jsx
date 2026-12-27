@@ -1,7 +1,6 @@
 import React from "react";
-// pages/EquityData.jsx — Equity Data Hub Container supporting Market Map, 52W High/Low, Industry Momentum, and Most Active
+// pages/EquityData.jsx — Equity Data Hub Container supporting 52W High/Low, Industry Momentum, Most Active & Scanners
 import { useParams, Navigate } from "react-router-dom";
-import MarketMap from "./equity/MarketMap";
 import FiftyTwoWeekHighLow from "./equity/FiftyTwoWeekHighLow";
 import IndustryMomentum from "./equity/IndustryMomentum";
 import MostActive from "./equity/MostActive";
@@ -14,9 +13,9 @@ import MoneyFlow from "./equity/MoneyFlow";
 export default function EquityData() {
     const { tool } = useParams();
 
-    // Default redirect to market-map if no specific tool path or on root
+    // Default redirect to sector-performance if no specific tool path or on root
     if (!tool) {
-        return <Navigate to="/equity-data/market-map" replace />;
+        return <Navigate to="/equity-data/sector-performance" replace />;
     }
 
     // Future Heatmap renders full-bleed (no padded container) so its
@@ -31,7 +30,6 @@ export default function EquityData() {
             {/* Tool switching lives in the top nav's "Equity Data" dropdown — no duplicate tab bar here */}
 
             {/* Active Sub-Tool Rendering */}
-            {tool === "market-map" && <MarketMap />}
             {tool === "52-week-high-low" && <FiftyTwoWeekHighLow />}
             {tool === "industry-momentum" && <IndustryMomentum />}
             {tool === "most-active" && <MostActive />}
@@ -40,8 +38,8 @@ export default function EquityData() {
             {tool === "prev-day-low" && <PrevDayHighLow mode="low" />}
             {tool === "profit-hunter" && <ProfitHunter />}
             {tool === "money-flow" && <MoneyFlow />}
-            {!["market-map", "52-week-high-low", "industry-momentum", "most-active", "candlestick-scanner", "doji-scanner", "prev-day-high", "prev-day-low", "profit-hunter", "future-heatmap", "money-flow"].includes(tool) && (
-                <Navigate to="/equity-data/market-map" replace />
+            {!["52-week-high-low", "industry-momentum", "most-active", "candlestick-scanner", "doji-scanner", "prev-day-high", "prev-day-low", "profit-hunter", "future-heatmap", "money-flow"].includes(tool) && (
+                <Navigate to="/equity-data/sector-performance" replace />
             )}
         </div>
     );

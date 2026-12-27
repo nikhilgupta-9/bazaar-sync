@@ -13,7 +13,6 @@ import {
     FiCpu,
     FiRefreshCw,
     FiPieChart,
-    FiMap,
     FiTrendingUp,
     FiTrendingDown,
     FiGrid,
@@ -90,14 +89,6 @@ const EQUITY_DATA_LINKS = [
         badge: "HEATMAP",
         badgeColor: "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20",
         icon: FiPieChart,
-    },
-    {
-        to: "/equity-data/market-map",
-        label: "Market Map",
-        desc: "Treemap market cap visualization & movements",
-        badge: "MAP",
-        badgeColor: "bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/20",
-        icon: FiMap,
     },
     {
         to: "/equity-data/52-week-high-low",

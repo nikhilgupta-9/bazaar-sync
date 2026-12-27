@@ -1446,13 +1446,6 @@ export default function FiftyTwoWeekHighLow() {
                                 </Link>
                             )}
                             <Link
-                                to="/equity-data/market-map"
-                                onClick={() => setSelectedStock(null)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-fg hover:bg-surface-hover transition"
-                            >
-                                <FiTrendingUp size={13} /> Market Map
-                            </Link>
-                            <Link
                                 to={`/equity-data/sector-rotation/chart/${encodeURIComponent(selectedStock.symbol)}?label=${encodeURIComponent(selectedStock.symbol)}&from=52-week-high-low`}
                                 onClick={() => setSelectedStock(null)}
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-600 hover:text-white transition"
