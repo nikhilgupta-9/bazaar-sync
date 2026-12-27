@@ -73,6 +73,33 @@ const SIMULATOR_LINKS = [
     },
 ];
 
+const OPTION_RADAR_LINKS = [
+    {
+        to: "/option-chain/nifty",
+        label: "Option Chain",
+        desc: "Live strikes, OI buildup, PCR, IV & Greeks",
+        badge: "LIVE OI",
+        badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+        icon: FiBarChart2,
+    },
+    {
+        to: "/buyers-sellers/nifty",
+        label: "Buyers vs Sellers",
+        desc: "Call/Put writing battle & intraday OI flow",
+        badge: "FLOW",
+        badgeColor: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20",
+        icon: FiActivity,
+    },
+    {
+        to: "/expected-move",
+        label: "EPM (Expected Move)",
+        desc: "Implied straddle range & expected price band",
+        badge: "EPM",
+        badgeColor: "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20",
+        icon: FiTarget,
+    },
+];
+
 const EQUITY_DATA_LINKS = [
     {
         to: "/equity-data/sector-rotation",
@@ -167,17 +194,17 @@ const EQUITY_DATA_LINKS = [
 const links = [
     { dropdown: "strategy-builder", label: "Strategy Builder" },
     { dropdown: "simulator", label: "Option Backtesting" },
-    { to: "/option-chain", label: "Option Chain" },
-    { to: "/buyers-sellers", label: "Buyers vs Sellers" },
+    { dropdown: "option-radar", label: "Option Radar" },
     { to: "/paper-trade", label: "Paper Trade" },
     { to: "/historical-chart", label: "AI Chart" },
 ];
 
 // Professional dropdown with smooth hover intent, hitbox bridge, and fintech styling
-function NavDropdown({ label, basePath, items, widthClass = "w-80" }) {
+function NavDropdown({ label, basePath, basePaths, items, widthClass = "w-80" }) {
     const [open, setOpen] = useState(false);
     const location = useLocation();
-    const isActive = location.pathname.startsWith(basePath);
+    const paths = Array.isArray(basePaths) && basePaths.length ? basePaths : basePath ? [basePath] : [];
+    const isActive = paths.some((p) => location.pathname.startsWith(p));
     const timeoutRef = useRef(null);
 
     const handleMouseEnter = () => {
@@ -304,6 +331,17 @@ function StrategyBuilderMenu() {
 
 function SimulatorMenu() {
     return <NavDropdown label="Option Backtest" basePath="/simulator" items={SIMULATOR_LINKS} widthClass="w-80" />;
+}
+
+function OptionRadarMenu() {
+    return (
+        <NavDropdown
+            label="Option Radar"
+            basePaths={["/option-chain", "/buyers-sellers", "/expected-move"]}
+            items={OPTION_RADAR_LINKS}
+            widthClass="w-80"
+        />
+    );
 }
 
 function EquityDataMenu() {
@@ -505,6 +543,38 @@ export default function TopNav() {
                                             key={sub.to}
                                             to={sub.to}
                                             end={sub.end}
+                                            onClick={() => setMobileOpen(false)}
+                                            className={({ isActive }) =>
+                                                `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
+                                                    isActive
+                                                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ring-1 ring-emerald-500/30"
+                                                        : "hover:bg-gray-50 text-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
+                                                }`
+                                            }
+                                        >
+                                            <span className="flex items-center gap-2.5">
+                                                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                                                    {sub.icon && <sub.icon size={13} />}
+                                                </span>
+                                                <span>{sub.label}</span>
+                                            </span>
+                                            {sub.badge && (
+                                                <span className={`rounded px-1.5 py-0.5 text-[0.5625rem] font-extrabold uppercase border ${sub.badgeColor}`}>
+                                                    {sub.badge}
+                                                </span>
+                                            )}
+                                        </NavLink>
+                                    ))}
+                                </div>
+                            </div>
+                        ) : link.dropdown === "option-radar" ? (
+                            <div key="option-radar" className="border-t border-gray-100 py-2 dark:border-gray-800">
+                                <div className="px-2 py-1 text-[0.6875rem] font-black uppercase tracking-wider text-gray-400">Option Radar</div>
+                                <div className="flex flex-col gap-1 mt-1">
+                                    {OPTION_RADAR_LINKS.map((sub) => (
+                                        <NavLink
+                                            key={sub.to}
+                                            to={sub.to}
                                             onClick={() => setMobileOpen(false)}
                                             className={({ isActive }) =>
                                                 `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${

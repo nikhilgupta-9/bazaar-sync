@@ -28,7 +28,6 @@ const PRODUCTS = [
     { to: "/option-chain", label: "Live Option Chain Matrix", badge: "Realtime" },
     { to: "/paper-trade", label: "Virtual Paper Trading", badge: "₹1L Free Trial" },
     { to: "/historical-chart", label: "Historical Contract Charts", badge: "1-Min" },
-    { to: "/expected-move", label: "Expected Premium Move", badge: "IV-Based" },
 ];
 
 const ALGO_STRATEGIES = [
