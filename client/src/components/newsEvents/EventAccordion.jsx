@@ -1,4 +1,4 @@
-// EventAccordion.jsx — Smoothly expanding/collapsing accordion section for each event type.
+// EventAccordion.jsx — Standardized collapsible section using theme.css tokens.
 import React from "react";
 import { FiChevronDown } from "react-icons/fi";
 import DataTable from "./DataTable";
@@ -17,7 +17,7 @@ export default function EventAccordion({
     defaultSortDir,
 }) {
     return (
-        <section className="rounded-2xl border border-line bg-surface shadow-xs overflow-hidden transition-colors hover:border-line">
+        <section className="bs-card overflow-hidden transition-colors">
             <button
                 type="button"
                 onClick={onToggle}
@@ -26,15 +26,15 @@ export default function EventAccordion({
             >
                 <div className="flex min-w-0 items-center gap-3 sm:gap-4">
                     <div
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${gradient} shadow-md sm:h-12 sm:w-12`}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${gradient} shadow-md sm:h-11 sm:w-11`}
                     >
                         {Icon && <Icon size={18} className="sm:w-5 sm:h-5" />}
                     </div>
 
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-bold text-fg sm:text-base">{title}</h3>
-                            <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                            <h3 className="bs-card-title">{title}</h3>
+                            <span className="inline-flex items-center rounded-full border border-brand-border bg-brand-soft px-2.5 py-0.5 text-label font-mono font-bold tabular-nums text-brand-text">
                                 {count}
                             </span>
                         </div>
@@ -46,7 +46,7 @@ export default function EventAccordion({
 
                 <span
                     className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-surface-muted text-fg-muted transition-transform duration-300 ease-out ${
-                        isOpen ? "rotate-180 text-emerald-500 border-emerald-500/30" : ""
+                        isOpen ? "rotate-180 border-brand-border text-brand-text" : ""
                     }`}
                 >
                     <FiChevronDown size={16} />
@@ -60,7 +60,7 @@ export default function EventAccordion({
                     isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
                 }`}
             >
-                <div className={`overflow-hidden ${isOpen ? "border-t border-line/70" : "invisible"}`}>
+                <div className={`overflow-hidden ${isOpen ? "border-t border-line-subtle" : "invisible"}`}>
                     <DataTable
                         columns={columns}
                         rows={rows}

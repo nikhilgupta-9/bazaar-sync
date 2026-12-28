@@ -1,4 +1,4 @@
-// DataTable.jsx — Sortable responsive table with alternating row shading.
+// DataTable.jsx — Standardized sortable responsive table using theme.css tokens.
 import React, { useMemo, useState } from "react";
 import { FiArrowDown, FiArrowUp } from "react-icons/fi";
 
@@ -12,9 +12,9 @@ function SortIcon({ active, direction }) {
         );
     }
     return direction === "asc" ? (
-        <FiArrowUp size={12} className="text-emerald-500" />
+        <FiArrowUp size={12} className="text-brand-text" />
     ) : (
-        <FiArrowDown size={12} className="text-emerald-500" />
+        <FiArrowDown size={12} className="text-brand-text" />
     );
 }
 
@@ -49,7 +49,7 @@ export default function DataTable({
             if (va == null && vb == null) return 0;
             if (va == null) return 1;
             if (vb == null) return -1;
-            let cmp = 0;
+            let cmp;
             if (typeof va === "number" && typeof vb === "number") {
                 cmp = va - vb;
             } else if (va instanceof Date && vb instanceof Date) {
@@ -66,23 +66,23 @@ export default function DataTable({
     }
 
     return (
-        <div className="w-full overflow-x-auto">
-            <table className="w-full min-w-[680px] border-collapse text-left text-xs sm:text-sm">
+        <div className="bs-table-wrap">
+            <table className="bs-table min-w-[640px]">
                 <thead>
-                    <tr className="border-b border-line bg-surface-muted/90 text-[11px] font-bold uppercase tracking-wider text-fg-subtle">
+                    <tr>
                         {columns.map((col) => {
                             const isActive = sortKey === col.key;
                             return (
                                 <th
                                     key={col.key}
-                                    className={`px-3 py-3 sm:px-4 whitespace-nowrap ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.className || ""}`}
+                                    className={`bs-table-th px-3 py-3 first:pl-4 last:pr-4 sm:px-4 sm:first:pl-5 sm:last:pr-5 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.className || ""}`}
                                 >
                                     {col.sortable ? (
                                         <button
                                             type="button"
                                             onClick={() => handleSort(col)}
                                             className={`inline-flex items-center gap-1.5 uppercase tracking-wider transition hover:text-fg cursor-pointer ${
-                                                isActive ? "text-emerald-600 dark:text-emerald-400" : ""
+                                                isActive ? "text-brand-text" : ""
                                             }`}
                                         >
                                             <span>{col.label}</span>
@@ -96,16 +96,16 @@ export default function DataTable({
                         })}
                     </tr>
                 </thead>
-                <tbody className="divide-y divide-line/60">
+                <tbody>
                     {sortedRows.map((row, idx) => (
                         <tr
                             key={row._rowKey || `${idx}-${row.title || ""}`}
-                            className="bg-surface even:bg-surface-muted/45 hover:bg-emerald-500/[0.04] transition-colors"
+                            className="bs-table-tr"
                         >
                             {columns.map((col) => (
                                 <td
                                     key={col.key}
-                                    className={`px-3 py-3 sm:px-4 sm:py-3.5 align-middle ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.cellClassName || ""}`}
+                                    className={`px-3 py-3 first:pl-4 last:pr-4 sm:px-4 sm:py-3.5 sm:first:pl-5 sm:last:pr-5 align-middle ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.cellClassName || ""}`}
                                 >
                                     {col.render ? col.render(row) : row[col.key] ?? "—"}
                                 </td>

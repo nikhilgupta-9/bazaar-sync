@@ -8,6 +8,7 @@
 //     RSS event headlines + admin-managed `events` MySQL table rows.
 
 const nseHolidayService = require("./nseHolidayService");
+const corporateActionsService = require("./corporateActionsService");
 const { pool } = require("../config/db");
 
 const NEWS_FEEDS = [
@@ -386,34 +387,7 @@ async function loadEventCalendar() {
 }
 
 async function getEventCalendar({ force = false } = {}) {
-    if (!force && calendarCache.payload && Date.now() - calendarCache.at < CALENDAR_TTL_MS) {
-        return calendarCache.payload;
-    }
-    if (!force && calendarCache.payload) {
-        if (!calendarInflight) {
-            calendarInflight = loadEventCalendar()
-                .then((p) => {
-                    calendarCache = { at: Date.now(), payload: p };
-                    return p;
-                })
-                .catch(() => calendarCache.payload)
-                .finally(() => {
-                    calendarInflight = null;
-                });
-        }
-        return calendarCache.payload;
-    }
-    if (!calendarInflight) {
-        calendarInflight = loadEventCalendar()
-            .then((p) => {
-                calendarCache = { at: Date.now(), payload: p };
-                return p;
-            })
-            .finally(() => {
-                calendarInflight = null;
-            });
-    }
-    return calendarInflight;
+    return corporateActionsService.getCorporateCalendar({ force });
 }
 
 module.exports = {

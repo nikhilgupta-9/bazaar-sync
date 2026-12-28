@@ -2,93 +2,11 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ------------------------------------------------------------------------
-   Bazaar Sync UI tokens — the rules live in .claude/skills/bazaar-ui/rules.md.
-   Semantic colours switch with the `.dark` class on <html>, so one class
-   (bg-surface, text-fg-muted, border-line …) replaces a light + dark: pair.
-   Values are the ones the app already used most (see rules.md §3).
-   ------------------------------------------------------------------------ */
-:root {
-  --bs-page: #f8f9fb;
-  --bs-surface: #ffffff;
-  --bs-surface-muted: #f9fafb;   /* gray-50  — table headers, inset panels */
-  --bs-surface-raised: #f3f4f6;  /* gray-100 — pills, inputs, segmented controls */
-  --bs-surface-hover: #f3f4f6;
-  --bs-line: #e5e7eb;            /* gray-200 */
-  --bs-fg: #111827;              /* gray-900 */
-  --bs-fg-muted: #6b7280;        /* gray-500 */
-  --bs-fg-subtle: #9ca3af;       /* gray-400 */
-  --bs-up: #07b36a;              /* brighter brand emerald-600 */
-  --bs-down: #e11d48;            /* rose-600 */
-}
-.dark {
-  --bs-page: #0b1420;
-  --bs-surface: #0b1420;
-  --bs-surface-muted: #070e17;
-  --bs-surface-raised: #121c2b;
-  --bs-surface-hover: #18263a;
-  --bs-line: rgb(255 255 255 / 0.1);
-  --bs-fg: #f3f4f6;
-  --bs-fg-muted: #9ca3af;
-  --bs-fg-subtle: #6b7280;
-  --bs-up: #2ee08e;              /* brighter dark emerald-400 */
-  --bs-down: #fb7185;            /* rose-400 */
-}
-/* "Ocean" — a teal-tinted variant of dark mode (ThemeContext.jsx applies
-   both `.dark` and this attribute together, never this alone), so every
-   `dark:` Tailwind utility across the app keeps working unchanged. This
-   block only retints the token-based surfaces (bg-surface, text-fg, …) —
-   components still written with literal `dark:bg-[#0b1420]`-style colours
-   instead of the tokens won't pick up the teal tint. That's a known,
-   honest partial: a full reskin would mean migrating every such literal to
-   the token classes first (see .claude/skills/bazaar-ui/rules.md §3).
-   Checked against stockmojo.in's own Ocean theme is NOT something this was
-   screenshot-matched to (no browser tool in this environment) — the teal
-   palette here is our own interpretation of "a cooler dark theme", not a
-   pixel copy. */
-.dark[data-theme="ocean"] {
-  --bs-page: #061a1f;
-  --bs-surface: #071f26;
-  --bs-surface-muted: #04161a;
-  --bs-surface-raised: #0d2a32;
-  --bs-surface-hover: #113640;
-  --bs-line: rgb(94 234 212 / 0.14); /* teal-300 @ low opacity */
-  --bs-fg: #e6fbfa;
-  --bs-fg-muted: #7dd3c7;            /* teal-300ish */
-  --bs-fg-subtle: #4f8f88;
-  --bs-up: #2dd4bf;                  /* teal-400 */
-  --bs-down: #fb7185;                /* rose-400, unchanged — never retint the loss colour */
-}
-@theme inline {
-  --font-sans: var(--sans);
-  --color-page: var(--bs-page);
-  --color-surface: var(--bs-surface);
-  --color-surface-muted: var(--bs-surface-muted);
-  --color-surface-raised: var(--bs-surface-raised);
-  --color-surface-hover: var(--bs-surface-hover);
-  --color-line: var(--bs-line);
-  --color-fg: var(--bs-fg);
-  --color-fg-muted: var(--bs-fg-muted);
-  --color-fg-subtle: var(--bs-fg-subtle);
-  --color-up: var(--bs-up);
-  --color-down: var(--bs-down);
-}
-/* The two small sizes the app needs below text-xs (12px). Nothing goes under 10px.
-   In rem, not px — Tailwind's own text-xs/text-sm/etc. are rem-based, which is
-   what lets the big-screen (institute display) media queries below scale the
-   whole site by bumping html's root font-size. A px value here would stay
-   pixel-fixed no matter how large the screen is, which is exactly what made
-   every text-micro/text-label badge across the app look too small on a huge
-   display even though the rest of the text scaled correctly. */
-@theme {
-  --text-micro: 0.625rem;       /* 10px at the default 16px root */
-  --text-micro--line-height: 0.875rem;
-  --text-label: 0.6875rem;      /* 11px at the default 16px root */
-  --text-label--line-height: 1rem;
-}
+/* Single source of truth for colors, fonts, fluid responsive sizes, tabs,
+   boxes, chips, inputs, badges, and tables across Light, Ocean, and Dark. */
+@import "./styles/theme.css";
 
-/* Horizontally scrollable pill rows: keep them swipeable but hide the bar.
-   (no-scrollbar / scrollbar-none were already used across pages but never defined.) */
+/* Horizontally scrollable pill rows: keep them swipeable but hide the bar. */
 @utility scrollbar-none {
   scrollbar-width: none;
   &::-webkit-scrollbar {
@@ -129,161 +47,27 @@
     border-radius: 9999px;
   }
   &::-webkit-scrollbar-thumb:hover {
-    background-color: rgb(16 185 129 / 0.65);
+    background-color: var(--bs-brand);
   }
 }
 
-:root {
-  --sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color-scheme: light;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  /* Brand Emerald Green Palette (slightly brighter across the entire site) */
-  --color-emerald-50: #e8fff3;
-  --color-emerald-100: #c8fbe2;
-  --color-emerald-200: #96f5c7;
-  --color-emerald-300: #5ceca9;
-  --color-emerald-400: #2ee08e;
-  --color-emerald-500: #12cc75;
-  --color-emerald-600: #07b36a;
-  --color-emerald-700: #059658;
-  --color-emerald-800: #067a48;
-  --color-emerald-900: #065e38;
-}
-
-html {
-  font-family: var(--sans);
-  background-color: #f8f9fb;
-  color: #111827;
-  color-scheme: light;
-  overflow-x: clip;
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-}
-
-/* Ultra-large classroom / 150-inch institute LED-wall & projector scaling:
-   Keeps standard laptops/desktops crisp at 100%, then scales cleanly up for
-   2K/QHD, 4K TV/projector, and 5K/8K institute walls so every label stays sharp. */
-@media (min-width: 2560px) {
-  html {
-    font-size: 17px; /* 106.25% — crisp across QHD & wide walls */
-  }
-}
-@media (min-width: 3840px) {
-  html {
-    font-size: 19px; /* 118.75% — sharp 4K / 150" classroom readability */
-  }
-}
-@media (min-width: 5120px) {
-  html {
-    font-size: 21px; /* 131.25% — 5K / 8K LED wall upper bound */
-  }
-}
-
-html.dark {
-  background-color: #0b1420;
-  color: #f3f4f6;
-  color-scheme: dark;
-}
-
-html.dark[data-theme="ocean"] {
-  background-color: #061a1f;
-  color: #e6fbfa;
-  color-scheme: dark;
-}
-
-body {
-  margin: 0;
-  font-family: var(--sans);
-  background-color: transparent;
-  color: inherit;
-  min-height: 100dvh;
-  overflow-x: clip;
-}
-
-#root {
-  min-height: 100vh;
-}
-
-/* tabular figures for price/OI columns so digits align.
-   Inter for the digits themselves too (matches stockmojo.in's own font,
-   confirmed from its real built CSS, 2026-12-20 — same font for text and
-   numbers) — tabular-nums already marks every numeric column site-wide
-   (price/OI/strike/Greeks/etc.), so this one rule covers all of them
-   without touching each call site. */
+/* Tabular figures for price/OI columns so digits align. */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--bs-font-sans);
 }
 
 /* Primary UI / TradingView header & popup font stack (Inter site-wide) */
 .font-tv {
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Trebuchet MS", Ubuntu, sans-serif;
+  font-family: var(--bs-font-sans);
   font-feature-settings: "tnum" on, "lnum" on;
-}
-
-:root {
-  --tv-tb-bg: #ffffff;
-  --tv-tb-text: #111827;
-  --tv-tb-text-muted: #6b7280;
-  --tv-tb-hover: #f3f4f6;
-  --tv-tb-active-bg: rgba(7, 179, 106, 0.12);
-  --tv-tb-active-text: #059658;
-  --tv-tb-divider: #e5e7eb;
-  --tv-tb-border: #e5e7eb;
-  --tv-tb-popup-bg: #ffffff;
-  --tv-tb-popup-hover: #f3f4f6;
-  --tv-tb-popup-active: #059658;
-  --tv-tb-popup-active-bg: rgba(7, 179, 106, 0.12);
-  --tv-tb-popup-shadow: 0 4px 16px rgba(17, 24, 39, 0.12);
-  --tv-accent-solid: #07b36a;
-  --tv-accent-hover: #059658;
-}
-
-.dark {
-  --tv-tb-bg: #0b1420;
-  --tv-tb-text: #f3f4f6;
-  --tv-tb-text-muted: #9ca3af;
-  --tv-tb-hover: #18263a;
-  --tv-tb-active-bg: rgba(46, 224, 142, 0.16);
-  --tv-tb-active-text: #2ee08e;
-  --tv-tb-divider: rgba(255, 255, 255, 0.1);
-  --tv-tb-border: rgba(255, 255, 255, 0.1);
-  --tv-tb-popup-bg: #121c2b;
-  --tv-tb-popup-hover: #18263a;
-  --tv-tb-popup-active: #2ee08e;
-  --tv-tb-popup-active-bg: rgba(46, 224, 142, 0.18);
-  --tv-tb-popup-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
-  --tv-accent-solid: #07b36a;
-  --tv-accent-hover: #059658;
-}
-
-.dark[data-theme="ocean"] {
-  --tv-tb-bg: #071f26;
-  --tv-tb-text: #e6fbfa;
-  --tv-tb-text-muted: #7dd3c7;
-  --tv-tb-hover: #113640;
-  --tv-tb-active-bg: rgba(45, 212, 191, 0.18);
-  --tv-tb-active-text: #2dd4bf;
-  --tv-tb-divider: rgba(94, 234, 212, 0.14);
-  --tv-tb-border: rgba(94, 234, 212, 0.14);
-  --tv-tb-popup-bg: #0d2a32;
-  --tv-tb-popup-hover: #113640;
-  --tv-tb-popup-active: #2dd4bf;
-  --tv-tb-popup-active-bg: rgba(45, 212, 191, 0.2);
-  --tv-tb-popup-shadow: 0 8px 24px rgba(2, 12, 16, 0.62);
-  --tv-accent-solid: #0d9488;
-  --tv-accent-hover: #0f766e;
 }
 
 .tv-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
+  min-height: 30px;
   border-radius: 4px;
   color: var(--tv-tb-text);
   background: transparent;
@@ -321,10 +105,9 @@ body {
 }
 
 .tv-tb-compact .tv-btn {
-  height: 26px;
+  min-height: 26px;
   min-width: 24px;
-  padding-left: 4px;
-  padding-right: 4px;
+  padding-inline: 4px;
 }
 
 .tv-popup {
@@ -354,17 +137,17 @@ body {
 }
 
 /* Shared body/UI text size for dense pages (option chain table, badges,
-   labels, prose copy) — scales smoothly across viewports. */
+   labels, prose copy) — rem-based so it scales smoothly across viewports & 2K/4K. */
 .text-chain {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 @media (min-width: 640px) {
   .text-chain {
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
 }
 @media (min-width: 1024px) {
   .text-chain {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 }

@@ -283,7 +283,7 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
 
             {open && (
                 <div
-                    className={`absolute left-0 top-[calc(100%+4px)] z-50 ${widthClass} rounded-2xl border border-gray-200/90 bg-white/95 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.15)] backdrop-blur-xl dark:border-slate-800/90 dark:bg-[#0b1220]/95 dark:shadow-[0_25px_60px_rgba(0,0,0,0.55)] ring-1 ring-black/5 dark:ring-white/10 transition-all duration-200 animate-in fade-in zoom-in-95`}
+                    className={`absolute left-0 top-[calc(100%+4px)] z-50 ${widthClass} rounded-2xl border border-line bg-surface-overlay p-1.5 shadow-[var(--bs-shadow-lg)] backdrop-blur-xl ring-1 ring-line-subtle transition-all duration-200 animate-in fade-in zoom-in-95`}
                 >
                     <div className="flex flex-col gap-1">
                         {items.map((link) => (
@@ -297,12 +297,12 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
                                     return `group flex items-center gap-3 rounded-xl transition-all ${link.icon ? "p-2.5" : "px-3 py-2"} ${
                                         active
                                             ? "bg-emerald-50 text-emerald-900 font-bold dark:bg-emerald-950/60 dark:text-emerald-200 ring-1 ring-emerald-500/30"
-                                            : "hover:bg-gray-50 text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
+                                            : "hover:bg-surface-hover text-fg-secondary hover:text-fg"
                                     }`;
                                 }}
                             >
                                 {link.icon && (
-                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-700 group-hover:scale-105 group-hover:bg-emerald-100 group-hover:text-emerald-700 dark:bg-slate-800 dark:text-gray-300 dark:group-hover:bg-emerald-900/60 dark:group-hover:text-emerald-300 transition-all">
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-raised text-fg-secondary group-hover:scale-105 group-hover:bg-emerald-100 group-hover:text-emerald-700 dark:group-hover:bg-emerald-900/60 dark:group-hover:text-emerald-300 transition-all">
                                         <link.icon size={14} />
                                     </span>
                                 )}
@@ -313,9 +313,9 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
                                         </span>
                                         {link.badge && (
                                             <span
-                                                className={`rounded px-1.5 py-0.5 text-[0.5625rem] font-extrabold tracking-wider uppercase border shrink-0 ${
+                                                className={`rounded px-1.5 py-0.5 text-micro font-extrabold tracking-wider uppercase border shrink-0 ${
                                                     link.badgeColor ||
-                                                    "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300 border-gray-200 dark:border-gray-700"
+                                                    "bg-surface-raised text-fg-muted border-line"
                                                 }`}
                                             >
                                                 {link.badge}

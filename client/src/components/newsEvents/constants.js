@@ -54,9 +54,9 @@ export const EVENT_TYPES = [
         shortLabel: "Results",
         subtitle: "Quarterly & annual financial earnings announcements",
         icon: FiBarChart2,
-        dot: "bg-slate-300",
-        gradient: "from-white to-slate-300 text-slate-900 border border-slate-300/60",
-        badgeTint: "border-slate-400/40 bg-slate-500/12 text-slate-700 dark:text-slate-200",
+        dot: "bg-gray-400",
+        gradient: "from-gray-200 to-gray-400 text-gray-900 border border-gray-300/60",
+        badgeTint: "border-gray-400/40 bg-gray-500/12 text-gray-700 dark:text-gray-200",
     },
     {
         key: "buyback",
@@ -75,7 +75,7 @@ export const EVENT_TYPES = [
         subtitle: "Interim, final & special cash dividend declarations",
         icon: FiDollarSign,
         dot: "bg-emerald-400",
-        gradient: "from-emerald-500 to-green-600 text-white",
+        gradient: "from-emerald-500 to-teal-600 text-white",
         badgeTint: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
     },
     {

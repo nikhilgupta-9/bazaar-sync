@@ -126,7 +126,7 @@ export default function Footer() {
                         </div>
                         <div className="min-w-0">
                             <div className="text-xs font-bold text-fg leading-snug">Real-Time NSE Stream</div>
-                            <div className="text-[11px] text-fg-muted leading-snug">Live ticks &amp; option Greeks</div>
+                            <div className="text-label text-fg-muted leading-snug">Live ticks &amp; option Greeks</div>
                         </div>
                     </div>
 
@@ -136,7 +136,7 @@ export default function Footer() {
                         </div>
                         <div className="min-w-0">
                             <div className="text-xs font-bold text-fg leading-snug">0-Latency Backtesting</div>
-                            <div className="text-[11px] text-fg-muted leading-snug">Historical minute replay</div>
+                            <div className="text-label text-fg-muted leading-snug">Historical minute replay</div>
                         </div>
                     </div>
 
@@ -146,7 +146,7 @@ export default function Footer() {
                         </div>
                         <div className="min-w-0">
                             <div className="text-xs font-bold text-fg leading-snug">Risk-Free Paper Trading</div>
-                            <div className="text-[11px] text-fg-muted leading-snug">Live forward execution</div>
+                            <div className="text-label text-fg-muted leading-snug">Live forward execution</div>
                         </div>
                     </div>
 
@@ -156,7 +156,7 @@ export default function Footer() {
                         </div>
                         <div className="min-w-0">
                             <div className="text-xs font-bold text-fg leading-snug">Indian Market Focus</div>
-                            <div className="text-[11px] text-fg-muted leading-snug">NIFTY, BANKNIFTY &amp; 200+ F&amp;O</div>
+                            <div className="text-label text-fg-muted leading-snug">NIFTY, BANKNIFTY &amp; 200+ F&amp;O</div>
                         </div>
                     </div>
                 </div>
@@ -172,7 +172,7 @@ export default function Footer() {
                             Bazaar Sync is India&apos;s premier options analytics, strategy building, and tick-by-tick backtesting platform. Designed for retail and institutional traders to simulate, analyze, and master derivatives markets with precision.
                         </p>
 
-                        <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                        <div className="pt-1 flex flex-wrap items-center gap-2 text-label">
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 font-semibold text-up">
                                 <span>🇮🇳</span> Made with precision in India
                             </span>
@@ -184,7 +184,7 @@ export default function Footer() {
 
                     {/* Column 2: Products */}
                     <div className="col-span-2 sm:col-span-1">
-                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-fg mb-3">
+                        <h3 className="text-label font-bold uppercase tracking-wider text-fg mb-3">
                             Derivatives Tools
                         </h3>
                         <ul className="space-y-2 text-xs">
@@ -196,7 +196,7 @@ export default function Footer() {
                                     >
                                         <span className="leading-snug">{p.label}</span>
                                         {p.badge && (
-                                            <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-up border border-emerald-500/25 group-hover:bg-emerald-600 group-hover:text-white transition">
+                                            <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/10 px-1.5 py-0.5 text-micro font-bold text-up border border-emerald-500/25 group-hover:bg-emerald-600 group-hover:text-white transition">
                                                 {p.badge}
                                             </span>
                                         )}
@@ -217,7 +217,7 @@ export default function Footer() {
                                             className={`transition-transform ${algoMenuOpen ? "rotate-180 text-up" : "text-fg-subtle"}`}
                                         />
                                     </span>
-                                    <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-up border border-emerald-500/25">
+                                    <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/10 px-1.5 py-0.5 text-micro font-bold text-up border border-emerald-500/25">
                                         {ALGO_STRATEGIES.length} Algos
                                     </span>
                                 </button>
@@ -228,10 +228,10 @@ export default function Footer() {
                                                 <Link
                                                     to={a.to}
                                                     onClick={() => setAlgoMenuOpen(false)}
-                                                    className="group flex items-center justify-between gap-2 text-[11px] text-fg-muted hover:text-up font-medium transition"
+                                                    className="group flex items-center justify-between gap-2 text-label text-fg-muted hover:text-up font-medium transition"
                                                 >
                                                     <span className="leading-snug">{a.label}</span>
-                                                    <span className="shrink-0 whitespace-nowrap rounded bg-surface-raised px-1.5 py-0.5 text-[9.5px] font-bold text-fg-muted border border-line group-hover:border-emerald-500/40 group-hover:text-up transition">
+                                                    <span className="shrink-0 whitespace-nowrap rounded bg-surface-raised px-1.5 py-0.5 text-micro font-bold text-fg-muted border border-line group-hover:border-emerald-500/40 group-hover:text-up transition">
                                                         {a.badge}
                                                     </span>
                                                 </Link>
@@ -245,7 +245,7 @@ export default function Footer() {
 
                     {/* Column 3: Equity Analytics */}
                     <div className="col-span-1">
-                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-fg mb-3">
+                        <h3 className="text-label font-bold uppercase tracking-wider text-fg mb-3">
                             Market Analytics
                         </h3>
                         <ul className="space-y-2 text-xs">
@@ -264,7 +264,7 @@ export default function Footer() {
 
                     {/* Column 4: Platform & Legal */}
                     <div className="col-span-1">
-                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-fg mb-3">
+                        <h3 className="text-label font-bold uppercase tracking-wider text-fg mb-3">
                             Platform &amp; Legal
                         </h3>
                         <ul className="space-y-2 text-xs">
@@ -283,7 +283,7 @@ export default function Footer() {
                 </div>
 
                 {/* Bottom Bar with Copyright, Creator Credits and Social Connect */}
-                <div className="mt-7 flex flex-col items-center justify-between gap-3 border-t border-line pt-4 text-[11px] text-fg-muted sm:flex-row">
+                <div className="mt-7 flex flex-col items-center justify-between gap-3 border-t border-line pt-4 text-label text-fg-muted sm:flex-row">
                     <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2.5 text-center sm:text-left font-medium">
                         <span>
                             {copyrightText || `© ${new Date().getFullYear()} Bazaar Sync Technologies. All rights reserved.`}

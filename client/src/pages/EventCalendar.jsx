@@ -1,6 +1,6 @@
-// pages/EventCalendar.jsx — Footer "Event Calendar" route, opens unified dashboard on Events Calendar tab.
-import MarketNewsEvents from "../components/newsEvents/MarketNewsEvents";
+// pages/EventCalendar.jsx — Dedicated clean Corporate Actions & Results Calendar page.
+import EventsCalendarView from "../components/newsEvents/EventsCalendarView";
 
 export default function EventCalendar() {
-    return <MarketNewsEvents defaultTab="events" />;
+    return <EventsCalendarView />;
 }

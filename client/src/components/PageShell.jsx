@@ -12,7 +12,7 @@ import React from "react";
 // page gets the same width for free instead of picking its own.
 export default function PageShell({ children, className = "" }) {
     return (
-        <div className={`mx-auto w-full max-w-5xl px-6 py-12 sm:py-16 ${className}`}>
+        <div className={`bs-page-prose ${className}`}>
             {children}
         </div>
     );

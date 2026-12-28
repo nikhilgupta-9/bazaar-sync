@@ -53,7 +53,7 @@ function StatusPill({ status }) {
                 : "border-line bg-surface-raised text-fg-subtle";
     return (
         <span
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide whitespace-nowrap ${toneCls}`}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-micro font-bold uppercase tracking-wide whitespace-nowrap ${toneCls}`}
         >
             {status.tone === "emerald" && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
             {status.label}
@@ -73,13 +73,13 @@ function buildColumnsForType(typeKey, todayStart) {
                     const sym = r.symbol || extractTickerInfo(r.title)?.ticker || "IDX";
                     const exchange = sym === "SENSEX" || sym === "BANKEX" ? "BSE" : "NSE";
                     return (
-                        <div className="flex items-center gap-2.5 min-w-[200px]">
-                            <span className="inline-flex shrink-0 items-center rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                        <div className="flex items-center gap-2.5 min-w-[150px] lg:min-w-[200px]">
+                            <span className="inline-flex shrink-0 items-center rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-micro font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300">
                                 {exchange}
                             </span>
                             <div className="min-w-0">
                                 <div className="font-bold text-fg leading-tight">{r.title}</div>
-                                <div className="text-[11px] text-fg-muted truncate">{r.description}</div>
+                                <div className="text-label text-fg-muted truncate">{r.description}</div>
                             </div>
                         </div>
                     );
@@ -94,7 +94,7 @@ function buildColumnsForType(typeKey, todayStart) {
                     const isMonthly = /monthly/i.test(r.title);
                     return (
                         <span
-                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-micro font-bold whitespace-nowrap ${
                                 isMonthly
                                     ? "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300"
                                     : "border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300"
@@ -113,7 +113,7 @@ function buildColumnsForType(typeKey, todayStart) {
                 render: (r) => (
                     <div className="whitespace-nowrap">
                         <div className="font-mono font-semibold text-fg tabular-nums">{formatDisplayDate(r._date)}</div>
-                        <div className="text-[11px] text-fg-subtle">{r._date.toLocaleDateString("en-IN", { weekday: "long" })}</div>
+                        <div className="text-label text-fg-subtle">{r._date.toLocaleDateString("en-IN", { weekday: "long" })}</div>
                     </div>
                 ),
             },
@@ -149,7 +149,7 @@ function buildColumnsForType(typeKey, todayStart) {
                     r.symbol ? (
                         <Link
                             to={`/option-chain/${encodeURIComponent(r.symbol.toLowerCase())}`}
-                            className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 transition hover:bg-emerald-600 hover:text-white whitespace-nowrap"
+                            className="inline-flex items-center gap-1 rounded-full border border-brand-border bg-brand-soft px-2.5 py-1 text-label font-bold text-brand-text transition hover:bg-brand hover:text-white whitespace-nowrap"
                         >
                             <span>Chain</span>
                             <FiExternalLink size={10} />
@@ -169,13 +169,13 @@ function buildColumnsForType(typeKey, todayStart) {
                 sortable: true,
                 sortValue: (r) => r.title,
                 render: (r) => (
-                    <div className="flex items-center gap-2.5 min-w-[220px]">
-                        <span className="inline-flex shrink-0 items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-mono font-bold text-amber-700 dark:text-amber-300">
+                    <div className="flex items-center gap-2.5 min-w-[160px] lg:min-w-[220px]">
+                        <span className="inline-flex shrink-0 items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-micro font-mono tabular-nums font-bold text-amber-700 dark:text-amber-300">
                             NSE/BSE
                         </span>
                         <div className="min-w-0">
                             <div className="font-bold text-fg leading-tight">{r.title.replace(/^Market Holiday\s*[—–-]\s*/i, "")}</div>
-                            <div className="text-[11px] text-fg-muted truncate">{r.description}</div>
+                            <div className="text-label text-fg-muted truncate">{r.description}</div>
                         </div>
                     </div>
                 ),
@@ -236,14 +236,14 @@ function buildColumnsForType(typeKey, todayStart) {
                     : "border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300";
                 const heading = isMacro ? r.title : extractCompanyLabel(r.title);
                 return (
-                    <div className="flex items-start gap-2.5 min-w-[240px] max-w-[460px]">
-                        <span className={`mt-0.5 inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[10px] font-mono font-bold ${tagCls}`}>
+                    <div className="flex items-start gap-2.5 min-w-[180px] max-w-[460px] lg:min-w-[240px]">
+                        <span className={`mt-0.5 inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-micro font-mono tabular-nums font-bold ${tagCls}`}>
                             {tk?.ticker || exch}
                         </span>
                         <div className="min-w-0">
                             <div className="font-bold text-fg leading-snug line-clamp-2">{isMacro ? heading : r.title}</div>
                             {r.description && (
-                                <div className="mt-0.5 text-[11px] text-fg-muted truncate">{r.description}</div>
+                                <div className="mt-0.5 text-label text-fg-muted truncate">{r.description}</div>
                             )}
                         </div>
                     </div>
@@ -258,7 +258,7 @@ function buildColumnsForType(typeKey, todayStart) {
             render: (r) => (
                 <div className="whitespace-nowrap">
                     <div className="font-mono font-semibold text-fg tabular-nums">{formatDisplayDate(r._date)}</div>
-                    <div className="text-[11px] text-fg-subtle">{r._date.toLocaleDateString("en-IN", { weekday: "short" })}</div>
+                    <div className="text-label text-fg-subtle">{r._date.toLocaleDateString("en-IN", { weekday: "short" })}</div>
                 </div>
             ),
         },
@@ -268,7 +268,7 @@ function buildColumnsForType(typeKey, todayStart) {
             sortable: true,
             sortValue: (r) => r.source || "",
             render: (r) => (
-                <span className="inline-flex rounded-full border border-line bg-surface-raised px-2.5 py-0.5 text-[11px] font-medium text-fg-muted whitespace-nowrap">
+                <span className="inline-flex rounded-full border border-line bg-surface-raised px-2.5 py-0.5 text-label font-medium text-fg-muted whitespace-nowrap">
                     {r.source || "Market Feed"}
                 </span>
             ),
@@ -292,7 +292,7 @@ function buildColumnsForType(typeKey, todayStart) {
                         href={r.link}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-bold text-cyan-700 dark:text-cyan-300 transition hover:bg-cyan-600 hover:text-white whitespace-nowrap"
+                        className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-label font-bold text-cyan-700 dark:text-cyan-300 transition hover:bg-cyan-600 hover:text-white whitespace-nowrap"
                     >
                         <span>Source</span>
                         <FiExternalLink size={10} />
@@ -388,8 +388,12 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
     }, [loadNews, loadCalendar]);
 
     const handleTabChange = (nextKey) => {
+        if (nextKey === "events") {
+            navigate("/event-calendar");
+            return;
+        }
         setActiveTab(nextKey);
-        navigate(nextKey === "events" ? "/event-calendar" : "/news", { replace: true });
+        navigate("/news", { replace: true });
     };
 
     const toggleAlert = (key) => {
@@ -519,29 +523,23 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
     );
 
     return (
-        <div className="w-full px-3 py-4 sm:px-6 sm:py-6 lg:px-8 xl:px-10">
-            <div className="space-y-4 sm:space-y-6 pb-12">
+        <div className="bs-page-wide">
+            <div className="bs-stack pb-12">
                 {/* ───────────────── HEADER ───────────────── */}
                 <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                        <h1 className="text-xl font-extrabold tracking-tight text-fg sm:text-2xl lg:text-3xl">
+                        <h1 className="bs-title">
                             Market News &amp; Events
                         </h1>
-                        <p className="mt-1 text-xs text-fg-muted sm:text-sm">
+                        <p className="bs-subtitle mt-1">
                             Real-time Indian market headlines, NSE/BSE F&amp;O expiries, corporate actions &amp; RBI macro calendar.
                         </p>
                     </div>
 
                     <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
                         {/* Membership status badge */}
-                        <span
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider ${
-                                isPro
-                                    ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
-                                    : "border-line bg-surface-raised text-fg-muted"
-                            }`}
-                        >
-                            <span className={`h-1.5 w-1.5 rounded-full ${isPro ? "bg-emerald-400" : "bg-fg-subtle"}`} />
+                        <span className={isPro ? "bs-badge bs-badge-brand uppercase" : "bs-badge uppercase"}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${isPro ? "bg-brand" : "bg-fg-subtle"}`} />
                             {isPro ? "Pro Member" : "Free Tier"}
                         </span>
 
@@ -552,9 +550,9 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                             disabled={isRefreshing}
                             title="Refresh live feed"
                             aria-label="Refresh live feed"
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-xs font-semibold text-fg-muted transition hover:border-emerald-500/40 hover:bg-surface-hover hover:text-fg disabled:opacity-50 cursor-pointer"
+                            className="bs-btn-secondary"
                         >
-                            <FiRefreshCw size={14} className={isRefreshing ? "animate-spin text-emerald-500" : ""} />
+                            <FiRefreshCw size={14} className={isRefreshing ? "animate-spin text-brand-text" : ""} />
                             <span>Refresh</span>
                         </button>
                     </div>
@@ -565,8 +563,8 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                     <TabSwitcher tabs={tabsWithCounts} activeTab={activeTab} onChange={handleTabChange} />
 
                     {newsUpdatedAt && activeTab === "news" && (
-                        <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 sm:self-auto">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="bs-badge bs-badge-brand self-start sm:self-auto text-label font-medium">
+                            <span className="h-1.5 w-1.5 rounded-full bg-brand animate-pulse" />
                             Live · Updated {formatRelativeTime(new Date(newsUpdatedAt))}
                         </span>
                     )}
@@ -574,9 +572,9 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
 
                 {/* ───────────────── TAB 1: LIVE NEWS ───────────────── */}
                 {activeTab === "news" && (
-                    <div key="tab-news" className="space-y-5 animate-[fadeIn_220ms_ease-out]">
+                    <div key="tab-news" className="bs-stack animate-[fadeIn_220ms_ease-out]">
                         {/* Hero banner card */}
-                        <section className="rounded-2xl border border-line bg-gradient-to-br from-surface via-surface to-emerald-500/[0.06] p-4 sm:p-6 shadow-sm">
+                        <section className="bs-hero-card">
                             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                                 <div className="flex items-start gap-3 sm:gap-4">
                                     <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-cyan-500 text-white shadow-lg shadow-emerald-500/20">
@@ -584,12 +582,12 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                     </div>
                                     <div className="min-w-0">
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <h2 className="text-base font-extrabold text-fg sm:text-xl">Live Market News</h2>
-                                            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                                            <h2 className="bs-section-title">Live Market News</h2>
+                                            <span className="bs-badge bs-badge-brand uppercase">
                                                 {newsRows.length} Headlines
                                             </span>
                                         </div>
-                                        <p className="mt-1 text-xs text-fg-muted sm:text-sm">
+                                        <p className="bs-subtitle mt-1">
                                             Aggregated real-time headlines from {newsSources.length > 0 ? newsSources.join(", ") : "top Indian financial feeds"}.
                                         </p>
                                     </div>
@@ -599,28 +597,22 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                 <div
                                     id="alerts"
                                     ref={alertsPanelRef}
-                                    className={`w-full rounded-2xl border bg-surface-muted/85 p-3 sm:p-3.5 lg:w-auto lg:max-w-lg transition-all duration-300 ${
+                                    className={`bs-card-muted w-full p-3 sm:p-3.5 lg:w-auto lg:max-w-lg transition-all duration-300 ${
                                         alertsHighlight
-                                            ? "border-emerald-400 ring-2 ring-emerald-500/35 shadow-lg shadow-emerald-500/10"
-                                            : "border-line"
+                                            ? "border-brand ring-2 ring-brand/30 shadow-md"
+                                            : ""
                                     }`}
                                 >
                                     <div className="flex items-center justify-between gap-3">
-                                        <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-fg-subtle">
-                                            <FiBell size={12} className={alertStatusLabel === "All Off" ? "text-fg-subtle" : "text-emerald-400"} />
+                                        <div className="flex items-center gap-1.5 text-label font-extrabold uppercase tracking-wider text-fg-subtle">
+                                            <FiBell size={12} className={alertStatusLabel === "All Off" ? "text-fg-subtle" : "text-brand-text"} />
                                             <span>NEWS ALERTS</span>
                                         </div>
-                                        <span
-                                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                                                alertStatusLabel === "All Off"
-                                                    ? "border-line bg-surface text-fg-subtle"
-                                                    : "border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                            }`}
-                                        >
+                                        <span className={alertStatusLabel === "All Off" ? "bs-badge" : "bs-badge bs-badge-brand"}>
                                             {alertStatusLabel}
                                         </span>
                                     </div>
-                                    <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-2 thin-scrollbar">
+                                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                                         {ALERT_GROUPS.map((g) => {
                                             const isOn = g.key === "All" ? Boolean(alerts.All) : Boolean(alerts.All || alerts[g.key]);
                                             const AlertIcon = isOn ? FiBell : FiBellOff;
@@ -630,13 +622,13 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                                     type="button"
                                                     onClick={() => toggleAlert(g.key)}
                                                     aria-pressed={isOn}
-                                                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                                                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-label font-semibold transition cursor-pointer whitespace-nowrap ${
                                                         isOn
-                                                            ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                                            : "border-line bg-surface text-fg-muted hover:border-line hover:text-fg"
+                                                            ? "border-brand-border bg-brand-soft text-brand-text"
+                                                            : "border-line bg-surface text-fg-muted hover:text-fg"
                                                     }`}
                                                 >
-                                                    <AlertIcon size={12} className={isOn ? "text-emerald-500 dark:text-emerald-400" : "text-fg-subtle"} />
+                                                    <AlertIcon size={12} className={isOn ? "text-brand-text" : "text-fg-subtle"} />
                                                     <span>{g.label}</span>
                                                 </button>
                                             );
@@ -653,7 +645,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                 value={newsQuery}
                                 onChange={(e) => setNewsQuery(e.target.value)}
                                 placeholder="Search headlines, tickers (NIFTY, HCLTECH, RBI), sources…"
-                                className="w-full rounded-2xl border border-line bg-surface-muted/90 py-3 pl-11 pr-10 text-sm text-fg placeholder:text-fg-subtle transition focus:border-emerald-500/60 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
+                                className="bs-input py-3 pl-11 pr-10"
                             />
                             {newsQuery && (
                                 <button
@@ -667,8 +659,8 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                             )}
                         </div>
 
-                        {/* Horizontal scrollable category filter chips */}
-                        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                        {/* Horizontal scrollable category filter chips (wrap cleanly on tablet/desktop) */}
+                        <div className="bs-scroll-row bs-scroll-row-wrap">
                             {NEWS_CATEGORIES.map((c) => (
                                 <FilterChip
                                     key={c.key}
@@ -693,7 +685,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                         {newsLoading && newsRows.length === 0 && (
                             <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2 2xl:grid-cols-3">
                                 {Array.from({ length: 6 }, (_, i) => (
-                                    <div key={i} className="rounded-2xl border border-line bg-surface p-4 sm:p-5 animate-pulse space-y-3">
+                                    <div key={i} className="bs-card bs-card-pad animate-pulse space-y-3">
                                         <div className="flex justify-between gap-3">
                                             <div className="flex gap-2">
                                                 <div className="h-5 w-20 rounded-full bg-surface-raised" />
@@ -711,7 +703,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
 
                         {/* Empty state */}
                         {!newsLoading && !newsError && filteredNews.length === 0 && (
-                            <div className="rounded-2xl border border-line bg-surface p-10 text-center space-y-3">
+                            <div className="bs-card p-10 text-center space-y-3">
                                 <p className="text-sm font-bold text-fg">No headlines match your filters.</p>
                                 <p className="text-xs text-fg-muted">Try clearing your search keyword or switching category chips.</p>
                                 <button
@@ -720,7 +712,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                         setNewsCategory("All");
                                         setNewsQuery("");
                                     }}
-                                    className="rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 cursor-pointer"
+                                    className="bs-btn-primary"
                                 >
                                     Reset Filters
                                 </button>
@@ -737,7 +729,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                         )}
 
                         {newsSources.length > 0 && (
-                            <p className="pt-2 text-center text-[11px] text-fg-subtle">
+                            <p className="pt-2 text-center text-label text-fg-subtle">
                                 Live feeds: {newsSources.join(" · ")}
                             </p>
                         )}
@@ -746,49 +738,46 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
 
                 {/* ───────────────── TAB 2: EVENTS CALENDAR ───────────────── */}
                 {activeTab === "events" && (
-                    <div key="tab-events" className="space-y-5 animate-[fadeIn_220ms_ease-out]">
-                        {/* Hero banner card */}
-                        <section className="rounded-2xl border border-line bg-gradient-to-br from-surface via-surface to-cyan-500/[0.06] p-5 sm:p-6 shadow-sm">
+                    <div key="tab-events" className="bs-stack animate-[fadeIn_220ms_ease-out]">
+                        {/* Hero banner card (uniform padding, icon size & heading with Tab 1) */}
+                        <section className="bs-hero-card">
                             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="flex items-start gap-4">
-                                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/20">
-                                        <FiCalendar size={22} />
+                                <div className="flex items-start gap-3 sm:gap-4">
+                                    <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/20">
+                                        <FiCalendar size={20} />
                                     </div>
                                     <div className="min-w-0">
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <h2 className="text-lg font-extrabold text-fg sm:text-xl">Events Calendar</h2>
-                                            <span className="rounded-full border border-cyan-500/30 bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-cyan-700 dark:text-cyan-300">
+                                            <h2 className="bs-section-title">Events Calendar</h2>
+                                            <span className="bs-badge bs-badge-info uppercase">
                                                 {normalizedEvents.length} Total Events
                                             </span>
                                         </div>
-                                        <p className="mt-1 text-xs text-fg-muted sm:text-sm">
+                                        <p className="bs-subtitle mt-1">
                                             Track NSE/BSE weekly &amp; monthly F&amp;O expiries, market holidays, corporate filings &amp; RBI policy dates.
                                         </p>
                                     </div>
                                 </div>
 
-                                <span className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full border border-line bg-surface-muted px-3 py-1.5 text-[11px] font-semibold text-fg-muted sm:self-auto">
-                                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                                <span className="bs-badge self-start sm:self-auto text-label font-semibold">
+                                    <span className="h-2 w-2 rounded-full bg-brand" />
                                     IST (Asia/Kolkata)
                                 </span>
                             </div>
                         </section>
 
-                        {/* Segmented date-range selector */}
-                        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                            <div className="inline-flex min-w-max rounded-full border border-line bg-surface-raised p-1">
+                        {/* Segmented date-range selector (uses theme tokens — works in Light, Ocean & Dark) */}
+                        <div className="bs-scroll-row">
+                            <div className="bs-seg-group" role="group" aria-label="Event date range">
                                 {DATE_RANGES.map((dr) => {
                                     const isActive = dateRange === dr.key;
                                     return (
                                         <button
                                             key={dr.key}
                                             type="button"
+                                            aria-pressed={isActive}
                                             onClick={() => setDateRange(dr.key)}
-                                            className={`shrink-0 rounded-full px-3 sm:px-4 py-1.5 text-xs font-bold transition-all duration-200 cursor-pointer whitespace-nowrap ${
-                                                isActive
-                                                    ? "bg-white text-gray-900 shadow-sm"
-                                                    : "text-fg-muted hover:text-fg"
-                                            }`}
+                                            className="bs-seg-btn"
                                         >
                                             {dr.label}
                                         </button>
@@ -797,14 +786,14 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                             </div>
                         </div>
 
-                        {/* Search input (exact same style as Tab 1) */}
+                        {/* Search input (exact same style & focus token as Tab 1) */}
                         <div className="relative w-full">
                             <FiSearch className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-fg-subtle" size={16} />
                             <input
                                 value={eventsQuery}
                                 onChange={(e) => setEventsQuery(e.target.value)}
                                 placeholder="Search expiries, symbols (NIFTY, BANKNIFTY), companies, holidays…"
-                                className="w-full rounded-2xl border border-line bg-surface-muted/90 py-3 pl-11 pr-10 text-sm text-fg placeholder:text-fg-subtle transition focus:border-cyan-500/60 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-cyan-500/15"
+                                className="bs-input py-3 pl-11 pr-10"
                             />
                             {eventsQuery && (
                                 <button
@@ -832,7 +821,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                 <button
                                     type="button"
                                     onClick={handleToggleAllAccordions}
-                                    className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400 transition hover:underline cursor-pointer"
+                                    className="inline-flex items-center gap-1 font-bold text-brand-text transition hover:underline cursor-pointer"
                                 >
                                     <FiChevronDown
                                         size={14}
@@ -843,8 +832,8 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                             )}
                         </div>
 
-                        {/* Category chip row */}
-                        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                        {/* Category chip row (wrap cleanly on tablet/desktop) */}
+                        <div className="bs-scroll-row bs-scroll-row-wrap">
                             <FilterChip
                                 label="All Events"
                                 dotColor="bg-emerald-400"
@@ -868,7 +857,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                         {eventsLoading && eventsRaw.length === 0 && (
                             <div className="space-y-4">
                                 {Array.from({ length: 3 }, (_, i) => (
-                                    <div key={i} className="rounded-2xl border border-line bg-surface p-5 animate-pulse space-y-4">
+                                    <div key={i} className="bs-card bs-card-pad animate-pulse space-y-4">
                                         <div className="flex items-center gap-3">
                                             <div className="h-11 w-11 rounded-xl bg-surface-raised" />
                                             <div className="space-y-2 flex-1">
@@ -892,7 +881,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
 
                         {/* Empty state */}
                         {!eventsLoading && !eventsError && visibleEventTypes.length === 0 && (
-                            <div className="rounded-2xl border border-line bg-surface p-10 text-center space-y-3">
+                            <div className="bs-card p-10 text-center space-y-3">
                                 <p className="text-sm font-bold text-fg">
                                     No events found for this date range &amp; filter.
                                 </p>
@@ -907,7 +896,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                             setEventCategory("all");
                                             setEventsQuery("");
                                         }}
-                                        className="rounded-full border border-line bg-surface-muted px-4 py-1.5 text-xs font-bold text-fg hover:bg-surface-hover cursor-pointer"
+                                        className="bs-btn-secondary"
                                     >
                                         View Past Week
                                     </button>
@@ -918,7 +907,7 @@ export default function MarketNewsEvents({ defaultTab = "news" }) {
                                             setEventCategory("all");
                                             setEventsQuery("");
                                         }}
-                                        className="rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                        className="bs-btn-primary"
                                     >
                                         View 3 Months
                                     </button>
