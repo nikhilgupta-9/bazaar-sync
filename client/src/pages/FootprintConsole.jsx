@@ -1,0 +1,796 @@
+// pages/FootprintConsole.jsx — AI-Chart-matched Order Flow Footprint Console:
+//   Left  (~65%): Option Premium Footprint Chart (Clean VolumeLens / Heatmap toggle)
+//                 + Bar Flow strip + Numeric Option Delta + Footprint Details & Big Trades
+//   Right (~35%): Upgraded Spot/Cash Footprint Console with Live KPI Summary Strip,
+//                 View Toggle ("Footprint" numeric delta | "AI Chart" OrderFlowFootprintChart canvas),
+//                 and Session Order Flow Stats (Net Δ, CVD, Buy/Sell %, POC)
+//   Bottom:       Live Market Status Bar (Market Open/Closed + NIFTY / BANKNIFTY / INDIA VIX + IST Clock)
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+    FiExternalLink,
+    FiLayers,
+    FiMaximize2,
+    FiMinimize2,
+    FiRefreshCw,
+} from "react-icons/fi";
+import {
+    fetchContractHistory,
+    fetchIndexQuotes,
+    fetchOptionChain,
+} from "../services/optionChainApi";
+import FootprintCandleChart from "../components/orderFlow/FootprintCandleChart";
+import OrderFlowFootprintChart from "../components/OrderFlowFootprintChart";
+import {
+    TIMEFRAMES,
+    aggregateBars,
+    buildFootprintData,
+    fmtCompact,
+    fmtIstTime,
+    fmtIstTimeWithSec,
+    fmtPriceVal,
+    fmtSignedCompact,
+} from "../utils/footprintCalc";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
+
+const INDICES = [
+    { symbol: "NIFTY", label: "Nifty 50", exchange: "NSE" },
+    { symbol: "BANKNIFTY", label: "Bank Nifty", exchange: "NSE" },
+    { symbol: "FINNIFTY", label: "Fin Nifty", exchange: "NSE" },
+    { symbol: "MIDCPNIFTY", label: "Midcap Nifty", exchange: "NSE" },
+    { symbol: "SENSEX", label: "Sensex", exchange: "BSE" },
+];
+
+const AI_CHART_LAYERS = {
+    showVolume: true,
+    showFootprint: true,
+    showBigTrades: true,
+    showProfile: true,
+    showDelta: true,
+    showCvd: true,
+    showAbsorption: true,
+};
+
+function formatClockIst(dateObj) {
+    const ist = new Date(dateObj.getTime() + 5.5 * 3600 * 1000);
+    const hh = String(ist.getUTCHours()).padStart(2, "0");
+    const mm = String(ist.getUTCMinutes()).padStart(2, "0");
+    const ss = String(ist.getUTCSeconds()).padStart(2, "0");
+    const dd = String(ist.getUTCDate()).padStart(2, "0");
+    const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][ist.getUTCMonth()];
+    return `${hh}:${mm}:${ss} IST  ${dd} ${mon} ${ist.getUTCFullYear()}`;
+}
+
+export default function FootprintConsole() {
+    const [symbol, setSymbol] = useState("NIFTY");
+    const [expiries, setExpiries] = useState([]);
+    const [expiry, setExpiry] = useState("");
+    const [right, setRight] = useState("CE");
+    const [strikes, setStrikes] = useState([]);
+    const [atmStrike, setAtmStrike] = useState(null);
+    const [strike, setStrike] = useState(null);
+    const [optTimeframe, setOptTimeframe] = useState("5m");
+    const [optShowFootprint, setOptShowFootprint] = useState(true);
+    const [viewMode, setViewMode] = useState("clean"); // "clean" (AI Chart style) | "heatmap"
+    const [selectedBarIdx, setSelectedBarIdx] = useState(-1);
+
+    // Right Spot Console state
+    const [spotTimeframe, setSpotTimeframe] = useState("5m");
+    const [spotShowFootprint, setSpotShowFootprint] = useState(true);
+    const [spotView, setSpotView] = useState("footprint"); // "footprint" | "aichart"
+    const [spotExpanded, setSpotExpanded] = useState(false);
+
+    const [marketStatus, setMarketStatus] = useState("CLOSED");
+    const [spotQuote, setSpotQuote] = useState(null);
+    const [spotChange, setSpotChange] = useState(null);
+    const [spotChangePct, setSpotChangePct] = useState(null);
+    const [optPoints, setOptPoints] = useState([]);
+    const [optLoading, setOptLoading] = useState(true);
+    const [optError, setOptError] = useState(null);
+
+    const [spotRawBars, setSpotRawBars] = useState([]);
+    const [spotLoading, setSpotLoading] = useState(true);
+    const [spotError, setSpotError] = useState(null);
+
+    const [quotes, setQuotes] = useState([]);
+    const [clock, setClock] = useState(() => new Date());
+
+    const activeMeta = useMemo(
+        () => INDICES.find((i) => i.symbol === symbol) || INDICES[0],
+        [symbol]
+    );
+
+    const activeSpotTfObj = useMemo(
+        () => TIMEFRAMES.find((t) => t.key === spotTimeframe) || TIMEFRAMES[2],
+        [spotTimeframe]
+    );
+
+    useEffect(() => {
+        const id = setInterval(() => setClock(new Date()), 1000);
+        return () => clearInterval(id);
+    }, []);
+
+    const loadQuotes = useCallback(() => {
+        fetchIndexQuotes()
+            .then((d) => setQuotes(Array.isArray(d?.indices) ? d.indices : []))
+            .catch(() => {});
+    }, []);
+
+    useEffect(() => {
+        loadQuotes();
+        const id = setInterval(loadQuotes, 30000);
+        return () => clearInterval(id);
+    }, [loadQuotes]);
+
+    const loadChain = useCallback(async (sym, exp) => {
+        try {
+            const data = await fetchOptionChain(sym, exp || undefined);
+            const nextExpiries = Array.isArray(data.expiries) ? data.expiries : [];
+            const nextRows = Array.isArray(data.rows) ? data.rows : [];
+            const strikeList = nextRows
+                .map((r) => Number(r.strike))
+                .filter((n) => Number.isFinite(n))
+                .sort((a, b) => a - b);
+
+            setExpiries(nextExpiries);
+            setStrikes(strikeList);
+            setAtmStrike(data.atmStrike ?? null);
+            setSpotQuote(data.spotPrice ?? null);
+            setSpotChange(data.spotChange ?? null);
+            setSpotChangePct(data.spotChangePercent ?? null);
+            setMarketStatus(data.marketStatus || "CLOSED");
+
+            const chosenExp = exp && nextExpiries.includes(exp) ? exp : data.selectedExpiry || nextExpiries[0] || "";
+            if (chosenExp && chosenExp !== exp) setExpiry(chosenExp);
+
+            setStrike((prev) => {
+                if (prev != null && strikeList.includes(Number(prev))) return prev;
+                if (data.atmStrike != null && strikeList.includes(Number(data.atmStrike))) return Number(data.atmStrike);
+                return strikeList[Math.floor(strikeList.length / 2)] ?? null;
+            });
+        } catch (err) {
+            setOptError(err.message);
+        }
+    }, []);
+
+    useEffect(() => {
+        setExpiry("");
+        setStrike(null);
+        loadChain(symbol, "");
+    }, [symbol, loadChain]);
+
+    const handleExpiryChange = (nextExp) => {
+        setExpiry(nextExp);
+        loadChain(symbol, nextExp);
+    };
+
+    const loadContract = useCallback(() => {
+        if (!symbol || !expiry || strike == null) return;
+        setOptLoading(true);
+        setOptError(null);
+        fetchContractHistory(symbol, { strike, expiry, right })
+            .then((data) => {
+                setOptPoints(Array.isArray(data?.points) ? data.points : []);
+                setSelectedBarIdx(-1);
+            })
+            .catch((err) => {
+                setOptPoints([]);
+                setOptError(err.message);
+            })
+            .finally(() => setOptLoading(false));
+    }, [symbol, expiry, strike, right]);
+
+    useEffect(() => {
+        loadContract();
+    }, [loadContract]);
+
+    const loadSpotHistory = useCallback(() => {
+        setSpotLoading(true);
+        setSpotError(null);
+        const toSec = Math.floor(Date.now() / 1000);
+        const lookbackDays = activeSpotTfObj.key === "D" ? 90 : activeSpotTfObj.key === "1h" ? 20 : 5;
+        const fromSec = toSec - lookbackDays * 86400;
+        const url = `${API_URL}/api/tv/history?symbol=${encodeURIComponent(symbol)}&resolution=${encodeURIComponent(activeSpotTfObj.tvRes)}&from=${fromSec}&to=${toSec}`;
+
+        fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) })
+            .then((r) => {
+                if (!r.ok) throw new Error(`Spot chart failed (${r.status})`);
+                return r.json();
+            })
+            .then((d) => {
+                if (d?.s !== "ok" || !Array.isArray(d.t)) {
+                    setSpotRawBars([]);
+                    return;
+                }
+                const list = d.t.map((t, i) => ({
+                    time: Number(t),
+                    open: Number(d.o[i]),
+                    high: Number(d.h[i]),
+                    low: Number(d.l[i]),
+                    close: Number(d.c[i]),
+                    volume: Number(d.v?.[i] || 0),
+                }));
+                setSpotRawBars(list);
+            })
+            .catch((err) => {
+                setSpotRawBars([]);
+                setSpotError(err.message);
+            })
+            .finally(() => setSpotLoading(false));
+    }, [symbol, activeSpotTfObj]);
+
+    useEffect(() => {
+        loadSpotHistory();
+    }, [loadSpotHistory]);
+
+    const optionFootprint = useMemo(() => {
+        const agg = aggregateBars(optPoints, optTimeframe);
+        const count = optShowFootprint ? 8 : 14;
+        return buildFootprintData(agg.slice(-count), { levels: 6, imbalanceRatio: 1.5 });
+    }, [optPoints, optTimeframe, optShowFootprint]);
+
+    const spotFootprint = useMemo(() => {
+        const count = spotExpanded ? (spotShowFootprint ? 10 : 18) : spotShowFootprint ? 4 : 9;
+        return buildFootprintData(spotRawBars.slice(-count), { levels: 5, imbalanceRatio: 1.5 });
+    }, [spotRawBars, spotShowFootprint, spotExpanded]);
+
+    // Rich Spot Session Order Flow summary for the upgraded Right panel
+    const spotSummary = useMemo(() => {
+        const all = buildFootprintData(spotRawBars.slice(-24), { levels: 5, imbalanceRatio: 1.5 }).bars;
+        if (!all.length) return null;
+        let bid = 0;
+        let ask = 0;
+        let pocBar = all[0];
+        for (const b of all) {
+            bid += b.bidVol;
+            ask += b.askVol;
+            if (b.totalVol > pocBar.totalVol) pocBar = b;
+        }
+        const total = bid + ask;
+        const netDelta = bid - ask;
+        const buyPct = total > 0 ? (bid / total) * 100 : 50;
+        const lastDelta = all[all.length - 1].delta;
+        return { netDelta, lastDelta, buyPct, sellPct: 100 - buyPct, totalVol: total, pocPrice: pocBar.pocPrice };
+    }, [spotRawBars]);
+
+    const activeBar = useMemo(() => {
+        const bars = optionFootprint.bars;
+        if (!bars.length) return null;
+        if (selectedBarIdx >= 0 && selectedBarIdx < bars.length) return bars[selectedBarIdx];
+        return bars[bars.length - 1];
+    }, [optionFootprint.bars, selectedBarIdx]);
+
+    const statusItems = useMemo(() => {
+        const want = ["NIFTY", "BANKNIFTY", "INDIAVIX", "INDIA VIX"];
+        const picked = quotes.filter((q) => {
+            const sym = String(q.symbol || q.name || "").toUpperCase().replace(/\s+/g, "");
+            return want.some((w) => sym === w.replace(/\s+/g, ""));
+        });
+        return picked.slice(0, 3);
+    }, [quotes]);
+
+    const handleRefreshAll = () => {
+        loadChain(symbol, expiry);
+        loadContract();
+        loadSpotHistory();
+        loadQuotes();
+    };
+
+    const isMarketOpen = String(marketStatus).toUpperCase().includes("OPEN");
+    const spotUp = Number(spotChange || 0) >= 0;
+
+    return (
+        <div className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-3 px-2.5 py-2.5 sm:px-4 sm:py-3">
+            {/* ───────────────── BALANCED 65/35 CONSOLE GRID ───────────────── */}
+            <div
+                className={`grid flex-1 grid-cols-1 gap-3 ${
+                    spotExpanded ? "" : "xl:grid-cols-[minmax(0,1.78fr)_minmax(470px,1fr)]"
+                }`}
+            >
+                {/* LEFT: OPTIONS PREMIUM FOOTPRINT + DETAILS & BIG TRADES */}
+                {!spotExpanded && (
+                    <section className="bs-card flex min-w-0 flex-col gap-2.5 p-3">
+                        {/* Header & Controls */}
+                        <div className="flex flex-col gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-fg whitespace-nowrap">
+                                        {activeMeta.label} Options Chart (CE / PE)
+                                    </h1>
+                                    <span className="bs-badge bs-badge-brand font-mono tabular-nums">
+                                        {symbol} {strike ?? "—"} {right}
+                                    </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    {/* Clean (AI Chart) vs Heatmap toggle */}
+                                    <div className="inline-flex h-7 items-center rounded-lg border border-line bg-surface-raised p-0.5">
+                                        {[
+                                            { key: "clean", label: "Clean" },
+                                            { key: "heatmap", label: "Blocks" },
+                                        ].map((m) => (
+                                            <button
+                                                key={m.key}
+                                                type="button"
+                                                onClick={() => setViewMode(m.key)}
+                                                className={`rounded-md px-2 py-0.5 text-micro font-bold transition cursor-pointer ${
+                                                    viewMode === m.key
+                                                        ? "bg-brand-soft text-brand-text ring-1 ring-brand-border"
+                                                        : "text-fg-muted hover:text-fg"
+                                                }`}
+                                            >
+                                                {m.label}
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    <Link
+                                        to={`/option-chain/${symbol.toLowerCase()}`}
+                                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 text-label font-semibold text-fg-muted transition hover:border-brand-border hover:text-brand-text whitespace-nowrap"
+                                    >
+                                        <span>Open Chain</span>
+                                        <FiExternalLink size={10} />
+                                    </Link>
+                                    <button
+                                        type="button"
+                                        onClick={handleRefreshAll}
+                                        title="Refresh live data"
+                                        aria-label="Refresh live data"
+                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface-raised text-fg-muted transition hover:border-brand-border hover:text-brand-text cursor-pointer"
+                                    >
+                                        <FiRefreshCw size={12} className={optLoading || spotLoading ? "animate-spin text-brand-text" : ""} />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Contract Selectors + Timeframes */}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <select
+                                        aria-label="Select symbol"
+                                        value={symbol}
+                                        onChange={(e) => setSymbol(e.target.value)}
+                                        className="h-8 rounded-lg border border-line bg-surface-raised px-2.5 text-xs font-bold text-fg focus:border-brand focus:outline-none cursor-pointer"
+                                    >
+                                        {INDICES.map((i) => (
+                                            <option key={i.symbol} value={i.symbol}>
+                                                {i.symbol}
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    <select
+                                        aria-label="Select expiry"
+                                        value={expiry}
+                                        onChange={(e) => handleExpiryChange(e.target.value)}
+                                        className="h-8 rounded-lg border border-line bg-surface-raised px-2 font-mono text-xs font-semibold tabular-nums text-fg focus:border-brand focus:outline-none cursor-pointer"
+                                    >
+                                        {expiries.map((exp) => (
+                                            <option key={exp} value={exp}>
+                                                {exp}
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    <select
+                                        aria-label="Option type CE or PE"
+                                        value={right}
+                                        onChange={(e) => setRight(e.target.value)}
+                                        className={`h-8 rounded-lg border px-2 text-xs font-bold focus:outline-none cursor-pointer ${
+                                            right === "CE"
+                                                ? "border-brand-border bg-brand-soft text-brand-text"
+                                                : "border-down/40 bg-rose-500/12 text-down"
+                                        }`}
+                                    >
+                                        <option value="CE">CE</option>
+                                        <option value="PE">PE</option>
+                                    </select>
+
+                                    <select
+                                        aria-label="Select strike"
+                                        value={strike ?? ""}
+                                        onChange={(e) => setStrike(Number(e.target.value))}
+                                        className="h-8 rounded-lg border border-line bg-surface-raised px-2 font-mono text-xs font-bold tabular-nums text-fg focus:border-brand focus:outline-none cursor-pointer"
+                                    >
+                                        {strikes.map((st) => (
+                                            <option key={st} value={st}>
+                                                Strike: {st} {atmStrike != null && Number(st) === Number(atmStrike) ? "(ATM)" : ""}
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setOptShowFootprint((v) => !v)}
+                                        aria-pressed={optShowFootprint}
+                                        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                                            optShowFootprint
+                                                ? "border-brand-border bg-brand-soft text-brand-text"
+                                                : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        <FiLayers size={12} />
+                                        <span>Footprint: {optShowFootprint ? "Yes" : "No"}</span>
+                                    </button>
+                                </div>
+
+                                <div className="inline-flex items-center rounded-lg border border-line bg-surface-raised p-0.5">
+                                    {TIMEFRAMES.map((tf) => (
+                                        <button
+                                            key={tf.key}
+                                            type="button"
+                                            onClick={() => setOptTimeframe(tf.key)}
+                                            className={`rounded-md px-2.5 py-1 text-label font-bold transition cursor-pointer ${
+                                                optTimeframe === tf.key
+                                                    ? "bg-brand text-white shadow-xs"
+                                                    : "text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            {tf.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Option Premium Footprint Chart */}
+                        {optLoading && !optionFootprint.bars.length ? (
+                            <div className="flex h-[380px] items-center justify-center rounded-xl border border-line bg-surface-muted/40 text-xs text-fg-muted animate-pulse">
+                                Loading option premium footprint…
+                            </div>
+                        ) : optError && !optionFootprint.bars.length ? (
+                            <div className="flex h-[320px] items-center justify-center rounded-xl border border-warn/30 bg-warn/10 p-4 text-xs text-fg">
+                                {optError}
+                            </div>
+                        ) : (
+                            <FootprintCandleChart
+                                bars={optionFootprint.bars}
+                                showFootprint={optShowFootprint}
+                                viewMode={viewMode}
+                                isDaily={optTimeframe === "D"}
+                                isSpot={false}
+                                selectedIndex={selectedBarIdx}
+                                onSelectBar={setSelectedBarIdx}
+                                deltaTitle="Delta Indicator (Option)"
+                                showCandleFootprint={true}
+                                chartHeight={318}
+                                deltaHeight={74}
+                                hasRealVolume={optionFootprint.hasRealVolume}
+                            />
+                        )}
+
+                        {/* Bottom Left: Footprint Details + Big Trades */}
+                        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,1.95fr)_minmax(240px,1fr)]">
+                            <div className="bs-card-muted min-w-0 overflow-hidden rounded-xl">
+                                <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
+                                    <h2 className="text-xs font-bold text-fg">
+                                        Footprint Details{" "}
+                                        <span className="font-mono tabular-nums font-medium text-fg-muted">
+                                            ({activeBar ? fmtIstTime(activeBar.time, optTimeframe === "D") : "Last Bar"})
+                                        </span>
+                                    </h2>
+                                    {activeBar && (
+                                        <span className={`font-mono text-label font-bold tabular-nums ${activeBar.delta >= 0 ? "text-up" : "text-down"}`}>
+                                            Bar Δ {fmtSignedCompact(activeBar.delta)}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="bs-table-wrap">
+                                    <table className="bs-table text-label">
+                                        <thead>
+                                            <tr>
+                                                <th className="bs-table-th px-2 py-1.5">Price</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Bid Vol</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Bid Δ</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Ask Vol</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Ask Δ</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Total</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Delta</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Buy%</th>
+                                                <th className="bs-table-th px-2 py-1.5 text-right">Sell%</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {(activeBar?.cells || []).map((cell, ci) => (
+                                                <tr
+                                                    key={ci}
+                                                    className={`border-b border-line-subtle last:border-0 font-mono tabular-nums ${
+                                                        cell.isPoc ? "bg-amber-500/12 font-bold" : "hover:bg-surface-hover/40"
+                                                    }`}
+                                                >
+                                                    <td className="px-2 py-1.5 font-semibold text-fg whitespace-nowrap">
+                                                        {cell.isPoc && <span className="mr-1 text-amber-400">▸</span>}
+                                                        {fmtPriceVal(cell.price)}
+                                                    </td>
+                                                    <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.bidVol)}</td>
+                                                    <td className="px-1.5 py-1.5 text-right text-up whitespace-nowrap">+{fmtCompact(cell.bidDelta)}</td>
+                                                    <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.askVol)}</td>
+                                                    <td className="px-1.5 py-1.5 text-right text-down whitespace-nowrap">{fmtCompact(cell.askDelta)}</td>
+                                                    <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.totalVol)}</td>
+                                                    <td className={`px-1.5 py-1.5 text-right font-bold whitespace-nowrap ${cell.delta >= 0 ? "text-up" : "text-down"}`}>
+                                                        {fmtSignedCompact(cell.delta)}
+                                                    </td>
+                                                    <td className="px-1.5 py-1.5 text-right text-fg-muted whitespace-nowrap">{cell.buyPct.toFixed(1)}%</td>
+                                                    <td className="px-2 py-1.5 text-right text-fg-muted whitespace-nowrap">{cell.sellPct.toFixed(1)}%</td>
+                                                </tr>
+                                            ))}
+                                            {(!activeBar || !activeBar.cells.length) && (
+                                                <tr>
+                                                    <td colSpan={9} className="px-3 py-5 text-center text-xs text-fg-muted">
+                                                        Select a bar to view price-level breakdown.
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div className="bs-card-muted min-w-0 overflow-hidden rounded-xl">
+                                <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
+                                    <h2 className="text-xs font-bold text-fg">Big Trades</h2>
+                                    <span className="text-micro font-semibold text-fg-subtle">Top Clusters</span>
+                                </div>
+                                <div className="bs-table-wrap">
+                                    <table className="bs-table text-label">
+                                        <thead>
+                                            <tr>
+                                                <th className="bs-table-th px-2 py-1.5">Time</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Price</th>
+                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Qty</th>
+                                                <th className="bs-table-th px-2 py-1.5 text-right">Type</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {optionFootprint.bigTrades.slice(0, 6).map((tr) => (
+                                                <tr
+                                                    key={tr.id}
+                                                    className="border-b border-line-subtle last:border-0 font-mono tabular-nums hover:bg-surface-hover/40"
+                                                >
+                                                    <td className={`px-2 py-1.5 whitespace-nowrap ${tr.type === "BUY" ? "text-up" : "text-down"}`}>
+                                                        {fmtIstTimeWithSec(tr.time)}
+                                                    </td>
+                                                    <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">
+                                                        {fmtPriceVal(tr.price)}
+                                                    </td>
+                                                    <td className="px-1.5 py-1.5 text-right font-semibold text-fg whitespace-nowrap">
+                                                        {fmtCompact(tr.qty)}
+                                                    </td>
+                                                    <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                                                        <span
+                                                            className={`inline-flex rounded px-1.5 py-0.5 text-micro font-bold leading-none ${
+                                                                tr.type === "BUY"
+                                                                    ? "bg-emerald-500/15 text-up"
+                                                                    : "bg-rose-500/15 text-down"
+                                                            }`}
+                                                        >
+                                                            {tr.type}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                            {optionFootprint.bigTrades.length === 0 && (
+                                                <tr>
+                                                    <td colSpan={4} className="px-3 py-5 text-center text-xs text-fg-muted">
+                                                        No large clusters detected.
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                )}
+
+                {/* RIGHT: UPGRADED SPOT / CASH FOOTPRINT CONSOLE (KPI Strip + AI Chart Canvas Toggle + Stats) */}
+                <section className="bs-card flex min-w-0 flex-col gap-2.5 p-3">
+                    {/* Header + View Switcher + Expand */}
+                    <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-fg truncate">
+                                    {activeMeta.label} (Cash)
+                                </h2>
+                                <span className="bs-badge bs-badge-brand">{activeMeta.exchange}</span>
+                            </div>
+                            {spotQuote != null && (
+                                <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+                                    <span className="font-bold text-fg">
+                                        {Number(spotQuote).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                    {spotChange != null && (
+                                        <span className={`font-semibold text-label ${spotUp ? "text-up" : "text-down"}`}>
+                                            {spotUp ? "+" : ""}{Number(spotChange).toFixed(2)} ({spotUp ? "+" : ""}{Number(spotChangePct || 0).toFixed(2)}%)
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                            <div className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-raised p-0.5">
+                                {[
+                                    { key: "footprint", label: "Footprint" },
+                                    { key: "aichart", label: "AI Chart" },
+                                ].map((v) => (
+                                    <button
+                                        key={v.key}
+                                        type="button"
+                                        onClick={() => setSpotView(v.key)}
+                                        className={`rounded-md px-2 py-1 text-micro font-bold transition cursor-pointer whitespace-nowrap ${
+                                            spotView === v.key
+                                                ? "bg-brand text-white shadow-xs"
+                                                : "text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        {v.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => setSpotExpanded((v) => !v)}
+                                title={spotExpanded ? "Restore split view" : "Expand Spot console"}
+                                aria-label={spotExpanded ? "Restore split view" : "Expand Spot console"}
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-raised text-fg-muted transition hover:border-brand-border hover:text-brand-text cursor-pointer"
+                            >
+                                {spotExpanded ? <FiMinimize2 size={14} /> : <FiMaximize2 size={14} />}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Controls + Live Cash Flow KPI Chips */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                            <select
+                                aria-label="Spot timeframe"
+                                value={spotTimeframe}
+                                onChange={(e) => setSpotTimeframe(e.target.value)}
+                                className="h-7 rounded-lg border border-line bg-surface-raised px-2 text-label font-bold text-fg focus:border-brand focus:outline-none cursor-pointer"
+                            >
+                                {TIMEFRAMES.map((tf) => (
+                                    <option key={tf.key} value={tf.key}>
+                                        {tf.label}
+                                    </option>
+                                ))}
+                            </select>
+
+                            {spotView === "footprint" && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSpotShowFootprint((v) => !v)}
+                                    aria-pressed={spotShowFootprint}
+                                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer ${
+                                        spotShowFootprint
+                                            ? "border-brand-border bg-brand-soft text-brand-text"
+                                            : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                    }`}
+                                >
+                                    <FiLayers size={11} />
+                                    <span>{spotShowFootprint ? "Clusters" : "Candles"}</span>
+                                </button>
+                            )}
+                        </div>
+
+                        {spotSummary && (
+                            <div className="flex items-center gap-2 font-mono text-micro tabular-nums">
+                                <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-600 dark:text-amber-300">
+                                    POC {Number(spotSummary.pocPrice).toFixed(0)}
+                                </span>
+                                <span
+                                    className={`rounded border px-1.5 py-0.5 font-bold ${
+                                        spotSummary.netDelta >= 0
+                                            ? "border-emerald-500/35 bg-emerald-500/10 text-up"
+                                            : "border-rose-500/35 bg-rose-500/10 text-down"
+                                    }`}
+                                >
+                                    Net Δ {fmtSignedCompact(spotSummary.netDelta)}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Right Main Chart Body: Footprint + Numeric Delta OR Live AI Chart Canvas */}
+                    <div className="flex min-h-[440px] flex-1 flex-col overflow-hidden">
+                        {spotView === "aichart" ? (
+                            <div className="flex h-[540px] w-full flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+                                <OrderFlowFootprintChart
+                                    symbol={symbol}
+                                    resolution={activeSpotTfObj.tvRes}
+                                    layers={AI_CHART_LAYERS}
+                                />
+                            </div>
+                        ) : spotLoading && !spotFootprint.bars.length ? (
+                            <div className="flex h-[480px] items-center justify-center rounded-xl border border-line bg-surface-muted/40 text-xs text-fg-muted animate-pulse">
+                                Loading {symbol} spot footprint…
+                            </div>
+                        ) : spotError && !spotFootprint.bars.length ? (
+                            <div className="flex h-[320px] items-center justify-center rounded-xl border border-warn/30 bg-warn/10 p-4 text-xs text-fg">
+                                {spotError}
+                            </div>
+                        ) : (
+                            <FootprintCandleChart
+                                bars={spotFootprint.bars}
+                                showFootprint={spotShowFootprint}
+                                viewMode={viewMode}
+                                isDaily={spotTimeframe === "D"}
+                                isSpot={true}
+                                deltaTitle={`Delta (${activeMeta.label} Cash)`}
+                                showCandleFootprint={false}
+                                chartHeight={spotExpanded ? 460 : 458}
+                                deltaHeight={88}
+                                hasRealVolume={spotFootprint.hasRealVolume}
+                            />
+                        )}
+                    </div>
+
+                    {/* Spot Session Order Flow Summary Strip */}
+                    {spotSummary && (
+                        <div className="grid grid-cols-3 gap-2 rounded-xl border border-line bg-surface-muted/60 p-2.5">
+                            <div className="min-w-0">
+                                <div className="text-micro font-bold uppercase tracking-wider text-fg-subtle">Last Bar Δ</div>
+                                <div className={`mt-0.5 font-mono text-xs font-bold tabular-nums ${spotSummary.lastDelta >= 0 ? "text-up" : "text-down"}`}>
+                                    {fmtSignedCompact(spotSummary.lastDelta)}
+                                </div>
+                            </div>
+                            <div className="min-w-0">
+                                <div className="text-micro font-bold uppercase tracking-wider text-fg-subtle">Session POC</div>
+                                <div className="mt-0.5 font-mono text-xs font-bold tabular-nums text-fg">
+                                    {Number(spotSummary.pocPrice).toFixed(1)}
+                                </div>
+                            </div>
+                            <div className="min-w-0">
+                                <div className="flex items-center justify-between text-micro font-bold uppercase tracking-wider text-fg-subtle">
+                                    <span className="text-down">{spotSummary.sellPct.toFixed(0)}%</span>
+                                    <span className="text-up">{spotSummary.buyPct.toFixed(0)}%</span>
+                                </div>
+                                <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-surface-raised">
+                                    <div style={{ width: `${spotSummary.sellPct}%` }} className="h-full bg-down" />
+                                    <div style={{ width: `${spotSummary.buyPct}%` }} className="h-full bg-up" />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </section>
+            </div>
+
+            {/* ───────────────── BOTTOM LIVE STATUS BAR ───────────────── */}
+            <footer className="bs-card flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-4">
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                        <span
+                            className={`h-2 w-2 rounded-full ${
+                                isMarketOpen ? "bg-up animate-pulse" : "bg-fg-subtle"
+                            }`}
+                        />
+                        <span className={isMarketOpen ? "text-up" : "text-fg-muted"}>
+                            {isMarketOpen ? "Market Open" : "Market Closed"}
+                        </span>
+                    </span>
+
+                    {statusItems.map((q) => {
+                        const pct = Number(q.changePercent || 0);
+                        const up = pct >= 0;
+                        return (
+                            <span key={q.symbol} className="inline-flex items-center gap-1.5 font-mono tabular-nums whitespace-nowrap">
+                                <span className="font-bold text-fg-muted">{q.name || q.symbol}</span>
+                                <span className="font-bold text-fg">{Number(q.price || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                <span className={up ? "text-up" : "text-down"}>
+                                    {up ? "▲" : "▼"} {Math.abs(pct).toFixed(2)}%
+                                </span>
+                            </span>
+                        );
+                    })}
+                </div>
+
+                <span className="font-mono text-label tabular-nums text-fg-muted whitespace-nowrap">
+                    {formatClockIst(clock)}
+                </span>
+            </footer>
+        </div>
+    );
+}

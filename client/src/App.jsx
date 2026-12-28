@@ -6,6 +6,7 @@ import Home from "./pages/Home";
 import OptionChain from "./pages/OptionChain";
 import BuyersSellers from "./pages/BuyersSellers";
 import ExpectedMove from "./pages/ExpectedMove";
+import FootprintConsole from "./pages/FootprintConsole";
 import StrategyBuilder from "./pages/StrategyBuilder";
 import CryptoStrategyBuilder from "./pages/CryptoStrategyBuilder";
 import Simulator from "./pages/Simulator";
@@ -59,6 +60,7 @@ function App() {
                     <Route path="/buyers-sellers/:symbol" element={<BuyersSellers />} />
                     <Route path="/expected-move/:symbol" element={<ExpectedMove />} />
                     <Route path="/expected-move" element={<ExpectedMove />} />
+                    <Route path="/footprint-console" element={<FootprintConsole />} />
                     <Route path="/strategy-builder" element={<StrategyBuilder />} />
                     <Route path="/strategy-builder/crypto" element={<CryptoStrategyBuilder />} />
                     <Route path="/simulator" element={<Simulator />} />

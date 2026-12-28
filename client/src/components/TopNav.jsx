@@ -106,6 +106,14 @@ const OPTION_RADAR_LINKS = [
         badgeColor: "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20",
         icon: FiTarget,
     },
+    {
+        to: "/footprint-console",
+        label: "Footprint Console",
+        desc: "Option & Cash Bid×Ask footprint & delta",
+        badge: "ORDER FLOW",
+        badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+        icon: FiGrid,
+    },
 ];
 
 const EQUITY_DATA_LINKS = [
