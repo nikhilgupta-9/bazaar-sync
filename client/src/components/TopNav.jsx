@@ -108,7 +108,7 @@ const OPTION_RADAR_LINKS = [
     },
     {
         to: "/footprint-console",
-        label: "Footprint Console",
+        label: "Options Footprint",
         desc: "Option & Cash Bid×Ask footprint & delta",
         badge: "ORDER FLOW",
         badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",

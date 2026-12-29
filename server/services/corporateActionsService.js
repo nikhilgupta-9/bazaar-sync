@@ -28,6 +28,7 @@ const MCP_CONCURRENCY = 6;
 const MCP_MAX_ENRICH = 28;
 const MAX_TOTAL_EVENTS = 200;
 const CACHE_TTL_MS = 20 * 60 * 1000;
+const SHORT_CACHE_TTL_MS = 30 * 1000;
 
 const MONTHS = {
     jan: 1,
@@ -45,7 +46,8 @@ const MONTHS = {
     dec: 12,
 };
 
-let cache = { at: 0, payload: null };
+let cache = { at: 0, payload: null, ttl: CACHE_TTL_MS };
+let lastGoodCaEvents = [];
 let inflight = null;
 let nseMasterCache = null;
 
@@ -231,7 +233,7 @@ function classifyCorporateAction(purpose = "") {
 }
 
 // node:http2 handles BSE's Akamai edge cleanly (avoids TLS 403 and HTTP/1.1 header whitespace bugs).
-function fetchBseJson(url) {
+function fetchBseJsonOnce(url) {
     return new Promise((resolve, reject) => {
         const u = new URL(url);
         let settled = false;
@@ -259,6 +261,9 @@ function fetchBseJson(url) {
             "accept-encoding": "gzip, deflate",
             referer: "https://www.bseindia.com/",
             origin: "https://www.bseindia.com",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site",
         });
 
         let status = 0;
@@ -277,7 +282,11 @@ function fetchBseJson(url) {
                 let buf = Buffer.concat(chunks);
                 if (enc.includes("gzip")) buf = zlib.gunzipSync(buf);
                 else if (enc.includes("deflate")) buf = zlib.inflateSync(buf);
-                resolve(JSON.parse(buf.toString("utf8")));
+                const text = buf.toString("utf8").trimStart();
+                if (!text || text.startsWith("<")) {
+                    return done(new Error("BSE returned HTML instead of JSON"));
+                }
+                resolve(JSON.parse(text));
                 settled = true;
                 try {
                     client.close();
@@ -291,6 +300,21 @@ function fetchBseJson(url) {
         req.on("error", (err) => done(err));
         req.end();
     });
+}
+
+async function fetchBseJson(url, retries = 2) {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+            return await fetchBseJsonOnce(url);
+        } catch (err) {
+            lastErr = err;
+            if (attempt < retries) {
+                await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+            }
+        }
+    }
+    throw lastErr;
 }
 
 async function fetchNseMcpActions(symbol, fromDate, toDate) {
@@ -643,13 +667,26 @@ async function loadCorporateCalendar() {
     const tvFromSec = Math.floor(caFrom.getTime() / 1000);
     const tvToSec = Math.floor(caTo.getTime() / 1000);
 
-    const [caRes, bmRes, tvRes] = await Promise.allSettled([
-        fetchBseCorporateActions(caFrom, caTo),
+    // Fetch BSE Corporate Actions FIRST (before board-meeting burst) so Akamai never throttles it.
+    let caEvents = [];
+    try {
+        caEvents = await fetchBseCorporateActions(caFrom, caTo);
+    } catch (err) {
+        console.warn("[corporateActions] BSE DefaultData failed:", err.message);
+    }
+
+    // Fall back to last good corporate actions instead of showing all-zero non-result sections.
+    if (caEvents.length > 0) {
+        lastGoodCaEvents = caEvents;
+    } else if (lastGoodCaEvents.length > 0) {
+        caEvents = lastGoodCaEvents;
+    }
+
+    const [bmRes, tvRes] = await Promise.allSettled([
         fetchBseResultsMeetings(bmFrom, now),
         fetchTradingViewTopEarnings(tvFromSec, tvToSec, 200),
     ]);
 
-    const caEvents = caRes.status === "fulfilled" ? caRes.value : [];
     const bseResults = bmRes.status === "fulfilled" ? bmRes.value : [];
     const tvResults = tvRes.status === "fulfilled" ? tvRes.value : [];
 
@@ -731,15 +768,24 @@ async function loadCorporateCalendar() {
     };
 }
 
+function computeCacheTtl(payload) {
+    const s = payload?.summary || {};
+    const nonResultCount =
+        (s.stock_split || 0) + (s.bonus || 0) + (s.rights_issue || 0) + (s.buyback || 0) + (s.dividend || 0);
+    return nonResultCount > 0 ? CACHE_TTL_MS : SHORT_CACHE_TTL_MS;
+}
+
 async function getCorporateCalendar({ force = false } = {}) {
-    if (!force && cache.payload && Date.now() - cache.at < CACHE_TTL_MS) {
+    if (!force && cache.payload && Date.now() - cache.at < (cache.ttl || CACHE_TTL_MS)) {
         return cache.payload;
     }
     if (!force && cache.payload) {
         if (!inflight) {
             inflight = loadCorporateCalendar()
                 .then((p) => {
-                    if (p.events.length > 0) cache = { at: Date.now(), payload: p };
+                    if (p.events.length > 0) {
+                        cache = { at: Date.now(), payload: p, ttl: computeCacheTtl(p) };
+                    }
                     return p;
                 })
                 .catch(() => cache.payload)
@@ -752,7 +798,9 @@ async function getCorporateCalendar({ force = false } = {}) {
     if (!inflight) {
         inflight = loadCorporateCalendar()
             .then((p) => {
-                if (p.events.length > 0) cache = { at: Date.now(), payload: p };
+                if (p.events.length > 0) {
+                    cache = { at: Date.now(), payload: p, ttl: computeCacheTtl(p) };
+                }
                 return cache.payload || p;
             })
             .finally(() => {

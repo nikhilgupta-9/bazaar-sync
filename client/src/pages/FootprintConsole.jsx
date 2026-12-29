@@ -5,19 +5,22 @@
 //                 View Toggle ("Footprint" numeric delta | "AI Chart" OrderFlowFootprintChart canvas),
 //                 and Session Order Flow Stats (Net Δ, CVD, Buy/Sell %, POC)
 //   Bottom:       Live Market Status Bar (Market Open/Closed + NIFTY / BANKNIFTY / INDIA VIX + IST Clock)
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+    FiChevronDown,
     FiExternalLink,
     FiLayers,
     FiMaximize2,
     FiMinimize2,
     FiRefreshCw,
+    FiSearch,
 } from "react-icons/fi";
 import {
     fetchContractHistory,
     fetchIndexQuotes,
     fetchOptionChain,
+    fetchSymbolList,
 } from "../services/optionChainApi";
 import FootprintCandleChart from "../components/orderFlow/FootprintCandleChart";
 import OrderFlowFootprintChart from "../components/OrderFlowFootprintChart";
@@ -34,13 +37,174 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
-const INDICES = [
-    { symbol: "NIFTY", label: "Nifty 50", exchange: "NSE" },
-    { symbol: "BANKNIFTY", label: "Bank Nifty", exchange: "NSE" },
-    { symbol: "FINNIFTY", label: "Fin Nifty", exchange: "NSE" },
-    { symbol: "MIDCPNIFTY", label: "Midcap Nifty", exchange: "NSE" },
-    { symbol: "SENSEX", label: "Sensex", exchange: "BSE" },
-];
+const INDEX_LABELS = {
+    NIFTY: "Nifty 50",
+    BANKNIFTY: "Bank Nifty",
+    FINNIFTY: "Fin Nifty",
+    MIDCPNIFTY: "Midcap Nifty",
+    NIFTYNXT50: "Nifty Next 50",
+    SENSEX: "Sensex",
+    BANKEX: "Bankex",
+    SENSEX50: "Sensex 50",
+};
+
+const BSE_INDICES = new Set(["SENSEX", "BANKEX", "SENSEX50"]);
+const DEFAULT_INDICES = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX", "SENSEX50"];
+
+function getInstrumentMeta(sym, indicesList) {
+    const upper = String(sym || "NIFTY").toUpperCase();
+    const isIndex = indicesList.includes(upper) || upper in INDEX_LABELS;
+    return {
+        symbol: upper,
+        label: INDEX_LABELS[upper] || upper,
+        exchange: BSE_INDICES.has(upper) ? "BSE" : "NSE",
+        kind: isIndex ? "Index" : "Stock",
+    };
+}
+
+// Searchable 2-tab picker strictly for Indices & Stock Options (no MCX, no Crypto).
+function OptionsSymbolPicker({ value, indices, stocks, onChange }) {
+    const [open, setOpen] = useState(false);
+    const [tab, setTab] = useState("indices");
+    const [search, setSearch] = useState("");
+    const wrapRef = useRef(null);
+
+    useEffect(() => {
+        if (!open) return undefined;
+        const onDoc = (e) => {
+            if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+        };
+        const onKey = (e) => {
+            if (e.key === "Escape") setOpen(false);
+        };
+        document.addEventListener("mousedown", onDoc);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("mousedown", onDoc);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [open]);
+
+    const filteredIndices = useMemo(() => {
+        const q = search.trim().toUpperCase();
+        if (!q) return indices;
+        return indices.filter(
+            (s) => s.includes(q) || (INDEX_LABELS[s] || "").toUpperCase().includes(q)
+        );
+    }, [indices, search]);
+
+    const filteredStocks = useMemo(() => {
+        const q = search.trim().toUpperCase();
+        if (!q) return stocks;
+        return stocks.filter((s) => s.includes(q));
+    }, [stocks, search]);
+
+    const activeList = search.trim()
+        ? [...filteredIndices, ...filteredStocks]
+        : tab === "indices"
+          ? filteredIndices
+          : filteredStocks;
+
+    const currentMeta = getInstrumentMeta(value, indices);
+
+    return (
+        <div ref={wrapRef} className="relative">
+            <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={open}
+                onClick={() => {
+                    setTab(indices.includes(value) ? "indices" : "stocks");
+                    setOpen((v) => !v);
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-raised px-2.5 text-xs font-bold text-fg transition hover:border-brand-border focus:border-brand focus:outline-none cursor-pointer whitespace-nowrap"
+            >
+                <span>{value}</span>
+                <span className="rounded bg-brand-soft px-1 py-[1px] text-micro font-bold text-brand-text leading-none">
+                    {currentMeta.kind === "Index" ? "IDX" : "STK"}
+                </span>
+                <FiChevronDown size={12} className={`text-fg-subtle transition-transform ${open ? "rotate-180" : ""}`} />
+            </button>
+
+            {open && (
+                <div className="absolute left-0 top-[calc(100%+6px)] z-50 w-[260px] rounded-xl border border-line bg-surface p-2 shadow-[var(--bs-shadow-lg)]">
+                    {/* Search input */}
+                    <div className="relative mb-2">
+                        <FiSearch className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" size={13} />
+                        <input
+                            autoFocus
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Search index or stock..."
+                            className="h-8 w-full rounded-lg border border-line bg-surface-muted pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-brand focus:outline-none"
+                        />
+                    </div>
+
+                    {/* Strict 2-tab bar: Indices | Stock Options */}
+                    {!search.trim() && (
+                        <div className="mb-1.5 grid grid-cols-2 gap-1 rounded-lg border border-line bg-surface-muted p-0.5">
+                            <button
+                                type="button"
+                                onClick={() => setTab("indices")}
+                                className={`rounded-md py-1 text-label font-bold transition cursor-pointer ${
+                                    tab === "indices" ? "bg-brand-soft text-brand-text" : "text-fg-muted hover:text-fg"
+                                }`}
+                            >
+                                Indices ({indices.length})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setTab("stocks")}
+                                className={`rounded-md py-1 text-label font-bold transition cursor-pointer ${
+                                    tab === "stocks" ? "bg-brand-soft text-brand-text" : "text-fg-muted hover:text-fg"
+                                }`}
+                            >
+                                Stocks ({stocks.length})
+                            </button>
+                        </div>
+                    )}
+
+                    {/* Filtered items */}
+                    <div role="listbox" className="max-h-[250px] overflow-y-auto thin-scrollbar">
+                        {activeList.length === 0 ? (
+                            <div className="py-5 text-center text-xs text-fg-muted">
+                                No matching index or stock option.
+                            </div>
+                        ) : (
+                            activeList.slice(0, 120).map((sym) => {
+                                const isActive = sym === value;
+                                const isIdx = indices.includes(sym);
+                                return (
+                                    <button
+                                        key={sym}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={isActive}
+                                        onClick={() => {
+                                            onChange(sym);
+                                            setOpen(false);
+                                            setSearch("");
+                                        }}
+                                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
+                                            isActive
+                                                ? "bg-brand-soft font-bold text-brand-text"
+                                                : "text-fg hover:bg-surface-hover"
+                                        }`}
+                                    >
+                                        <span className="truncate font-bold">{sym}</span>
+                                        <span className="ml-2 shrink-0 text-micro font-medium text-fg-subtle">
+                                            {isIdx ? INDEX_LABELS[sym] || "Index" : "Stock"}
+                                        </span>
+                                    </button>
+                                );
+                            })
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
 
 const AI_CHART_LAYERS = {
     showVolume: true,
@@ -63,6 +227,8 @@ function formatClockIst(dateObj) {
 }
 
 export default function FootprintConsole() {
+    const [indicesList, setIndicesList] = useState(DEFAULT_INDICES);
+    const [stocksList, setStocksList] = useState([]);
     const [symbol, setSymbol] = useState("NIFTY");
     const [expiries, setExpiries] = useState([]);
     const [expiry, setExpiry] = useState("");
@@ -97,9 +263,23 @@ export default function FootprintConsole() {
     const [clock, setClock] = useState(() => new Date());
 
     const activeMeta = useMemo(
-        () => INDICES.find((i) => i.symbol === symbol) || INDICES[0],
-        [symbol]
+        () => getInstrumentMeta(symbol, indicesList),
+        [symbol, indicesList]
     );
+
+    // Load strictly Indices & Stock Options (explicitly excludes MCX & Crypto).
+    useEffect(() => {
+        fetchSymbolList()
+            .then((d) => {
+                if (Array.isArray(d?.indices) && d.indices.length > 0) {
+                    setIndicesList(d.indices.map((s) => String(s).toUpperCase()));
+                }
+                if (Array.isArray(d?.stocks)) {
+                    setStocksList(d.stocks.map((s) => String(s).toUpperCase()).sort());
+                }
+            })
+            .catch(() => {});
+    }, []);
 
     const activeSpotTfObj = useMemo(
         () => TIMEFRAMES.find((t) => t.key === spotTimeframe) || TIMEFRAMES[2],
@@ -296,8 +476,11 @@ export default function FootprintConsole() {
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-2">
                                     <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-fg whitespace-nowrap">
-                                        {activeMeta.label} Options Chart (CE / PE)
+                                        Options Footprint
                                     </h1>
+                                    <span className="bs-badge font-medium">
+                                        Indices &amp; Stock Options
+                                    </span>
                                     <span className="bs-badge bs-badge-brand font-mono tabular-nums">
                                         {symbol} {strike ?? "—"} {right}
                                     </span>
@@ -347,18 +530,12 @@ export default function FootprintConsole() {
                             {/* Contract Selectors + Timeframes */}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                    <select
-                                        aria-label="Select symbol"
+                                    <OptionsSymbolPicker
                                         value={symbol}
-                                        onChange={(e) => setSymbol(e.target.value)}
-                                        className="h-8 rounded-lg border border-line bg-surface-raised px-2.5 text-xs font-bold text-fg focus:border-brand focus:outline-none cursor-pointer"
-                                    >
-                                        {INDICES.map((i) => (
-                                            <option key={i.symbol} value={i.symbol}>
-                                                {i.symbol}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        indices={indicesList}
+                                        stocks={stocksList}
+                                        onChange={setSymbol}
+                                    />
 
                                     <select
                                         aria-label="Select expiry"

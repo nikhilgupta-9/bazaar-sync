@@ -1,15 +1,16 @@
 // EventsCalendarView.jsx — Clean Corporate Actions & Results Calendar styled strictly
 // with Bazaar Sync's unified Light / Ocean / Dark design system (styles/theme.css).
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
     FiAlertCircle,
     FiBarChart2,
     FiCalendar,
     FiChevronDown,
     FiDollarSign,
-    FiExternalLink,
     FiFileText,
     FiGift,
+    FiInfo,
     FiRepeat,
     FiScissors,
     FiSearch,
@@ -127,22 +128,193 @@ function DateWithTagCell({ dateObj, todayStart }) {
     );
 }
 
-function FilingLink({ href, label = "Details" }) {
-    if (!href) return <span className="text-fg-subtle">—</span>;
+function InfoButton({ row, onOpenInfo }) {
     return (
-        <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-full border border-brand-border bg-brand-soft px-2.5 py-1 text-label font-semibold text-brand-text transition hover:bg-brand hover:text-white whitespace-nowrap"
+        <button
+            type="button"
+            onClick={() => onOpenInfo(row)}
+            className="inline-flex items-center gap-1 rounded-full border border-brand-border bg-brand-soft px-2.5 py-1 text-label font-semibold text-brand-text transition hover:bg-brand hover:text-white whitespace-nowrap cursor-pointer"
         >
-            <span>{label}</span>
-            <FiExternalLink size={10} />
-        </a>
+            <FiInfo size={11} />
+            <span>Info</span>
+        </button>
     );
 }
 
-function buildColumns(categoryKey, todayStart) {
+function EventInfoModal({ event, todayStart, onClose }) {
+    useEffect(() => {
+        if (!event) return undefined;
+        const onKey = (e) => {
+            if (e.key === "Escape") onClose();
+        };
+        document.addEventListener("keydown", onKey);
+        return () => document.removeEventListener("keydown", onKey);
+    }, [event, onClose]);
+
+    if (!event) return null;
+
+    const catMeta = CORP_CATEGORIES.find((c) => c.key === event.category);
+    const dayTag = getDayTag(event._recordDate || event._date, todayStart);
+    const isNse = (event.exchange || "BSE") === "NSE";
+
+    const details = [];
+    if (event.category === "results") {
+        details.push(
+            { label: "Result Date", value: formatShortDate(event._date), mono: true },
+            { label: "Period", value: event.resultPeriod || "Quarterly Results" },
+            {
+                label: "Market Cap",
+                value: event.marketCapCr ? `₹${Number(event.marketCapCr).toLocaleString("en-IN")} Cr` : "—",
+                mono: true,
+            },
+            {
+                label: "Est. EPS",
+                value: event.epsEstimate != null ? `₹${Number(event.epsEstimate).toFixed(2)}` : "—",
+                mono: true,
+            },
+            {
+                label: "Est. Revenue",
+                value: event.revenueEstimateCr ? `₹${Number(event.revenueEstimateCr).toLocaleString("en-IN")} Cr` : "—",
+                mono: true,
+            },
+            { label: "Sector", value: event.sector || "—" },
+            { label: "Announcement Date", value: formatShortDate(event._annDate), mono: true },
+            {
+                label: "Status",
+                value: event.confirmedFiling ? "Confirmed Board Meeting" : "Scheduled Earnings Estimate",
+            }
+        );
+    } else if (event.category === "stock_split") {
+        details.push(
+            { label: "Old Face Value", value: formatFv(event.oldFv), mono: true },
+            { label: "New Face Value", value: formatFv(event.newFv), mono: true },
+            { label: "Split Ratio", value: event.splitRatio || "—" },
+            { label: "Ex-Date", value: formatShortDate(event._exDate || event._date), mono: true },
+            { label: "Record Date", value: formatShortDate(event._recordDate || event._date), mono: true },
+            { label: "Announcement Date", value: formatShortDate(event._annDate), mono: true }
+        );
+    } else if (event.category === "bonus") {
+        details.push(
+            { label: "Bonus Ratio", value: event.bonusRatio || "—", mono: true },
+            { label: "Ex-Date", value: formatShortDate(event._exDate || event._date), mono: true },
+            { label: "Record Date", value: formatShortDate(event._recordDate || event._date), mono: true },
+            { label: "Purpose", value: event.purpose || "—" }
+        );
+    } else if (event.category === "dividend") {
+        details.push(
+            { label: "Dividend Amount", value: event.dividendAmount != null ? `₹${Number(event.dividendAmount).toFixed(2)}` : "Declared", mono: true },
+            { label: "Type", value: event.dividendType || "Dividend" },
+            { label: "Ex-Date", value: formatShortDate(event._exDate || event._date), mono: true },
+            { label: "Record Date", value: formatShortDate(event._recordDate || event._date), mono: true }
+        );
+    } else {
+        details.push(
+            { label: "Ex-Date", value: formatShortDate(event._exDate || event._date), mono: true },
+            { label: "Record Date", value: formatShortDate(event._recordDate || event._date), mono: true },
+            { label: "Details", value: event.purpose || "—" }
+        );
+    }
+
+    return (
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="event-info-title"
+            onClick={onClose}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="bs-card w-full max-w-lg overflow-hidden shadow-[var(--bs-shadow-lg)] animate-[fadeIn_160ms_ease-out]"
+            >
+                {/* Header */}
+                <div className="flex items-start justify-between gap-3 border-b border-line bg-surface-muted/60 px-5 py-4">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 id="event-info-title" className="bs-section-title">
+                                {event.symbol}
+                            </h2>
+                            <span
+                                className={`inline-flex items-center rounded border px-1.5 py-0.5 text-micro font-semibold leading-none ${
+                                    isNse
+                                        ? "border-brand-border bg-brand-soft text-brand-text"
+                                        : "border-line bg-surface-raised text-fg-muted"
+                                }`}
+                            >
+                                {event.exchange || "BSE"}
+                            </span>
+                            {catMeta && <span className="bs-badge bs-badge-info">{catMeta.label}</span>}
+                            {dayTag && <span className={`${dayTag.cls} uppercase leading-none`}>{dayTag.label}</span>}
+                        </div>
+                        <p className="mt-1 text-xs text-fg-muted">{event.company}</p>
+                        {event.isin && (
+                            <p className="mt-0.5 font-mono text-micro tabular-nums text-fg-subtle">
+                                ISIN: {event.isin}
+                            </p>
+                        )}
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close info dialog"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-fg-muted transition hover:border-brand-border hover:text-fg cursor-pointer"
+                    >
+                        <FiX size={16} />
+                    </button>
+                </div>
+
+                {/* Structured Details Grid (100% in-app) */}
+                <div className="grid grid-cols-2 gap-3 p-5">
+                    {details.map((item) => (
+                        <div
+                            key={item.label}
+                            className="rounded-xl border border-line bg-surface-muted/45 px-3 py-2.5"
+                        >
+                            <div className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
+                                {item.label}
+                            </div>
+                            <div
+                                className={`mt-1 text-xs font-bold text-fg break-words ${
+                                    item.mono ? "font-mono tabular-nums" : ""
+                                }`}
+                            >
+                                {item.value}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+
+                {/* Internal Bazaar Sync Actions Only (zero external redirects) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-surface-muted/40 px-5 py-3.5">
+                    <span className="text-micro font-semibold text-fg-subtle">
+                        {event.nseVerified ? "NSE MCP Verified" : event.source || "Bazaar Sync Event Data"}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {event.symbol && (
+                            <Link
+                                to={`/option-chain/${encodeURIComponent(event.symbol.toLowerCase())}`}
+                                onClick={onClose}
+                                className="bs-btn-secondary px-3 py-1.5 text-label"
+                            >
+                                Option Chain
+                            </Link>
+                        )}
+                        <Link
+                            to="/footprint-console"
+                            onClick={onClose}
+                            className="bs-btn-primary px-3 py-1.5 text-label"
+                        >
+                            Options Footprint
+                        </Link>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function buildColumns(categoryKey, todayStart, onOpenInfo) {
     if (categoryKey === "stock_split") {
         return [
             {
@@ -241,11 +413,11 @@ function buildColumns(categoryKey, todayStart) {
                 render: (r) => <DateWithTagCell dateObj={r._recordDate || r._date} todayStart={todayStart} />,
             },
             {
-                key: "link",
-                label: "Filing",
+                key: "info",
+                label: "Info",
                 align: "right",
                 sortable: false,
-                render: (r) => <FilingLink href={r.link} />,
+                render: (r) => <InfoButton row={r} onOpenInfo={onOpenInfo} />,
             },
         ];
     }
@@ -343,16 +515,11 @@ function buildColumns(categoryKey, todayStart) {
                 render: (r) => <DateWithTagCell dateObj={r._date} todayStart={todayStart} />,
             },
             {
-                key: "link",
-                label: "Filing",
+                key: "info",
+                label: "Info",
                 align: "right",
                 sortable: false,
-                render: (r) => (
-                    <FilingLink
-                        href={r.link}
-                        label={r.confirmedFiling ? "PDF" : "NSE"}
-                    />
-                ),
+                render: (r) => <InfoButton row={r} onOpenInfo={onOpenInfo} />,
             },
         ];
     }
@@ -396,11 +563,11 @@ function buildColumns(categoryKey, todayStart) {
             render: (r) => <DateWithTagCell dateObj={r._recordDate || r._date} todayStart={todayStart} />,
         },
         {
-            key: "link",
-            label: "Filing",
+            key: "info",
+            label: "Info",
             align: "right",
             sortable: false,
-            render: (r) => <FilingLink href={r.link} />,
+            render: (r) => <InfoButton row={r} onOpenInfo={onOpenInfo} />,
         },
     ];
 }
@@ -413,6 +580,7 @@ export default function EventsCalendarView() {
     const [query, setQuery] = useState("");
     const [selectedCategory, setSelectedCategory] = useState(null);
     const [openMap, setOpenMap] = useState({ stock_split: true });
+    const [activeEvent, setActiveEvent] = useState(null);
 
     const load = useCallback((force = false) => {
         setLoading(true);
@@ -708,7 +876,7 @@ export default function EventsCalendarView() {
                     <div className="space-y-4">
                         {visibleCategories.map((cat) => {
                             const sectionRows = rangedEvents.filter((ev) => ev.category === cat.key);
-                            const columns = buildColumns(cat.key, todayStart);
+                            const columns = buildColumns(cat.key, todayStart, setActiveEvent);
                             const defaultSortKey =
                                 cat.key === "stock_split" || cat.key === "dividend" || cat.key === "results"
                                     ? "recordDate"
@@ -738,6 +906,12 @@ export default function EventsCalendarView() {
                     </div>
                 )}
             </div>
+
+            <EventInfoModal
+                event={activeEvent}
+                todayStart={todayStart}
+                onClose={() => setActiveEvent(null)}
+            />
         </div>
     );
 }
