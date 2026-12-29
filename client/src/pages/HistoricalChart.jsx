@@ -7,6 +7,8 @@ import { useSearchParams } from "react-router-dom";
 import TradingViewChart from "../components/TradingViewChart";
 
 const LAYOUT_STORAGE_KEY = "bs_hist_layout_v1";
+const SYMBOL_STORAGE_KEY = "bs_hist_symbol_v1";
+const EXTRA_SYMBOLS_STORAGE_KEY = "bs_hist_extra_symbols_v1";
 const VALID_LAYOUTS = new Set(["s", "2v", "2h", "4"]);
 const EXTRA_INDIAN_DEFAULTS = { p2: "BANKNIFTY", p3: "FINNIFTY", p4: "MIDCPNIFTY" };
 const EXTRA_CRYPTO_DEFAULTS = { p2: "ETH", p3: "SOL", p4: "BTC" };
@@ -20,27 +22,96 @@ function readInitialLayout() {
     }
 }
 
+function readStoredSymbol(fallback) {
+    try {
+        const raw = localStorage.getItem(SYMBOL_STORAGE_KEY);
+        const clean = String(raw || "").trim().toUpperCase();
+        return clean || fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function readStoredExtraSymbols(fallback) {
+    try {
+        const raw = localStorage.getItem(EXTRA_SYMBOLS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed === "object") {
+            return { ...fallback, ...parsed };
+        }
+    } catch {
+        /* ignore */
+    }
+    return fallback;
+}
+
 export default function HistoricalChart() {
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const initialMarket = searchParams.get("market") === "crypto" ? "crypto" : "indian";
-    const initialSymbol = searchParams.get("symbol") || (initialMarket === "crypto" ? "BTC" : "NIFTY");
+    const paramMarket = searchParams.get("market");
+    const paramSymbol = searchParams.get("symbol");
+    const fallbackSymbol = initialMarket === "crypto" ? "BTC" : "NIFTY";
+    const initialSymbol = paramSymbol ? paramSymbol.toUpperCase() : readStoredSymbol(fallbackSymbol);
 
     const [symbol, setSymbol] = useState(initialSymbol);
     const [chartLayout, setChartLayout] = useState(readInitialLayout);
-    const [extraPaneSymbols, setExtraPaneSymbols] = useState(
-        initialMarket === "crypto" ? EXTRA_CRYPTO_DEFAULTS : EXTRA_INDIAN_DEFAULTS
+    const [extraPaneSymbols, setExtraPaneSymbols] = useState(() =>
+        readStoredExtraSymbols(initialMarket === "crypto" ? EXTRA_CRYPTO_DEFAULTS : EXTRA_INDIAN_DEFAULTS)
     );
     const [fullscreenPaneId, setFullscreenPaneId] = useState(null);
 
+    const handlePrimarySymbolChange = (nextSym) => {
+        const clean = String(nextSym || "").trim().toUpperCase();
+        if (!clean) return;
+        setSymbol(clean);
+        try {
+            localStorage.setItem(SYMBOL_STORAGE_KEY, clean);
+        } catch {
+            /* ignore */
+        }
+        setSearchParams(
+            (prev) => {
+                const next = new URLSearchParams(prev);
+                next.set("symbol", clean);
+                return next;
+            },
+            { replace: true }
+        );
+    };
+
+    const handleExtraSymbolChange = (paneId, nextSym) => {
+        const clean = String(nextSym || "").trim().toUpperCase();
+        if (!clean) return;
+        setExtraPaneSymbols((prev) => {
+            const next = { ...prev, [paneId]: clean };
+            try {
+                localStorage.setItem(EXTRA_SYMBOLS_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+                /* ignore */
+            }
+            return next;
+        });
+    };
+
     // Sync symbol & extra pane defaults whenever URL query params change (e.g. marquee chart icon)
-    const paramMarket = searchParams.get("market");
-    const paramSymbol = searchParams.get("symbol");
     useEffect(() => {
         if (paramMarket === "crypto" || paramMarket === "indian") {
-            setExtraPaneSymbols(paramMarket === "crypto" ? EXTRA_CRYPTO_DEFAULTS : EXTRA_INDIAN_DEFAULTS);
+            const defaults = paramMarket === "crypto" ? EXTRA_CRYPTO_DEFAULTS : EXTRA_INDIAN_DEFAULTS;
+            setExtraPaneSymbols(defaults);
+            try {
+                localStorage.setItem(EXTRA_SYMBOLS_STORAGE_KEY, JSON.stringify(defaults));
+            } catch {
+                /* ignore */
+            }
         }
         if (paramSymbol) {
-            setSymbol(paramSymbol.toUpperCase());
+            const up = paramSymbol.toUpperCase();
+            setSymbol(up);
+            try {
+                localStorage.setItem(SYMBOL_STORAGE_KEY, up);
+            } catch {
+                /* ignore */
+            }
         }
     }, [paramMarket, paramSymbol]);
 
@@ -86,11 +157,12 @@ export default function HistoricalChart() {
                         height="100%"
                         className="h-full w-full"
                         contextKey="historical-chart"
-                        onSymbolChange={setSymbol}
+                        onSymbolChange={handlePrimarySymbolChange}
                         layout={chartLayout}
                         onLayoutChange={handleLayoutChange}
                         showLayoutSelector={true}
-                        restoreSavedLayout={!paramSymbol}
+                        restoreSavedLayout={true}
+                        preserveSymbolProp={Boolean(paramSymbol)}
                         compactToolbar={extraPaneKeys.length > 0 && fullscreenPaneId !== "p0"}
                         onFullscreenChange={(open) => setFullscreenPaneId((cur) => (open ? "p0" : cur === "p0" ? null : cur))}
                     />
@@ -109,13 +181,12 @@ export default function HistoricalChart() {
                             height="100%"
                             className="h-full w-full"
                             contextKey={`historical-chart-${paneId}`}
-                            onSymbolChange={(nextSym) =>
-                                setExtraPaneSymbols((prev) => ({ ...prev, [paneId]: nextSym }))
-                            }
+                            onSymbolChange={(nextSym) => handleExtraSymbolChange(paneId, nextSym)}
                             layout={chartLayout}
                             onLayoutChange={handleLayoutChange}
                             showLayoutSelector={true}
                             restoreSavedLayout={true}
+                            preserveSymbolProp={true}
                             compactToolbar={fullscreenPaneId !== paneId}
                             onFullscreenChange={(open) =>
                                 setFullscreenPaneId((cur) => (open ? paneId : cur === paneId ? null : cur))

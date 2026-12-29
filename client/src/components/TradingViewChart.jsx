@@ -322,24 +322,6 @@ function readSavedTvLayout(contextKey) {
     }
 }
 
-function stripAutoFootprintStudies(chart) {
-    if (!chart || typeof chart.getAllStudies !== "function" || typeof chart.removeEntity !== "function") {
-        return;
-    }
-    try {
-        for (const st of chart.getAllStudies() || []) {
-            const mid = matchStudyIdFromName(st?.name);
-            // Keep Footprint strictly manual on reload (per user request); all other
-            // tools (Big Trades, Absorption, drawings, indicators) persist until removed.
-            if (mid === "of_footprint" && st.id != null) {
-                chart.removeEntity(st.id);
-            }
-        }
-    } catch {
-        /* safe */
-    }
-}
-
 const CHART_THEME_PALETTES = {
     light: {
         bg: "#ffffff",
@@ -488,6 +470,7 @@ export default function TradingViewChart({
     onLayoutChange = null,
     showLayoutSelector = undefined,
     restoreSavedLayout = false,
+    preserveSymbolProp = false,
     compactToolbar = false,
     onFullscreenChange = null,
     defaultExtraIndicators = null,
@@ -536,7 +519,7 @@ export default function TradingViewChart({
     const [isCssFullscreen, setIsCssFullscreen] = useState(false);
     const [openTfGroups, setOpenTfGroups] = useState({ MINUTES: true, HOURS: true, DAYS: true });
     const [candlesHidden, setCandlesHidden] = useState(() => !!persisted?.candlesHidden);
-    const [footprintViewOpen, setFootprintViewOpen] = useState(false);
+    const [footprintViewOpen, setFootprintViewOpen] = useState(() => !!persisted?.footprintViewOpen);
     const [footprintSettingsOpen, setFootprintSettingsOpen] = useState(false);
     const [bigTradesSettingsOpen, setBigTradesSettingsOpen] = useState(false);
     const [deltaSettingsOpen, setDeltaSettingsOpen] = useState(false);
@@ -626,16 +609,17 @@ export default function TradingViewChart({
         (studiesObj) => {
             writePersistedTvState(storageKey, {
                 hasSaved: true,
-                indicatorIds: Object.keys(studiesObj).filter((id) => id !== "of_footprint"),
+                symbol: lastAppliedSymbolRef.current || pendingSymbolRef.current || localSymbol,
+                indicatorIds: Object.keys(studiesObj),
                 ofUserVolume,
-                footprintViewOpen: false,
+                footprintViewOpen,
                 mtfPanelOpen,
                 resolution: activeRes,
                 chartStyle: activeChartStyle,
                 candlesHidden,
             });
         },
-        [storageKey, ofUserVolume, mtfPanelOpen, activeRes, activeChartStyle, candlesHidden]
+        [storageKey, localSymbol, ofUserVolume, footprintViewOpen, mtfPanelOpen, activeRes, activeChartStyle, candlesHidden]
     );
 
     useEffect(() => {
@@ -2048,12 +2032,10 @@ export default function TradingViewChart({
                     chartReadyRef.current = true;
                     try {
                         const chart = widget.activeChart();
-                        stripAutoFootprintStudies(chart);
-                        setFootprintViewOpen(false);
                         if (savedLayout && chart) {
                             try {
                                 const restoredSym = typeof chart.symbol === "function" ? String(chart.symbol() || "").trim().toUpperCase() : "";
-                                if (restoredSym) {
+                                if (restoredSym && !preserveSymbolProp) {
                                     lastAppliedSymbolRef.current = restoredSym;
                                     setLocalSymbol(restoredSym);
                                     if (typeof onSymbolChangeRef.current === "function") {
@@ -2132,7 +2114,7 @@ export default function TradingViewChart({
                             lastAppliedStyleRef.current = String(pendingChartStyleRef.current);
                             chart.setChartType(Number(pendingChartStyleRef.current));
                         }
-                        if (pendingSymbolRef.current && pendingSymbolRef.current !== lastAppliedSymbolRef.current && !savedLayout) {
+                        if (pendingSymbolRef.current && (preserveSymbolProp || !savedLayout) && pendingSymbolRef.current !== lastAppliedSymbolRef.current) {
                             lastAppliedSymbolRef.current = pendingSymbolRef.current;
                             if (typeof widget.setSymbol === "function") {
                                 widget.setSymbol(pendingSymbolRef.current, pendingIntervalRef.current);
@@ -2151,23 +2133,22 @@ export default function TradingViewChart({
                             }
                         }
                         setTimeout(() => {
-                            stripAutoFootprintStudies(chart);
-                            setFootprintViewOpen(false);
                             const existing = syncStudiesFromChart(chart) || {};
-                            // ALWAYS restore persisted indicatorIds (including custom overlays like FVG & Order Blocks
-                            // AND any native indicator missing from TradingView's savedLayout snapshot!).
+                            // ALWAYS restore persisted indicatorIds (including custom overlays like FVG, Order Blocks,
+                            // Fixed Range VP, Footprint AND any native indicator missing from TradingView's savedLayout snapshot!).
                             const savedIds = persistedRef.current?.hasSaved && Array.isArray(persistedRef.current.indicatorIds)
                                 ? persistedRef.current.indicatorIds
                                 : Array.isArray(defaultExtraIndicators) && defaultExtraIndicators.length
                                   ? defaultExtraIndicators
                                   : null;
+                            if (persistedRef.current?.footprintViewOpen || (savedIds && savedIds.includes("of_footprint"))) {
+                                setFootprintViewOpen(true);
+                            }
                             if (!savedIds || !savedIds.length) {
                                 studiesRestoredRef.current = true;
                                 return;
                             }
-                            const pending = savedIds.filter(
-                                (id) => existing[id] == null && id !== "of_footprint"
-                            );
+                            const pending = savedIds.filter((id) => existing[id] == null);
                             if (!pending.length) {
                                 studiesRestoredRef.current = true;
                                 return;

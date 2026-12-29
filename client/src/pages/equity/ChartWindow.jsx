@@ -143,6 +143,8 @@ export default function ChartWindow() {
                     height="100%"
                     studies={["Volume@tv-basicstudies", "AI Previous Day High/Low"]}
                     contextKey="equity-chart-window"
+                    restoreSavedLayout={true}
+                    preserveSymbolProp={true}
                     onSymbolChange={switchSymbol}
                 />
             </div>

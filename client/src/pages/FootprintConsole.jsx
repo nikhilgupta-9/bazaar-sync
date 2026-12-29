@@ -226,26 +226,61 @@ function formatClockIst(dateObj) {
     return `${hh}:${mm}:${ss} IST  ${dd} ${mon} ${ist.getUTCFullYear()}`;
 }
 
+const FOOTPRINT_PREFS_KEY = "bs_options_footprint_prefs_v1";
+
+function loadFootprintPrefs() {
+    try {
+        const raw = localStorage.getItem(FOOTPRINT_PREFS_KEY);
+        const p = raw ? JSON.parse(raw) : null;
+        return p && typeof p === "object" ? p : {};
+    } catch {
+        return {};
+    }
+}
+
 export default function FootprintConsole() {
+    const [initialPrefs] = useState(loadFootprintPrefs);
     const [indicesList, setIndicesList] = useState(DEFAULT_INDICES);
     const [stocksList, setStocksList] = useState([]);
-    const [symbol, setSymbol] = useState("NIFTY");
+    const [symbol, setSymbol] = useState(() => String(initialPrefs.symbol || "NIFTY").toUpperCase());
     const [expiries, setExpiries] = useState([]);
-    const [expiry, setExpiry] = useState("");
-    const [right, setRight] = useState("CE");
+    const [expiry, setExpiry] = useState(() => String(initialPrefs.expiry || ""));
+    const [right, setRight] = useState(() => (initialPrefs.right === "PE" ? "PE" : "CE"));
     const [strikes, setStrikes] = useState([]);
     const [atmStrike, setAtmStrike] = useState(null);
-    const [strike, setStrike] = useState(null);
-    const [optTimeframe, setOptTimeframe] = useState("5m");
-    const [optShowFootprint, setOptShowFootprint] = useState(true);
-    const [viewMode, setViewMode] = useState("clean"); // "clean" (AI Chart style) | "heatmap"
+    const [strike, setStrike] = useState(() => (initialPrefs.strike != null && Number.isFinite(Number(initialPrefs.strike)) ? Number(initialPrefs.strike) : null));
+    const [optTimeframe, setOptTimeframe] = useState(() => initialPrefs.optTimeframe || "5m");
+    const [optShowFootprint, setOptShowFootprint] = useState(() => (typeof initialPrefs.optShowFootprint === "boolean" ? initialPrefs.optShowFootprint : true));
+    const [viewMode, setViewMode] = useState(() => (initialPrefs.viewMode === "heatmap" ? "heatmap" : "clean")); // "clean" (AI Chart style) | "heatmap"
     const [selectedBarIdx, setSelectedBarIdx] = useState(-1);
 
     // Right Spot Console state
-    const [spotTimeframe, setSpotTimeframe] = useState("5m");
-    const [spotShowFootprint, setSpotShowFootprint] = useState(true);
-    const [spotView, setSpotView] = useState("footprint"); // "footprint" | "aichart"
+    const [spotTimeframe, setSpotTimeframe] = useState(() => initialPrefs.spotTimeframe || "5m");
+    const [spotShowFootprint, setSpotShowFootprint] = useState(() => (typeof initialPrefs.spotShowFootprint === "boolean" ? initialPrefs.spotShowFootprint : true));
+    const [spotView, setSpotView] = useState(() => (initialPrefs.spotView === "aichart" ? "aichart" : "footprint")); // "footprint" | "aichart"
     const [spotExpanded, setSpotExpanded] = useState(false);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(
+                FOOTPRINT_PREFS_KEY,
+                JSON.stringify({
+                    symbol,
+                    expiry,
+                    right,
+                    strike,
+                    optTimeframe,
+                    optShowFootprint,
+                    viewMode,
+                    spotTimeframe,
+                    spotShowFootprint,
+                    spotView,
+                })
+            );
+        } catch {
+            /* ignore storage quota errors */
+        }
+    }, [symbol, expiry, right, strike, optTimeframe, optShowFootprint, viewMode, spotTimeframe, spotShowFootprint, spotView]);
 
     const [marketStatus, setMarketStatus] = useState("CLOSED");
     const [spotQuote, setSpotQuote] = useState(null);
@@ -334,11 +369,19 @@ export default function FootprintConsole() {
         }
     }, []);
 
+    const prevSymRef = useRef(symbol);
     useEffect(() => {
-        setExpiry("");
-        setStrike(null);
-        loadChain(symbol, "");
-    }, [symbol, loadChain]);
+        const symChanged = prevSymRef.current !== symbol;
+        prevSymRef.current = symbol;
+        if (symChanged) {
+            setExpiry("");
+            setStrike(null);
+            loadChain(symbol, "");
+        } else {
+            // Initial mount / page refresh: keep saved expiry & strike if still valid in live chain
+            loadChain(symbol, expiry || "");
+        }
+    }, [symbol, loadChain]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleExpiryChange = (nextExp) => {
         setExpiry(nextExp);
