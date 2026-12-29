@@ -13,6 +13,8 @@ import {
     FiSkipBack,
     FiSkipForward,
     FiSliders,
+    FiSettings,
+    FiRotateCcw,
     FiStar,
     FiTrash2,
     FiPlus,
@@ -40,6 +42,8 @@ import IndicatorsModal from "./indicators/IndicatorsModal";
 import SymbolSearchModal from "./SymbolSearchModal";
 import OrderFlowFootprintChart from "./OrderFlowFootprintChart";
 import BigTradesOverlay from "./BigTradesOverlay";
+import FixedRangeVpOverlay from "./FixedRangeVpOverlay";
+import PerCandleDeltaSettingsPopover from "./PerCandleDeltaSettingsPopover";
 import FvgOverlay from "./FvgOverlay";
 import OrderBlocksOverlay from "./OrderBlocksOverlay";
 import PdhPdlOverlay from "./PdhPdlOverlay";
@@ -533,6 +537,18 @@ export default function TradingViewChart({
     const [openTfGroups, setOpenTfGroups] = useState({ MINUTES: true, HOURS: true, DAYS: true });
     const [candlesHidden, setCandlesHidden] = useState(() => !!persisted?.candlesHidden);
     const [footprintViewOpen, setFootprintViewOpen] = useState(false);
+    const [footprintSettingsOpen, setFootprintSettingsOpen] = useState(false);
+    const [bigTradesSettingsOpen, setBigTradesSettingsOpen] = useState(false);
+    const [deltaSettingsOpen, setDeltaSettingsOpen] = useState(false);
+    const [bigTradeMult, setBigTradeMult] = useState(() => {
+        try {
+            const raw = Number(localStorage.getItem("bs_big_trades_mult_v1"));
+            return Number.isFinite(raw) && raw >= 1.1 && raw <= 4.0 ? raw : 1.35;
+        } catch {
+            return 1.35;
+        }
+    });
+    const [ofMoreOpen, setOfMoreOpen] = useState(false);
     const [fvgSettingsOpen, setFvgSettingsOpen] = useState(false);
     const [obSettingsOpen, setObSettingsOpen] = useState(false);
     const [pdhSettingsOpen, setPdhSettingsOpen] = useState(false);
@@ -762,6 +778,10 @@ export default function TradingViewChart({
                     mapped.anchored_vwap = "bs_avwap_overlay";
                     continue;
                 }
+                if (id === "of_vr_vp") {
+                    mapped.of_vr_vp = "bs_frvp_overlay";
+                    continue;
+                }
                 if (pendingRemovesRef.current.has(id)) continue;
                 if (eid != null && entityIds.has(eid)) {
                     mapped[id] = eid;
@@ -805,8 +825,8 @@ export default function TradingViewChart({
             if (activeStudiesRef.current[indicator.id] != null || pendingAddsRef.current.has(indicator.id)) {
                 return;
             }
-            // Render FVG, Order Blocks, PDH/PDL, Auto Fib & Anchored VWAP as crisp 60fps overlays
-            if (indicator.id === "fvg" || indicator.id === "order_blocks" || indicator.id === "prev_day_hl" || indicator.id === "auto_fib" || indicator.id === "anchored_vwap") {
+            // Render FVG, Order Blocks, PDH/PDL, Auto Fib, Anchored VWAP & Fixed Range VP as crisp 60fps overlays
+            if (indicator.id === "fvg" || indicator.id === "order_blocks" || indicator.id === "prev_day_hl" || indicator.id === "auto_fib" || indicator.id === "anchored_vwap" || indicator.id === "of_vr_vp") {
                 const sentinel =
                     indicator.id === "fvg"
                         ? "bs_fvg_overlay"
@@ -816,6 +836,8 @@ export default function TradingViewChart({
                         ? "bs_pdh_overlay"
                         : indicator.id === "auto_fib"
                         ? "bs_fib_overlay"
+                        : indicator.id === "of_vr_vp"
+                        ? "bs_frvp_overlay"
                         : "bs_avwap_overlay";
                 const next = { ...activeStudiesRef.current, [indicator.id]: sentinel };
                 activeStudiesRef.current = next;
@@ -883,7 +905,7 @@ export default function TradingViewChart({
             if (chart && typeof chart.removeEntity === "function") {
                 const idsToRemove = new Set();
                 const trackedId = activeStudiesRef.current[id];
-                if (trackedId != null && trackedId !== "bs_fvg_overlay" && trackedId !== "bs_ob_overlay" && trackedId !== "bs_pdh_overlay" && trackedId !== "bs_fib_overlay" && trackedId !== "bs_avwap_overlay") idsToRemove.add(trackedId);
+                if (trackedId != null && trackedId !== "bs_fvg_overlay" && trackedId !== "bs_ob_overlay" && trackedId !== "bs_pdh_overlay" && trackedId !== "bs_fib_overlay" && trackedId !== "bs_avwap_overlay" && trackedId !== "bs_frvp_overlay") idsToRemove.add(trackedId);
                 if (typeof chart.getAllStudies === "function") {
                     try {
                         for (const st of chart.getAllStudies() || []) {
@@ -912,6 +934,13 @@ export default function TradingViewChart({
 
             if (id === "of_footprint") {
                 setFootprintViewOpen(false);
+                setFootprintSettingsOpen(false);
+            }
+            if (id === "of_big_trades") {
+                setBigTradesSettingsOpen(false);
+            }
+            if (id === "of_delta") {
+                setDeltaSettingsOpen(false);
             }
             if (id === "fvg") {
                 setFvgSettingsOpen(false);
@@ -1005,6 +1034,36 @@ export default function TradingViewChart({
                 setAvwapSettingsOpen(true);
                 return;
             }
+            if (id === "of_footprint") {
+                if (activeStudiesRef.current.of_footprint == null) {
+                    const spec = ORDER_FLOW_STUDIES.find((o) => o.id === "of_footprint");
+                    if (spec) handleAddIndicator(spec);
+                }
+                setFootprintViewOpen(true);
+                setFootprintSettingsOpen(true);
+                setIndicatorsOpen(false);
+                return;
+            }
+            if (id === "of_big_trades") {
+                if (activeStudiesRef.current.of_big_trades == null) {
+                    const spec = ORDER_FLOW_STUDIES.find((o) => o.id === "of_big_trades");
+                    if (spec) handleAddIndicator(spec);
+                }
+                setBigTradesSettingsOpen(true);
+                setDeltaSettingsOpen(false);
+                setIndicatorsOpen(false);
+                return;
+            }
+            if (id === "of_delta") {
+                if (activeStudiesRef.current.of_delta == null) {
+                    const spec = ORDER_FLOW_STUDIES.find((o) => o.id === "of_delta");
+                    if (spec) handleAddIndicator(spec);
+                }
+                setDeltaSettingsOpen(true);
+                setBigTradesSettingsOpen(false);
+                setIndicatorsOpen(false);
+                return;
+            }
             const chart = getActiveChart();
             const entityId = activeStudiesRef.current[id];
             if (!chart) return;
@@ -1038,7 +1097,7 @@ export default function TradingViewChart({
                 /* safe */
             }
         },
-        [getActiveChart]
+        [getActiveChart, handleAddIndicator]
     );
 
     const handleApplyTemplate = useCallback(
@@ -1979,11 +2038,9 @@ export default function TradingViewChart({
                         "volume.volume.color.0": "#ff1744",
                         "volume.volume.color.1": "#00c853",
                         "volume.volume.transparency": 25,
-                        "volume profile visible range.volume profile.upVolumeColor": "rgba(0, 200, 83, 0.55)",
-                        "volume profile visible range.volume profile.downVolumeColor": "rgba(255, 23, 68, 0.55)",
-                        "volume profile visible range.volume profile.valueAreaUpVolumeColor": "rgba(0, 230, 118, 0.78)",
-                        "volume profile visible range.volume profile.valueAreaDownVolumeColor": "rgba(255, 23, 68, 0.78)",
-                        "volume profile visible range.volume profile.pocColor": "#ffb300",
+                        "volume profile visible range.developing poc.color": "#ffb300",
+                        "volume profile visible range.developing va high.color": "#2979ff",
+                        "volume profile visible range.developing va low.color": "#c084fc",
                     },
                 });
 
@@ -2137,12 +2194,13 @@ export default function TradingViewChart({
                                     restoredMap.anchored_vwap = "bs_avwap_overlay";
                                     return Promise.resolve();
                                 }
+                                if (id === "of_vr_vp") {
+                                    restoredMap.of_vr_vp = "bs_frvp_overlay";
+                                    return Promise.resolve();
+                                }
                                 const spec =
                                     ORDER_FLOW_STUDIES.find((o) => o.id === id) ||
-                                    INDICATORS.find((i) => i.id === id) ||
-                                    (id === "of_vr_vp"
-                                        ? { id: "of_vr_vp", tvName: "Volume Profile Visible Range", forceOverlay: true }
-                                        : null);
+                                    INDICATORS.find((i) => i.id === id);
                                 if (!spec || typeof chart.createStudy !== "function") return Promise.resolve();
                                 try {
                                     const res = chart.createStudy(spec.tvName, !!spec.forceOverlay, false, {});
@@ -2276,18 +2334,27 @@ export default function TradingViewChart({
                 .tv-embed-widget-wrapper__header { display: none !important; }
                 #${containerId}, #${containerId} > div, #${containerId} iframe {
                     height: 100% !important;
-                    min-height: 100% !important;
+                    min-height: 120px !important;
                     width: 100% !important;
+                    min-width: 120px !important;
                 }
             `}</style>
 
             {/* Transparent click/tap-away backdrop so clicking inside the TradingView iframe
                 or anywhere outside closes Order flow / Timeframes / Candles / Layout menus immediately */}
-            {libStatus.isLocal && (orderFlowOpen || tfOpen || styleOpen || layoutOpen) && (
+            {libStatus.isLocal && (orderFlowOpen || tfOpen || styleOpen || layoutOpen || bigTradesSettingsOpen || deltaSettingsOpen) && (
                 <div
-                    className="fixed inset-0 z-40"
-                    onMouseDown={closeAllMenus}
-                    onTouchStart={closeAllMenus}
+                    className={`fixed inset-0 z-40 ${orderFlowOpen ? "bg-black/45 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none" : ""}`}
+                    onMouseDown={() => {
+                        closeAllMenus();
+                        setBigTradesSettingsOpen(false);
+                        setDeltaSettingsOpen(false);
+                    }}
+                    onTouchStart={() => {
+                        closeAllMenus();
+                        setBigTradesSettingsOpen(false);
+                        setDeltaSettingsOpen(false);
+                    }}
                     aria-hidden="true"
                 />
             )}
@@ -2550,191 +2617,258 @@ export default function TradingViewChart({
                             </button>
 
                             {orderFlowOpen && (
-                                <div className="tv-popup font-tv fixed left-2 right-2 top-[112px] sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1 z-50 sm:w-80 max-h-[75dvh] overflow-y-auto py-1.5 divide-y divide-[var(--tv-tb-divider)]">
-                                    <div className="pb-1">
-                                        <div className="flex items-center justify-between px-3 py-1">
-                                            <span
-                                                className="text-label font-semibold uppercase leading-4 tracking-[0.5px]"
-                                                style={{ color: "var(--tv-tb-text-muted)" }}
-                                            >
-                                                Order flow tools
-                                            </span>
-                                            <button
-                                                type="button"
-                                                onClick={enableAllOrderFlow}
-                                                className="rounded-[4px] px-1.5 py-0.5 text-[0.625rem] font-bold uppercase tracking-[0.3px] cursor-pointer hover:opacity-90"
-                                                style={{
-                                                    background: "linear-gradient(135deg, rgba(0,200,83,0.2), rgba(41,121,255,0.22))",
-                                                    color: isDark ? "#69f0ae" : "#00702e",
-                                                    border: "1px solid rgba(0,200,83,0.38)",
-                                                }}
-                                            >
-                                                Enable all
-                                            </button>
-                                        </div>
-                                        {ORDER_FLOW_STUDIES.slice(0, 7).map((tool) => {
-                                            const isOn = activeStudies[tool.id] != null;
-                                            const vis = ORDER_FLOW_VISUALS[tool.id];
+                                <div
+                                    role="dialog"
+                                    aria-label="Order flow indicators"
+                                    className="tv-popup font-tv fixed left-3 right-3 top-1/2 -translate-y-1/2 sm:translate-y-0 sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1.5 z-[70] sm:w-[348px] max-h-[82dvh] overflow-y-auto rounded-2xl sm:rounded-xl shadow-2xl"
+                                >
+                                    {/* VolumeLens-style Header */}
+                                    <div
+                                        className="flex items-center justify-between px-4 py-3 border-b"
+                                        style={{ borderColor: "var(--tv-tb-divider)" }}
+                                    >
+                                        <span className="text-base font-semibold tracking-tight" style={{ color: "var(--tv-tb-text)" }}>
+                                            Order flow
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOrderFlowOpen(false)}
+                                            aria-label="Close Order flow panel"
+                                            className="tv-btn h-8 w-8 rounded-lg"
+                                            style={{ color: "var(--tv-tb-text-muted)" }}
+                                        >
+                                            <FiX size={18} />
+                                        </button>
+                                    </div>
+
+                                    {/* 6 Primary VolumeLens-matched Indicator Rows */}
+                                    <div className="divide-y" style={{ borderColor: "var(--tv-tb-divider)" }}>
+                                        {[
+                                            { id: "volume_bars", tool: ORDER_FLOW_STUDIES.find((o) => o.id === "volume_bars") },
+                                            { id: "of_delta", tool: ORDER_FLOW_STUDIES.find((o) => o.id === "of_delta") },
+                                            { id: "of_big_trades", tool: ORDER_FLOW_STUDIES.find((o) => o.id === "of_big_trades") },
+                                            { id: "of_footprint", tool: ORDER_FLOW_STUDIES.find((o) => o.id === "of_footprint") },
+                                            { id: "of_session_vp", tool: ORDER_FLOW_STUDIES.find((o) => o.id === "of_session_vp") },
+                                            { id: "of_vr_vp", tool: { id: "of_vr_vp", label: "Fixed Range VP", tvName: "Fixed Range VP", forceOverlay: true } },
+                                        ].map(({ id, tool }) => {
+                                            if (!tool) return null;
+                                            const isOn = activeStudies[id] != null;
+                                            const vis = ORDER_FLOW_VISUALS[id] || {};
+                                            const dotCol = vis.dotColor || (isDark ? vis.color : vis.lightColor) || "#14b8a6";
+                                            const hasSettings = vis.hasSettings !== false && id !== "of_vr_vp";
+                                            const handleToggle = () => {
+                                                if (id === "of_vr_vp") activateFixedRangeVp();
+                                                else toggleOrderFlowTool(tool);
+                                            };
                                             return (
                                                 <div
-                                                    key={tool.id}
-                                                    className={`flex w-full items-center justify-between px-2.5 py-1.5 text-sm leading-5 ${
-                                                        isOn ? "font-semibold" : "tv-popup-item font-normal"
-                                                    }`}
-                                                    style={
-                                                        isOn
-                                                            ? {
-                                                                  backgroundColor: vis?.bg || "var(--tv-tb-active-bg)",
-                                                                  color: isDark ? "#f8fafc" : "#0f172a",
-                                                              }
-                                                            : undefined
-                                                    }
+                                                    key={id}
+                                                    className="flex min-h-[58px] items-center gap-3 px-4 py-2.5 transition-colors"
+                                                    style={{
+                                                        backgroundColor: isOn ? (isDark ? "rgba(255,255,255,0.035)" : "rgba(15,23,42,0.025)") : "transparent",
+                                                        borderColor: "var(--tv-tb-divider)",
+                                                    }}
                                                 >
                                                     <button
                                                         type="button"
-                                                        onClick={() => toggleOrderFlowTool(tool)}
-                                                        className="flex flex-1 items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                                                        onClick={handleToggle}
+                                                        className="flex flex-1 min-w-0 items-center gap-3 text-left cursor-pointer"
                                                     >
-                                                        <OrderFlowBadge id={tool.id} active={isOn} isDark={isDark} />
-                                                        <span className="truncate">{tool.label}</span>
-                                                        {isOn && (
-                                                            <TvCheckIcon
-                                                                size={13}
-                                                                className="shrink-0"
-                                                                style={{ color: isDark ? vis?.color : vis?.lightColor }}
-                                                            />
-                                                        )}
-                                                    </button>
-                                                    <span className="flex items-center gap-1.5 shrink-0 ml-2">
                                                         <span
-                                                            className="text-micro font-semibold tabular-nums rounded px-1.5 py-0.5 border"
-                                                            style={{
-                                                                borderColor: isOn ? vis?.border : "var(--tv-tb-divider)",
-                                                                color: isOn ? (isDark ? vis?.color : vis?.lightColor) : "var(--tv-tb-text-muted)",
-                                                            }}
-                                                        >
-                                                            {tool.shortcut}
+                                                            className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                                                            style={{ backgroundColor: dotCol }}
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span className="min-w-0 flex-1">
+                                                            <span
+                                                                className="block text-sm font-semibold leading-snug"
+                                                                style={{ color: "var(--tv-tb-text)" }}
+                                                            >
+                                                                {vis.label || tool.label}
+                                                            </span>
+                                                            <span
+                                                                className="block text-xs leading-snug mt-0.5"
+                                                                style={{ color: "var(--tv-tb-text-muted)" }}
+                                                            >
+                                                                {vis.subtitle}
+                                                            </span>
                                                         </span>
+                                                    </button>
+
+                                                    <div className="flex items-center gap-2.5 shrink-0">
+                                                        {hasSettings && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setOrderFlowOpen(false);
+                                                                    handleOpenStudySettings(id);
+                                                                }}
+                                                                title={`${vis.label || tool.label} Settings`}
+                                                                aria-label={`${vis.label || tool.label} Settings`}
+                                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--tv-tb-hover)] transition-colors cursor-pointer"
+                                                                style={{ color: "var(--tv-tb-text-muted)" }}
+                                                            >
+                                                                <FiSettings size={17} />
+                                                            </button>
+                                                        )}
+
                                                         <button
                                                             type="button"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                setOrderFlowOpen(false);
-                                                                handleOpenStudySettings(tool.id);
+                                                            role="switch"
+                                                            aria-checked={isOn}
+                                                            aria-label={`Toggle ${vis.label || tool.label}`}
+                                                            onClick={handleToggle}
+                                                            className="relative inline-flex h-[26px] w-[46px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tv-accent-solid)]"
+                                                            style={{
+                                                                backgroundColor: isOn
+                                                                    ? "var(--tv-accent-solid)"
+                                                                    : isDark
+                                                                      ? "rgba(148,163,184,0.28)"
+                                                                      : "rgba(100,116,139,0.28)",
                                                             }}
-                                                            title={`${tool.label} Settings`}
-                                                            aria-label={`${tool.label} Settings`}
-                                                            className="tv-btn h-6 w-6 opacity-75 hover:opacity-100"
                                                         >
-                                                            <FiSliders size={12} />
+                                                            <span
+                                                                className={`pointer-events-none block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                                                                    isOn ? "translate-x-5" : "translate-x-0"
+                                                                }`}
+                                                            />
                                                         </button>
-                                                    </span>
+                                                    </div>
                                                 </div>
                                             );
                                         })}
                                     </div>
 
-                                    <div className="pt-1 space-y-0.5">
-                                        {(() => {
-                                            const mtfTool = ORDER_FLOW_STUDIES[7];
-                                            const isOn = mtfPanelOpen;
-                                            const vis = ORDER_FLOW_VISUALS[mtfTool.id];
-                                            return (
+                                    {/* Collapsible More Tools Section (CVD, Absorption, MTF, Option Chain, Hide Candles, Enable All) */}
+                                    <div className="border-t" style={{ borderColor: "var(--tv-tb-divider)" }}>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOfMoreOpen((v) => !v)}
+                                            aria-expanded={ofMoreOpen}
+                                            className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-medium cursor-pointer hover:bg-[var(--tv-tb-hover)] transition-colors"
+                                            style={{ color: "var(--tv-tb-text-muted)" }}
+                                        >
+                                            <span>More tools (CVD, Absorption, MTF, Option Chain)</span>
+                                            {ofMoreOpen ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
+                                        </button>
+
+                                        {ofMoreOpen && (
+                                            <div className="px-2 pb-2.5 pt-0.5 space-y-0.5">
+                                                <div className="flex items-center justify-end px-2 pb-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={enableAllOrderFlow}
+                                                        className="rounded-md px-2 py-0.5 text-micro font-semibold cursor-pointer hover:opacity-90"
+                                                        style={{
+                                                            backgroundColor: "var(--tv-tb-active-bg)",
+                                                            color: "var(--tv-tb-active-text)",
+                                                        }}
+                                                    >
+                                                        Enable all
+                                                    </button>
+                                                </div>
+
+                                                {["of_cvd", "of_absorption"].map((id) => {
+                                                    const tool = ORDER_FLOW_STUDIES.find((o) => o.id === id);
+                                                    if (!tool) return null;
+                                                    const isOn = activeStudies[id] != null;
+                                                    const vis = ORDER_FLOW_VISUALS[id];
+                                                    return (
+                                                        <div
+                                                            key={id}
+                                                            className="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-[var(--tv-tb-hover)]"
+                                                            style={isOn ? { backgroundColor: vis?.bg } : undefined}
+                                                        >
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => toggleOrderFlowTool(tool)}
+                                                                className="flex flex-1 min-w-0 items-center gap-2.5 text-left cursor-pointer"
+                                                            >
+                                                                <OrderFlowBadge id={id} active={isOn} isDark={isDark} size="sm" />
+                                                                <span className="truncate font-medium">{tool.label}</span>
+                                                            </button>
+                                                            <span className="flex items-center gap-1.5 shrink-0 ml-2">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setOrderFlowOpen(false);
+                                                                        handleOpenStudySettings(id);
+                                                                    }}
+                                                                    aria-label={`${tool.label} Settings`}
+                                                                    className="tv-btn h-6 w-6 opacity-75 hover:opacity-100"
+                                                                >
+                                                                    <FiSliders size={12} />
+                                                                </button>
+                                                                <span
+                                                                    className="text-micro font-semibold rounded px-1.5 py-0.5 border tabular-nums"
+                                                                    style={{ borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-text-muted)" }}
+                                                                >
+                                                                    {tool.shortcut}
+                                                                </span>
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })}
+
                                                 <button
                                                     type="button"
                                                     onClick={() => setMtfPanelOpen((v) => !v)}
-                                                    className={`flex w-full items-center justify-between px-2.5 py-1.5 text-sm leading-5 cursor-pointer ${
-                                                        isOn ? "font-semibold" : "tv-popup-item font-normal"
-                                                    }`}
-                                                    style={isOn ? { backgroundColor: vis?.bg } : undefined}
+                                                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-[var(--tv-tb-hover)] cursor-pointer"
+                                                    style={mtfPanelOpen ? { backgroundColor: ORDER_FLOW_VISUALS.prev_day_hl.bg } : undefined}
                                                 >
                                                     <span className="flex items-center gap-2.5 min-w-0">
-                                                        <OrderFlowBadge id={mtfTool.id} active={isOn} isDark={isDark} />
-                                                        <span className="truncate">Multi-Timeframe Analysis</span>
+                                                        <OrderFlowBadge id="prev_day_hl" active={mtfPanelOpen} isDark={isDark} size="sm" />
+                                                        <span className="truncate font-medium">Multi-Timeframe Analysis</span>
                                                     </span>
                                                     <span
-                                                        className="ml-2 text-micro font-semibold tabular-nums rounded px-1.5 py-0.5 border shrink-0"
-                                                        style={{
-                                                            borderColor: isOn ? vis?.border : "var(--tv-tb-divider)",
-                                                            color: isOn ? (isDark ? vis?.color : vis?.lightColor) : "var(--tv-tb-text-muted)",
-                                                        }}
+                                                        className="text-micro font-semibold rounded px-1.5 py-0.5 border tabular-nums shrink-0"
+                                                        style={{ borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-text-muted)" }}
                                                     >
                                                         M
                                                     </span>
                                                 </button>
-                                            );
-                                        })()}
 
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setOrderFlowOpen(false);
-                                                setOptionChainOpen(true);
-                                            }}
-                                            className="tv-popup-item flex w-full items-center justify-between px-2.5 py-1.5 text-sm leading-5 cursor-pointer"
-                                        >
-                                            <span className="flex items-center gap-2.5 min-w-0">
-                                                <OrderFlowBadge id="option_chain" isDark={isDark} />
-                                                <span className="truncate">Option Chain</span>
-                                            </span>
-                                            <span
-                                                className="ml-2 text-micro font-semibold rounded px-1.5 py-0.5 border shrink-0"
-                                                style={{
-                                                    borderColor: ORDER_FLOW_VISUALS.option_chain.border,
-                                                    color: isDark ? "#c084fc" : "#7e22ce",
-                                                }}
-                                            >
-                                                Popup
-                                            </span>
-                                        </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setOrderFlowOpen(false);
+                                                        setOptionChainOpen(true);
+                                                    }}
+                                                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-[var(--tv-tb-hover)] cursor-pointer"
+                                                >
+                                                    <span className="flex items-center gap-2.5 min-w-0">
+                                                        <OrderFlowBadge id="option_chain" isDark={isDark} size="sm" />
+                                                        <span className="truncate font-medium">Option Chain</span>
+                                                    </span>
+                                                    <span
+                                                        className="text-micro font-semibold rounded px-1.5 py-0.5 border shrink-0"
+                                                        style={{ borderColor: ORDER_FLOW_VISUALS.option_chain.border, color: isDark ? "#c084fc" : "#7e22ce" }}
+                                                    >
+                                                        Popup
+                                                    </span>
+                                                </button>
 
-                                        <button
-                                            type="button"
-                                            onClick={activateFixedRangeVp}
-                                            className={`flex w-full items-center justify-between px-2.5 py-1.5 text-sm leading-5 cursor-pointer ${
-                                                activeStudies.of_vr_vp != null
-                                                    ? "font-semibold"
-                                                    : "tv-popup-item font-normal"
-                                            }`}
-                                            style={activeStudies.of_vr_vp != null ? { backgroundColor: ORDER_FLOW_VISUALS.of_vr_vp.bg } : undefined}
-                                        >
-                                            <span className="flex items-center gap-2.5 min-w-0">
-                                                <OrderFlowBadge id="of_vr_vp" active={activeStudies.of_vr_vp != null} isDark={isDark} />
-                                                <span className="truncate">Fixed Range VP</span>
-                                            </span>
-                                            <span
-                                                className="ml-2 text-micro font-semibold tabular-nums rounded px-1.5 py-0.5 border shrink-0"
-                                                style={{
-                                                    borderColor: activeStudies.of_vr_vp != null ? ORDER_FLOW_VISUALS.of_vr_vp.border : "var(--tv-tb-divider)",
-                                                    color: activeStudies.of_vr_vp != null ? (isDark ? "#fbbf24" : "#b45309") : "var(--tv-tb-text-muted)",
-                                                }}
-                                            >
-                                                R
-                                            </span>
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            onClick={toggleHideCandles}
-                                            className={`flex w-full items-center justify-between px-2.5 py-1.5 text-sm leading-5 cursor-pointer ${
-                                                candlesHidden ? "font-semibold" : "tv-popup-item font-normal"
-                                            }`}
-                                            style={candlesHidden ? { backgroundColor: ORDER_FLOW_VISUALS.hide_candles.bg } : undefined}
-                                        >
-                                            <span className="flex items-center gap-2.5 min-w-0">
-                                                <OrderFlowBadge id="hide_candles" active={candlesHidden} isDark={isDark} eyeState={candlesHidden} />
-                                                <span className="truncate">{candlesHidden ? "Show Candles" : "Hide Candles"}</span>
-                                            </span>
-                                            <span
-                                                className="ml-2 text-micro font-semibold tabular-nums rounded px-1.5 py-0.5 border shrink-0"
-                                                style={{
-                                                    borderColor: candlesHidden ? ORDER_FLOW_VISUALS.hide_candles.border : "var(--tv-tb-divider)",
-                                                    color: candlesHidden ? (isDark ? "#fb923c" : "#ea580c") : "var(--tv-tb-text-muted)",
-                                                }}
-                                            >
-                                                H
-                                            </span>
-                                        </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleHideCandles}
+                                                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-[var(--tv-tb-hover)] cursor-pointer"
+                                                    style={candlesHidden ? { backgroundColor: ORDER_FLOW_VISUALS.hide_candles.bg } : undefined}
+                                                >
+                                                    <span className="flex items-center gap-2.5 min-w-0">
+                                                        <OrderFlowBadge id="hide_candles" active={candlesHidden} isDark={isDark} size="sm" eyeState={candlesHidden} />
+                                                        <span className="truncate font-medium">{candlesHidden ? "Show Candles" : "Hide Candles"}</span>
+                                                    </span>
+                                                    <span
+                                                        className="text-micro font-semibold rounded px-1.5 py-0.5 border tabular-nums shrink-0"
+                                                        style={{ borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-text-muted)" }}
+                                                    >
+                                                        H
+                                                    </span>
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             )}
@@ -3140,7 +3274,123 @@ export default function TradingViewChart({
                     resolution={normalizedInterval}
                     isDark={isDark}
                     theme={theme}
+                    multiplier={bigTradeMult}
                 />
+                {!footprintViewOpen &&
+                    activeStudies.of_delta != null &&
+                    !activeStudies.of_big_trades &&
+                    (() => {
+                        const bars = getVisibleSeriesBars?.() || [];
+                        const hasAnyBar = bars.length > 0;
+                        const hasVol = bars.some((b) => Number(b?.volume) > 0);
+                        if (!hasAnyBar || hasVol) return null;
+                        return (
+                            <div className="tv-popup pointer-events-auto absolute left-1/2 top-3 z-[8] flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border-amber-500/40 px-3 py-1.5 text-xs shadow-lg">
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                                <span>
+                                    <strong>Per-Candle Delta</strong> requires traded volume — <strong>{formatReadableContract(cleanSymbol)}</strong> spot reports 0.
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setSymbolSearchOpen(true)}
+                                    className="rounded-md border px-2 py-0.5 text-micro font-semibold cursor-pointer hover:opacity-90"
+                                    style={{ borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-active-text)" }}
+                                >
+                                    Pick Stock / Future
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setOptionChainOpen(true)}
+                                    className="rounded-md border px-2 py-0.5 text-micro font-semibold cursor-pointer hover:opacity-90"
+                                    style={{ borderColor: "var(--tv-tb-divider)", color: "var(--tv-tb-text)" }}
+                                >
+                                    Option Chain
+                                </button>
+                            </div>
+                        );
+                    })()}
+                <FixedRangeVpOverlay
+                    open={activeStudies.of_vr_vp != null && !footprintViewOpen}
+                    hostRef={chartHostRef}
+                    containerRef={containerRef}
+                    getActiveChart={getActiveChart}
+                    getLoadedBars={getVisibleSeriesBars}
+                    symbol={cleanSymbol}
+                    resolution={normalizedInterval}
+                    isDark={isDark}
+                    theme={theme}
+                    onClose={() => handleRemoveIndicator("of_vr_vp")}
+                />
+                <PerCandleDeltaSettingsPopover
+                    open={deltaSettingsOpen && !footprintViewOpen}
+                    symbol={cleanSymbol}
+                    resolution={normalizedInterval}
+                    onClose={() => setDeltaSettingsOpen(false)}
+                    onOpenTvProperties={() => {
+                        const chart = getActiveChart();
+                        const eid = activeStudiesRef.current.of_delta;
+                        if (chart && eid != null && typeof chart.showPropertiesDialog === "function") {
+                            try { chart.showPropertiesDialog(eid); } catch { /* safe */ }
+                        }
+                    }}
+                />
+                {bigTradesSettingsOpen && !footprintViewOpen && (
+                    <div
+                        role="dialog"
+                        aria-label="Big Trades Settings"
+                        className="tv-popup font-tv fixed left-3 right-3 top-1/2 -translate-y-1/2 sm:translate-y-0 sm:absolute sm:left-3 sm:right-auto sm:top-3 z-[75] sm:w-72 rounded-xl p-3.5 shadow-2xl space-y-3 text-xs"
+                    >
+                        <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: "var(--tv-tb-divider)" }}>
+                            <span className="inline-flex items-center gap-2 text-sm font-semibold">
+                                <span className="h-2.5 w-2.5 rounded-[3px] bg-cyan-500" />
+                                <span>Big Trades Settings</span>
+                            </span>
+                            <div className="flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setBigTradeMult(1.35);
+                                        try { localStorage.setItem("bs_big_trades_mult_v1", "1.35"); } catch { /* ignore */ }
+                                    }}
+                                    className="tv-btn h-6 gap-1 px-1.5 text-micro"
+                                >
+                                    <FiRotateCcw size={11} />
+                                    Reset
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setBigTradesSettingsOpen(false)}
+                                    aria-label="Close Big Trades Settings"
+                                    className="tv-btn h-6 w-6"
+                                >
+                                    <FiX size={14} />
+                                </button>
+                            </div>
+                        </div>
+                        <label className="flex items-center justify-between gap-3">
+                            <span style={{ color: "var(--tv-tb-text-muted)" }}>Volume Spike ×</span>
+                            <span className="flex items-center gap-2">
+                                <input
+                                    type="range"
+                                    min="1.1"
+                                    max="4.0"
+                                    step="0.05"
+                                    value={bigTradeMult}
+                                    onChange={(e) => {
+                                        const val = Number(e.target.value);
+                                        setBigTradeMult(val);
+                                        try { localStorage.setItem("bs_big_trades_mult_v1", String(val)); } catch { /* ignore */ }
+                                    }}
+                                    className="w-24 accent-[var(--tv-accent-solid)]"
+                                />
+                                <span className="w-8 text-right font-semibold tabular-nums">{bigTradeMult.toFixed(2)}</span>
+                            </span>
+                        </label>
+                        <p className="text-micro leading-relaxed" style={{ color: "var(--tv-tb-text-muted)" }}>
+                            Lower multiplier shows more bubbles; higher shows only the largest volume spikes.
+                        </p>
+                    </div>
+                )}
                 {(() => {
                     const isFvgOpen = (fvgOpenOverride !== undefined ? fvgOpenOverride : activeStudies.fvg != null) && !footprintViewOpen;
                     const isObOpen = activeStudies.order_blocks != null && !footprintViewOpen;
@@ -3281,9 +3531,14 @@ export default function TradingViewChart({
                                 showDelta: activeStudies.of_delta != null,
                                 showCvd: activeStudies.of_cvd != null,
                                 showAbsorption: activeStudies.of_absorption != null,
+                                showFixedRangeVp: activeStudies.of_vr_vp != null,
                             }}
+                            settingsOpenExternal={footprintSettingsOpen}
+                            onSettingsOpenChange={setFootprintSettingsOpen}
+                            onCloseFixedRangeVp={() => handleRemoveIndicator("of_vr_vp")}
                             onClose={() => {
                                 setFootprintViewOpen(false);
+                                setFootprintSettingsOpen(false);
                                 handleRemoveIndicator("of_footprint");
                             }}
                         />

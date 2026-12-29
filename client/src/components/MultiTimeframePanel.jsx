@@ -251,8 +251,8 @@ export default function MultiTimeframePanel({
             ref={panelRef}
             role="region"
             aria-label="Multi-Timeframe Analysis"
-            className={`tv-popup font-tv w-[328px] sm:w-[356px] max-w-[calc(100%-16px)] rounded-lg backdrop-blur-md overflow-hidden select-none z-30 ${
-                pos ? "fixed" : "absolute top-3 right-16 sm:right-20"
+            className={`tv-popup font-tv w-[328px] sm:w-[356px] max-w-[calc(100%-16px)] rounded-lg backdrop-blur-md overflow-hidden select-none z-[15] ${
+                pos ? "fixed" : "absolute top-12 right-2 sm:right-4"
             }`}
             style={pos ? { left: pos.x, top: pos.y } : undefined}
         >

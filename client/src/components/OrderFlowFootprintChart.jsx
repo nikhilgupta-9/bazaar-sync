@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { FiSettings, FiX, FiRotateCcw, FiZoomIn, FiZoomOut, FiRefreshCw, FiLayers } from "react-icons/fi";
+import { FiSettings, FiX, FiRotateCcw, FiZoomIn, FiZoomOut, FiRefreshCw, FiLayers, FiMove } from "react-icons/fi";
 import { useTheme } from "../context/ThemeContext";
+import { getLiveSocket } from "../services/liveSocket";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
@@ -136,11 +137,19 @@ function groupCellsForDisplay(cells, yOf, minRowPx, imbalanceRatio) {
     return { rows, pocPrice: pocRow ? pocRow.price : 0, maxTotal };
 }
 
-// Compute OHLCV-estimated Bid (Seller) × Ask (Buyer) footprint cells per bar.
-// Note: Exchange feeds here carry OHLCV (not tick-level trade-aggressor prints),
-// so volume is distributed across price rows weighted toward close/wick structure
-// and split into buyer (ask) vs seller (bid) proportionally.
-function buildFootprintBars(rawBars, imbalanceRatio = 2.0, bigTradeMult = 1.35) {
+function sourceLabel(src) {
+    if (src === "quote_rule") return "Quote Rule";
+    if (src === "mixed") return "Mixed (Q+T)";
+    if (src === "tick_rule") return "Tick Rule";
+    return "OHLCV Est";
+}
+
+// Compute Bid (Seller) × Ask (Buyer) footprint cells per bar.
+// Uses REAL tick-classified buyVolume/sellVolume/delta/levels from the live Upstox V3
+// Quote-Rule (Bid/Ask) + Lee-Ready pipeline whenever available (`tickDeltaMap`), and
+// transparently falls back to OHLCV close-location estimation (`deltaSource: "ohlcv_est"`)
+// for older historical candles that were fetched before live tick recording started.
+function buildFootprintBars(rawBars, imbalanceRatio = 2.0, bigTradeMult = 1.35, tickDeltaMap = null) {
     if (!rawBars.length) return { bars: [], avgVol: 0, isDaily: false };
     const ranges = rawBars.map((b) => Math.max(0.01, b.high - b.low));
     const medRange = [...ranges].sort((a, b) => a - b)[Math.floor(ranges.length / 2)] || 1;
@@ -163,7 +172,10 @@ function buildFootprintBars(rawBars, imbalanceRatio = 2.0, bigTradeMult = 1.35) 
             prevDay = dk;
             cvd = 0;
         }
-        const vol = Math.max(0, Number(b.volume) || 0); // real volume only — never invented from the candle range
+        const realTick = tickDeltaMap && tickDeltaMap.get(b.time);
+        const hasRealTick = Boolean(realTick && (Number(realTick.buyVolume) + Number(realTick.sellVolume)) > 0);
+        const baseVol = Math.max(0, Number(b.volume) || 0);
+        const vol = hasRealTick ? Math.max(baseVol, Number(realTick.volume) || 0) : baseVol; // real volume only — never invented from the candle range
         const loIdx = Math.floor(b.low / tickStep);
         const hiIdx = Math.max(loIdx, Math.ceil(b.high / tickStep));
         const cappedHi = hiIdx - loIdx > 12 ? loIdx + 12 : hiIdx;
@@ -190,17 +202,26 @@ function buildFootprintBars(rawBars, imbalanceRatio = 2.0, bigTradeMult = 1.35) 
         }
 
         const cells = [];
-        // Keep Footprint's total buy/sell split mathematically identical to customStudies.js's
-        // estimateBarDelta() (close-location value) so AI Delta, AI CVD, and Footprint always
-        // agree in both sign and magnitude on every candle.
-        const buyRatio =
-            span > 0
-                ? Math.max(0, Math.min(1, (b.close - b.low) / span))
-                : isBull
-                  ? 0.65
-                  : 0.35;
-        const targetBuy = Math.round(vol * buyRatio);
-        const targetSell = Math.max(0, vol - targetBuy);
+        // When real tick-classified Quote-Rule / Tick-Rule data exists for this bar,
+        // use the exact aggressive buyer (ask) & seller (bid) volume; otherwise fall back
+        // to close-location value and honestly mark deltaSource as "ohlcv_est".
+        let targetBuy;
+        let targetSell;
+        let deltaSource = "ohlcv_est";
+        if (hasRealTick) {
+            targetBuy = Math.round(Number(realTick.buyVolume) || 0);
+            targetSell = Math.round(Number(realTick.sellVolume) || 0);
+            deltaSource = realTick.sourceMethod || "tick_rule";
+        } else {
+            const buyRatio =
+                span > 0
+                    ? Math.max(0, Math.min(1, (b.close - b.low) / span))
+                    : isBull
+                      ? 0.65
+                      : 0.35;
+            targetBuy = Math.round(vol * buyRatio);
+            targetSell = Math.max(0, vol - targetBuy);
+        }
         const rawAskWeights = [];
         const rawBidWeights = [];
         let askWSum = 0;
@@ -258,6 +279,7 @@ function buildFootprintBars(rawBars, imbalanceRatio = 2.0, bigTradeMult = 1.35) 
             buyPct: Math.round((barBuy / Math.max(1, barBuy + barSell)) * 100),
             delta,
             cvd,
+            deltaSource,
             chg,
             chgPct,
             imbCount,
@@ -362,6 +384,9 @@ export default function OrderFlowFootprintChart({
     resolution = "15",
     selectedDate = "",
     layers = null,
+    settingsOpenExternal = undefined,
+    onSettingsOpenChange = null,
+    onCloseFixedRangeVp = null,
     onClose,
 }) {
     const { theme, isDark } = useTheme();
@@ -369,6 +394,8 @@ export default function OrderFlowFootprintChart({
     const wrapRef = useRef(null);
     const autoFittedRef = useRef(false);
     const [rawBars, setRawBars] = useState([]);
+    const [tickDeltaMap, setTickDeltaMap] = useState(() => new Map());
+    const [liveDeltaMeta, setLiveDeltaMeta] = useState({ bidP: null, askP: null, quoteTicks: 0, tickRuleTicks: 0, lastMethod: "unclassified" });
     const [loading, setLoading] = useState(true);
     const [err, setErr] = useState("");
     const [settings, setSettings] = useState(loadSavedOfSettings);
@@ -380,11 +407,23 @@ export default function OrderFlowFootprintChart({
             /* ignore storage quota errors */
         }
     }, [settings]);
-    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [settingsOpenInternal, setSettingsOpenInternal] = useState(false);
+    const settingsOpen = settingsOpenExternal !== undefined ? settingsOpenExternal : settingsOpenInternal;
+    const setSettingsOpen = useCallback(
+        (val) => {
+            const next = typeof val === "function" ? val(settingsOpen) : val;
+            if (onSettingsOpenChange) onSettingsOpenChange(next);
+            else setSettingsOpenInternal(next);
+        },
+        [onSettingsOpenChange, settingsOpen]
+    );
     const [visibleCount, setVisibleCount] = useState(11);
     const [panOffset, setPanOffset] = useState(0);
     const [isDragging, setIsDragging] = useState(false);
     const [hoverPos, setHoverPos] = useState(null);
+    const [frvpSelecting, setFrvpSelecting] = useState(false);
+    const [frvpRange, setFrvpRange] = useState(null); // { fromTime, toTime }
+    const [frvpDrag, setFrvpDrag] = useState(null); // { startIdx, curIdx }
     const dragRef = useRef(null);
     const manualZoomRef = useRef(false);
     const wheelAccumYRef = useRef(0);
@@ -401,9 +440,22 @@ export default function OrderFlowFootprintChart({
             showDelta: layers ? !!layers.showDelta : settings.showDelta,
             showCvd: layers ? !!layers.showCvd : settings.showCvd,
             showAbsorption: layers ? !!layers.showAbsorption : settings.showAbsorption,
+            showFixedRangeVp: layers ? !!layers.showFixedRangeVp : false,
         }),
         [settings, layers]
     );
+
+    useEffect(() => {
+        if (effective.showFixedRangeVp) {
+            setFrvpRange(null);
+            setFrvpDrag(null);
+            setFrvpSelecting(true);
+        } else {
+            setFrvpRange(null);
+            setFrvpDrag(null);
+            setFrvpSelecting(false);
+        }
+    }, [effective.showFixedRangeVp, symbol]);
 
     const isBigTradesOnlyMode = effective.showBigTrades && !effective.showFootprint;
 
@@ -446,7 +498,21 @@ export default function OrderFlowFootprintChart({
                 from: String(toSec - lookback),
                 to: String(toSec),
             });
-            const res = await fetch(`${API_URL}/api/tv/history?${qs}`);
+            const [res, deltaRes] = await Promise.all([
+                fetch(`${API_URL}/api/tv/history?${qs}`),
+                fetch(`${API_URL}/api/tv/orderflow-delta?${qs}`).catch(() => null),
+            ]);
+            if (deltaRes && deltaRes.ok) {
+                const dJson = await deltaRes.json().catch(() => null);
+                if (dJson?.s === "ok") {
+                    const nextMap = new Map();
+                    for (const db of dJson.bars || []) {
+                        nextMap.set(Number(db.time), db);
+                    }
+                    setTickDeltaMap(nextMap);
+                    if (dJson.live) setLiveDeltaMeta(dJson.live);
+                }
+            }
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (data.s !== "ok" || !Array.isArray(data.t) || !data.t.length) {
@@ -493,6 +559,38 @@ export default function OrderFlowFootprintChart({
         return () => clearInterval(id);
     }, [loadBars, selectedDate]);
 
+    // Real-time Upstox V3 Quote-Rule / Lee-Ready delta stream (`tv:delta`).
+    useEffect(() => {
+        if (selectedDate || !symbol) return;
+        const cleanSym = String(symbol).toUpperCase().replace(/^(NSE|BSE|NFO|BFO|MCX):/, "").trim();
+        if (!cleanSym) return;
+        const tfKey = ["1", "5", "15"].includes(String(resolution)) ? `${resolution}m` : null;
+        const socket = getLiveSocket();
+        const onDelta = (payload) => {
+            if (!payload || payload.symbol !== cleanSym) return;
+            setLiveDeltaMeta({
+                bidP: payload.bidP ?? null,
+                askP: payload.askP ?? null,
+                quoteTicks: payload.stats?.quoteTicks ?? 0,
+                tickRuleTicks: payload.stats?.tickRuleTicks ?? 0,
+                lastMethod: payload.method || payload.stats?.lastMethod || "unclassified",
+            });
+            const c = tfKey && payload.candles ? payload.candles[tfKey] : null;
+            if (c && c.time) {
+                setTickDeltaMap((prev) => {
+                    const next = new Map(prev);
+                    next.set(Number(c.time), c);
+                    return next;
+                });
+            }
+        };
+        socket.on("tv:delta", onDelta);
+        if (socket.connected) socket.emit("tv:subscribe", { symbol: cleanSym });
+        return () => {
+            socket.off("tv:delta", onDelta);
+        };
+    }, [symbol, resolution, selectedDate]);
+
     // Smooth non-passive wheel listener: dampens trackpad sensitivity & supports horizontal pan
     useEffect(() => {
         const el = wrapRef.current;
@@ -534,8 +632,8 @@ export default function OrderFlowFootprintChart({
     }, []);
 
     const { bars: fpBars, avgVol, isDaily } = useMemo(
-        () => buildFootprintBars(rawBars, effective.imbalanceRatio, effective.bigTradeMult),
-        [rawBars, effective.imbalanceRatio, effective.bigTradeMult]
+        () => buildFootprintBars(rawBars, effective.imbalanceRatio, effective.bigTradeMult, tickDeltaMap),
+        [rawBars, effective.imbalanceRatio, effective.bigTradeMult, tickDeltaMap]
     );
 
     const clampedOffset = Math.max(0, Math.min(Math.max(0, fpBars.length - 4), panOffset));
@@ -543,6 +641,28 @@ export default function OrderFlowFootprintChart({
     const startIdx = Math.max(0, endIdx - visibleCount);
     const visibleBars = useMemo(() => fpBars.slice(startIdx, endIdx), [fpBars, startIdx, endIdx]);
     const profile = useMemo(() => computeProfile(visibleBars, 26), [visibleBars]);
+    const frvpBars = useMemo(() => {
+        if (!effective.showFixedRangeVp || !frvpRange) return [];
+        const lo = Math.min(frvpRange.fromTime, frvpRange.toTime);
+        const hi = Math.max(frvpRange.fromTime, frvpRange.toTime);
+        return fpBars.filter((b) => b.time >= lo && b.time <= hi);
+    }, [effective.showFixedRangeVp, frvpRange, fpBars]);
+    const frvpProfile = useMemo(() => computeProfile(frvpBars, 24), [frvpBars]);
+    const frvpSummary = useMemo(() => {
+        if (!frvpBars.length) return null;
+        let totalVol = 0;
+        let netDelta = 0;
+        for (const b of frvpBars) {
+            totalVol += b.vol;
+            netDelta += b.delta;
+        }
+        return {
+            barCount: frvpBars.length,
+            totalVol,
+            netDelta,
+            pocPrice: frvpProfile.pocPrice,
+        };
+    }, [frvpBars, frvpProfile]);
 
     const stats = useMemo(() => {
         let totalVol = 0;
@@ -750,6 +870,70 @@ export default function OrderFlowFootprintChart({
                     width - rightAxisW / 2 - 1,
                     pocY + 0.5
                 );
+            }
+
+            // Fixed Range VP (drag across candles) overlay inside Footprint canvas
+            if (effective.showFixedRangeVp && (frvpDrag || frvpRange) && visibleBars.length) {
+                let idxA = -1;
+                let idxB = -1;
+                if (frvpDrag) {
+                    idxA = Math.min(frvpDrag.startIdx, frvpDrag.curIdx);
+                    idxB = Math.max(frvpDrag.startIdx, frvpDrag.curIdx);
+                } else if (frvpRange) {
+                    const loT = Math.min(frvpRange.fromTime, frvpRange.toTime);
+                    const hiT = Math.max(frvpRange.fromTime, frvpRange.toTime);
+                    for (let i = 0; i < visibleBars.length; i++) {
+                        if (visibleBars[i].time >= loT && visibleBars[i].time <= hiT) {
+                            if (idxA === -1) idxA = i;
+                            idxB = i;
+                        }
+                    }
+                }
+                if (idxA >= 0 && idxB >= idxA) {
+                    const xL = plotLeft + idxA * slotW;
+                    const xR = plotLeft + (idxB + 1) * slotW;
+                    const rW = Math.max(20, xR - xL);
+                    ctx.fillStyle = isDark ? "rgba(245, 158, 11, 0.08)" : "rgba(245, 158, 11, 0.06)";
+                    ctx.fillRect(xL, mainTop - 6, rW, candleBottom - mainTop + 8);
+                    ctx.save();
+                    ctx.setLineDash([4, 4]);
+                    ctx.strokeStyle = "#f59e0b";
+                    ctx.lineWidth = 1.4;
+                    ctx.beginPath();
+                    ctx.moveTo(xL + 0.5, mainTop - 6);
+                    ctx.lineTo(xL + 0.5, candleBottom + 2);
+                    ctx.moveTo(xR - 0.5, mainTop - 6);
+                    ctx.lineTo(xR - 0.5, candleBottom + 2);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    if (!frvpDrag && frvpProfile.bins.length) {
+                        const maxBarW = Math.max(18, rW * 0.85);
+                        const rH = Math.max(
+                            3,
+                            Math.abs(yOf(frvpProfile.bins[0].price) - yOf(frvpProfile.bins[1]?.price ?? frvpProfile.bins[0].price)) - 1.5
+                        );
+                        for (const bin of frvpProfile.bins) {
+                            if (!(bin.total > 0)) continue;
+                            const by = yOf(bin.price) - rH / 2;
+                            const totW = (bin.total / Math.max(1, frvpProfile.maxBin)) * maxBarW;
+                            const buyW = (bin.buy / Math.max(1, bin.total)) * totW;
+                            const sellW = totW - buyW;
+                            const isPoc = Math.abs(bin.price - frvpProfile.pocPrice) < 1e-6;
+                            ctx.fillStyle = isPoc ? "rgba(245,158,11,0.9)" : isDark ? "rgba(16,185,129,0.5)" : "rgba(16,185,129,0.42)";
+                            ctx.fillRect(xL + 2, by, buyW, rH);
+                            ctx.fillStyle = isPoc ? "rgba(217,119,6,0.92)" : isDark ? "rgba(244,63,94,0.48)" : "rgba(225,29,72,0.4)";
+                            ctx.fillRect(xL + 2 + buyW, by, sellW, rH);
+                        }
+                        const pocY = Math.round(yOf(frvpProfile.pocPrice)) + 0.5;
+                        ctx.strokeStyle = "#f59e0b";
+                        ctx.lineWidth = 1.6;
+                        ctx.beginPath();
+                        ctx.moveTo(xL, pocY);
+                        ctx.lineTo(xR, pocY);
+                        ctx.stroke();
+                    }
+                }
             }
 
             // Bars: Footprint Bid × Ask + Candles + Buyer/Seller pills + Big Trades + Absorption
@@ -1229,7 +1413,7 @@ export default function OrderFlowFootprintChart({
                     const b = visibleBars[i];
                     const cx = plotLeft + (i + 0.5) * slotW;
                     const barW = Math.max(3, Math.min(slotW * 0.78, 88));
-                    const vh = Math.max(4, (b.vol / maxVol) * (volAreaH - 14));
+                    const vh = Math.max(4, (b.vol / maxVol) * Math.max(12, volAreaH - 28));
                     const isPos = b.delta >= 0;
                     const baseCol = b.isBull ? effective.askColor : effective.bidColor;
                     const innerCol = isPos ? effective.askColor : effective.bidColor;
@@ -1316,11 +1500,14 @@ export default function OrderFlowFootprintChart({
 
                 const maxD = Math.max(1, ...visibleBars.map((b) => Math.abs(b.delta)));
                 const midY = curY + deltaH / 2 + 4;
+                const hasQuote = visibleBars.some((b) => b.deltaSource === "quote_rule" || b.deltaSource === "mixed");
+                const hasTick = visibleBars.some((b) => b.deltaSource === "tick_rule");
+                const paneTag = hasQuote ? "QUOTE RULE" : hasTick ? "TICK RULE" : "OHLCV EST";
                 ctx.font = `700 9.5px ${fontStack}`;
-                ctx.fillStyle = mutedCol;
+                ctx.fillStyle = hasQuote ? "#10b981" : hasTick ? "#06b6d4" : mutedCol;
                 ctx.textAlign = "left";
                 ctx.textBaseline = "top";
-                ctx.fillText("DELTA (BUY − SELL)", plotLeft + 2, curY + 4);
+                ctx.fillText(`DELTA (BUY − SELL) · ${paneTag}`, plotLeft + 2, curY + 4);
 
                 ctx.strokeStyle = gridCol;
                 ctx.beginPath();
@@ -1436,11 +1623,9 @@ export default function OrderFlowFootprintChart({
         const ro = new ResizeObserver(draw);
         ro.observe(wrap);
         return () => ro.disconnect();
-    }, [visibleBars, profile, stats, effective, hoverIdx, hoverPos, isDark, avgVol, isDaily]);
+    }, [visibleBars, profile, frvpProfile, frvpRange, frvpDrag, stats, effective, hoverIdx, hoverPos, isDark, avgVol, isDaily, theme]);
 
-    const handlePointerMove = (e) => {
-        const rect = wrapRef.current?.getBoundingClientRect();
-        if (!rect || !visibleBars.length) return;
+    const getPlotMetrics = (rect) => {
         const isMobile = rect.width < 640;
         const isWide = rect.width >= 1360;
         const isXL = rect.width >= 1720;
@@ -1453,6 +1638,20 @@ export default function OrderFlowFootprintChart({
             : 0;
         const plotLeft = isMobile ? 6 : 14;
         const plotW = Math.max(120, rect.width - rightAxisW - profileW - plotLeft);
+        return { plotLeft, plotW };
+    };
+
+    const handlePointerMove = (e) => {
+        const rect = wrapRef.current?.getBoundingClientRect();
+        if (!rect || !visibleBars.length) return;
+        const { plotLeft, plotW } = getPlotMetrics(rect);
+        const x = e.clientX - rect.left - plotLeft;
+        const y = e.clientY - rect.top;
+        const idx = Math.max(0, Math.min(visibleBars.length - 1, Math.floor((x / plotW) * visibleBars.length)));
+        if (frvpDrag) {
+            setFrvpDrag((prev) => (prev ? { ...prev, curIdx: idx } : null));
+            return;
+        }
         if (dragRef.current) {
             const dx = e.clientX - dragRef.current.x;
             const slotW = plotW / visibleBars.length;
@@ -1460,14 +1659,11 @@ export default function OrderFlowFootprintChart({
             setPanOffset(Math.max(0, dragRef.current.startOffset + deltaBars));
             return;
         }
-        const x = e.clientX - rect.left - plotLeft;
-        const y = e.clientY - rect.top;
         if (x < 0 || x > plotW) {
             setHoverPos(null);
             return;
         }
-        const idx = Math.floor((x / plotW) * visibleBars.length);
-        setHoverPos({ idx: Math.max(0, Math.min(visibleBars.length - 1, idx)), y });
+        setHoverPos({ idx, y });
     };
 
     const hoveredBar = hoverIdx != null ? visibleBars[hoverIdx] : null;
@@ -1478,6 +1674,43 @@ export default function OrderFlowFootprintChart({
             style={{ backgroundColor: "var(--tv-tb-bg)", color: "var(--tv-tb-text)" }}
         >
             {/* Minimal floating controls so the Footprint chart stays pure & uncluttered */}
+            <div className={`pointer-events-none absolute left-2 top-1.5 z-20 items-center gap-1.5 ${effective.showFixedRangeVp ? "hidden sm:flex" : "flex"}`}>
+                {(() => {
+                    const liveQuote = liveDeltaMeta.quoteTicks > 0;
+                    const liveTick = !liveQuote && liveDeltaMeta.tickRuleTicks > 0;
+                    const dotCls = liveQuote ? "bg-emerald-500 animate-pulse" : liveTick ? "bg-cyan-400" : "bg-amber-500";
+                    const tagText = liveQuote
+                        ? "QUOTE RULE"
+                        : liveTick
+                          ? "TICK RULE"
+                          : "OHLCV EST";
+                    return (
+                        <div
+                            title={
+                                liveQuote
+                                    ? "Live Level-1 Bid/Ask Quote Rule (with Lee-Ready mid-price fallback)"
+                                    : liveTick
+                                      ? "Live Tick Rule classification (no L1 Bid/Ask snapshot yet)"
+                                      : "Historical OHLCV estimation (no live tick delta recorded for these bars yet)"
+                            }
+                            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-[6px] border px-2 py-0.5 text-micro font-semibold shadow-sm backdrop-blur-sm tabular-nums"
+                            style={{
+                                borderColor: "var(--tv-tb-divider)",
+                                backgroundColor: isDark ? "rgba(13, 20, 32, 0.86)" : "rgba(255, 255, 255, 0.9)",
+                                color: "var(--tv-tb-text)",
+                            }}
+                        >
+                            <span className={`h-1.5 w-1.5 rounded-full ${dotCls}`} />
+                            <span>{tagText}</span>
+                            {liveQuote && liveDeltaMeta.bidP > 0 && liveDeltaMeta.askP > 0 && (
+                                <span className="hidden md:inline" style={{ color: "var(--tv-tb-text-muted)" }}>
+                                    {fmtPrice(liveDeltaMeta.bidP)} × {fmtPrice(liveDeltaMeta.askP)}
+                                </span>
+                            )}
+                        </div>
+                    );
+                })()}
+            </div>
             <div
                 className="pointer-events-none absolute right-2 top-1.5 z-20 flex items-center gap-1"
             >
@@ -1559,23 +1792,93 @@ export default function OrderFlowFootprintChart({
             {/* Canvas Body */}
             <div
                 ref={wrapRef}
-                className={`relative flex-1 min-h-0 w-full select-none overflow-hidden ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+                className={`relative flex-1 min-h-0 w-full select-none overflow-hidden touch-none ${
+                    frvpSelecting ? "cursor-crosshair" : isDragging ? "cursor-grabbing" : "cursor-grab"
+                }`}
                 onPointerDown={(e) => {
+                    if (e.target !== canvasRef.current) return;
+                    e.currentTarget.setPointerCapture?.(e.pointerId);
+                    if (effective.showFixedRangeVp && frvpSelecting && visibleBars.length) {
+                        const rect = wrapRef.current?.getBoundingClientRect();
+                        if (rect) {
+                            const { plotLeft, plotW } = getPlotMetrics(rect);
+                            const x = e.clientX - rect.left - plotLeft;
+                            const idx = Math.max(0, Math.min(visibleBars.length - 1, Math.floor((x / plotW) * visibleBars.length)));
+                            setFrvpDrag({ startIdx: idx, curIdx: idx });
+                            return;
+                        }
+                    }
                     dragRef.current = { x: e.clientX, startOffset: clampedOffset };
                     setIsDragging(true);
                 }}
                 onPointerMove={handlePointerMove}
-                onPointerUp={() => {
+                onPointerUp={(e) => {
+                    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture?.(e.pointerId);
+                    }
+                    if (frvpDrag && visibleBars.length) {
+                        const a = Math.min(frvpDrag.startIdx, frvpDrag.curIdx);
+                        const b = Math.max(frvpDrag.startIdx, frvpDrag.curIdx);
+                        setFrvpDrag(null);
+                        if (b > a && visibleBars[a] && visibleBars[b]) {
+                            setFrvpRange({ fromTime: visibleBars[a].time, toTime: visibleBars[b].time });
+                            setFrvpSelecting(false);
+                        }
+                        return;
+                    }
                     dragRef.current = null;
                     setIsDragging(false);
                 }}
+                onPointerCancel={() => {
+                    dragRef.current = null;
+                    setFrvpDrag(null);
+                    setIsDragging(false);
+                }}
                 onPointerLeave={() => {
+                    if (frvpDrag) return;
                     dragRef.current = null;
                     setIsDragging(false);
                     setHoverPos(null);
                 }}
             >
                 <canvas ref={canvasRef} className="block h-full w-full" />
+
+                {/* Fixed Range VP hint / summary pill inside Footprint view */}
+                {effective.showFixedRangeVp && frvpSelecting && (
+                    <div className="tv-popup pointer-events-auto absolute left-2 top-1.5 sm:left-1/2 sm:-translate-x-1/2 z-20 flex max-w-[calc(100%-175px)] sm:max-w-[calc(100%-240px)] items-center gap-1.5 rounded-full border-amber-500/50 px-2.5 py-1 text-micro sm:text-xs font-medium shadow-md">
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                        <span className="truncate">Drag candles for FRVP</span>
+                        {onCloseFixedRangeVp && (
+                            <button type="button" onClick={onCloseFixedRangeVp} aria-label="Close Fixed Range VP" className="cursor-pointer hover:opacity-80">
+                                <FiX size={12} />
+                            </button>
+                        )}
+                    </div>
+                )}
+                {effective.showFixedRangeVp && !frvpSelecting && frvpSummary && (
+                    <div className="tv-popup pointer-events-auto absolute left-2 top-1.5 sm:left-1/2 sm:-translate-x-1/2 z-20 flex max-w-[calc(100%-16px)] flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg px-2.5 py-1 text-micro sm:text-xs tabular-nums shadow-md">
+                        <span className="font-semibold text-amber-500">FRVP {frvpSummary.barCount}b</span>
+                        <span>Vol {fmtVol(frvpSummary.totalVol)}</span>
+                        <span className="font-semibold" style={{ color: frvpSummary.netDelta >= 0 ? effective.askColor : effective.bidColor }}>
+                            Δ {fmtSigned(frvpSummary.netDelta)}
+                        </span>
+                        <span className="hidden sm:inline font-semibold text-amber-500">POC {fmtPrice(frvpSummary.pocPrice)}</span>
+                        <button
+                            type="button"
+                            onClick={() => { setFrvpRange(null); setFrvpSelecting(true); }}
+                            className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-micro font-semibold cursor-pointer"
+                            style={{ borderColor: "var(--tv-tb-divider)" }}
+                        >
+                            <FiMove size={10} />
+                            <span>Re-drag</span>
+                        </button>
+                        {onCloseFixedRangeVp && (
+                            <button type="button" onClick={onCloseFixedRangeVp} aria-label="Remove Fixed Range VP" className="cursor-pointer hover:opacity-80">
+                                <FiX size={12} />
+                            </button>
+                        )}
+                    </div>
+                )}
 
                 {loading && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/20 text-sm">
@@ -1590,25 +1893,39 @@ export default function OrderFlowFootprintChart({
 
                 {/* Hover Crosshair Bar Tooltip with Up/Down + Buyer/Seller breakdown */}
                 {hoveredBar && (
-                    <div className="tv-popup pointer-events-none absolute left-3 top-2 z-20 px-3 py-1.5 text-xs tabular-nums flex flex-wrap items-center gap-3">
+                    <div className="tv-popup pointer-events-none absolute left-2 bottom-7 sm:bottom-auto sm:left-3 sm:top-9 z-20 max-w-[calc(100%-16px)] sm:max-w-[calc(100%-260px)] px-2.5 sm:px-3 py-1 sm:py-1.5 text-micro sm:text-xs tabular-nums flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                         <span className="font-semibold">{fmtBarTime(hoveredBar.time, isDaily)}</span>
                         <span className="font-semibold" style={{ color: hoveredBar.isBull ? effective.askColor : effective.bidColor }}>
                             {hoveredBar.isBull ? "▲" : "▼"} {hoveredBar.chg >= 0 ? "+" : ""}
                             {hoveredBar.chg.toFixed(1)} ({hoveredBar.chgPct >= 0 ? "+" : ""}
                             {hoveredBar.chgPct.toFixed(2)}%)
                         </span>
-                        <span>O {fmtPrice(hoveredBar.open)}</span>
-                        <span>H {fmtPrice(hoveredBar.high)}</span>
-                        <span>L {fmtPrice(hoveredBar.low)}</span>
-                        <span>C {fmtPrice(hoveredBar.close)}</span>
+                        <span className="hidden sm:inline">O {fmtPrice(hoveredBar.open)}</span>
+                        <span className="hidden sm:inline">H {fmtPrice(hoveredBar.high)}</span>
+                        <span className="hidden sm:inline">L {fmtPrice(hoveredBar.low)}</span>
+                        <span className="hidden sm:inline">C {fmtPrice(hoveredBar.close)}</span>
                         <span className="font-semibold" style={{ color: effective.askColor }}>
-                            Buyers {fmtVol(hoveredBar.buyVol)} ({hoveredBar.buyPct}%)
+                            B {fmtVol(hoveredBar.buyVol)} ({hoveredBar.buyPct}%)
                         </span>
                         <span className="font-semibold" style={{ color: effective.bidColor }}>
-                            Sellers {fmtVol(hoveredBar.sellVol)} ({100 - hoveredBar.buyPct}%)
+                            S {fmtVol(hoveredBar.sellVol)} ({100 - hoveredBar.buyPct}%)
                         </span>
                         <span className="font-bold" style={{ color: hoveredBar.delta >= 0 ? effective.askColor : effective.bidColor }}>
                             Δ {fmtSigned(hoveredBar.delta)}
+                        </span>
+                        <span
+                            className="rounded px-1.5 py-0.5 text-micro font-semibold border"
+                            style={{
+                                borderColor: "var(--tv-tb-divider)",
+                                color:
+                                    hoveredBar.deltaSource === "quote_rule" || hoveredBar.deltaSource === "mixed"
+                                        ? "#10b981"
+                                        : hoveredBar.deltaSource === "tick_rule"
+                                          ? "#06b6d4"
+                                          : "var(--tv-tb-text-muted)",
+                            }}
+                        >
+                            {sourceLabel(hoveredBar.deltaSource)}
                         </span>
                         <span className="font-semibold" style={{ color: effective.pocColor }}>
                             POC {fmtPrice(hoveredBar.pocPrice)}
@@ -1618,7 +1935,7 @@ export default function OrderFlowFootprintChart({
 
                 {/* Footprint Settings Popover */}
                 {settingsOpen && (
-                    <div className="tv-popup absolute right-2 top-10 z-30 w-64 p-3 space-y-2.5 text-xs">
+                    <div className="tv-popup absolute left-2 right-2 sm:left-auto sm:right-2 top-10 z-30 sm:w-64 rounded-xl p-3 space-y-2.5 text-xs shadow-2xl">
                         <div className="flex items-center justify-between border-b pb-1.5" style={{ borderColor: "var(--tv-tb-divider)" }}>
                             <span className="text-sm font-semibold">Footprint Settings</span>
                             <div className="flex items-center gap-1">

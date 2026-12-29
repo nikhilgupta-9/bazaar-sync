@@ -30,6 +30,7 @@ const optionChainService = require("../services/optionChainService");
 const profitHunterService = require("../services/profitHunterService");
 const mcxOptionChainService = require("../services/mcxOptionChainService");
 const upstoxOptionChainService = require("../services/upstoxOptionChainService");
+const orderFlowDelta = require("../services/orderFlowDeltaService");
 
 const INTRADAY_MIN = {
     1: 1,
@@ -1246,6 +1247,25 @@ router.get("/history", async (req, res) => {
         });
     } catch (e) {
         console.error("[tv/history]", e);
+        res.status(500).json({ s: "error", errmsg: e.message });
+    }
+});
+
+// GET /api/tv/orderflow-delta?symbol=&resolution=&from=&to=
+// Serves real tick-classified Per-Candle Delta (Method 1: Upstox V3 Quote/Bid-Ask Rule +
+// Lee-Ready mid-price fallback; Method 2: Tick Rule fallback) combined from finalized
+// MySQL `order_flow_deltas` rows + live in-memory open buckets.
+router.get("/orderflow-delta", async (req, res) => {
+    try {
+        const symbol = String(req.query.symbol || "").trim();
+        const resolution = String(req.query.resolution || "5").trim();
+        const fromSec = Number(req.query.from) || 0;
+        const toSec = Number(req.query.to) || 0;
+        if (!symbol) return res.status(400).json({ s: "error", errmsg: "symbol required" });
+        const payload = await orderFlowDelta.getHistory(symbol, resolution, fromSec, toSec);
+        res.json(payload);
+    } catch (e) {
+        console.error("[tv/orderflow-delta]", e);
         res.status(500).json({ s: "error", errmsg: e.message });
     }
 });

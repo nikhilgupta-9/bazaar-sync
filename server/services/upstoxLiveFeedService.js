@@ -16,6 +16,7 @@ const upstoxInstruments = require("./upstoxInstrumentMaster");
 const upstoxOptionChainService = require("./upstoxOptionChainService");
 const profitHunterService = require("./profitHunterService");
 const mcxOptionChainService = require("./mcxOptionChainService");
+const orderFlowDelta = require("./orderFlowDeltaService");
 
 const OPTION_RE = /^([A-Z0-9&-]+)_(\d{4})(\d{2})(\d{2})(?:_(\d+(?:\.\d+)?))?_(CE|PE|FUT)$/;
 const MIN_EMIT_GAP_MS = 250; // max ~4 smooth live updates/sec per symbol
@@ -121,10 +122,63 @@ function decodeLtpc(buf, start, end) {
     return ltp != null && ltp > 0 ? { ltp, lttMs, ltq, cp } : null;
 }
 
+function decodeBidAskQuote(buf, start, end) {
+    let pos = start;
+    let bidQ = 0;
+    let bidP = null;
+    let askQ = 0;
+    let askP = null;
+    while (pos < end) {
+        const [tag, p1] = readVarint(buf, pos, end);
+        pos = p1;
+        const field = Number(tag >> 3n);
+        const wt = Number(tag & 7n);
+        if (field === 1 && wt === 0) {
+            const [v, p2] = readVarint(buf, pos, end);
+            bidQ = Number(v);
+            pos = p2;
+        } else if (field === 2 && wt === 1 && pos + 8 <= end) {
+            bidP = buf.readDoubleLE(pos);
+            pos += 8;
+        } else if (field === 3 && wt === 0) {
+            const [v, p2] = readVarint(buf, pos, end);
+            askQ = Number(v);
+            pos = p2;
+        } else if (field === 4 && wt === 1 && pos + 8 <= end) {
+            askP = buf.readDoubleLE(pos);
+            pos += 8;
+        } else {
+            pos = skipField(buf, pos, end, wt);
+        }
+    }
+    return { bidQ, bidP, askQ, askP };
+}
+
+function decodeMarketLevel(buf, start, end) {
+    let pos = start;
+    const quotes = [];
+    while (pos < end) {
+        const [tag, p1] = readVarint(buf, pos, end);
+        pos = p1;
+        const field = Number(tag >> 3n);
+        const wt = Number(tag & 7n);
+        if (field === 1 && wt === 2) {
+            const [len, p2] = readVarint(buf, pos, end);
+            const subEnd = Math.min(end, p2 + Number(len));
+            quotes.push(decodeBidAskQuote(buf, p2, subEnd));
+            pos = subEnd;
+        } else {
+            pos = skipField(buf, pos, end, wt);
+        }
+    }
+    return quotes;
+}
+
 function decodeMarketFullFeed(buf, start, end) {
     let pos = start;
     let ltpc = null;
     let vtt = null;
+    let quotes = null;
     while (pos < end) {
         const [tag, p1] = readVarint(buf, pos, end);
         pos = p1;
@@ -135,6 +189,12 @@ function decodeMarketFullFeed(buf, start, end) {
             const subEnd = Math.min(end, p2 + Number(len));
             ltpc = decodeLtpc(buf, p2, subEnd);
             pos = subEnd;
+        } else if (field === 2 && wt === 2) {
+            // Upstox V3 MarketFullFeed.marketLevel (verified live: repeated field 1 = bidAskQuote)
+            const [len, p2] = readVarint(buf, pos, end);
+            const subEnd = Math.min(end, p2 + Number(len));
+            quotes = decodeMarketLevel(buf, p2, subEnd);
+            pos = subEnd;
         } else if (field === 6 && wt === 0) {
             const [v, p2] = readVarint(buf, pos, end);
             vtt = Number(v);
@@ -143,7 +203,17 @@ function decodeMarketFullFeed(buf, start, end) {
             pos = skipField(buf, pos, end, wt);
         }
     }
-    return ltpc ? { ...ltpc, vtt } : null;
+    const top = quotes && quotes.length ? quotes[0] : null;
+    return ltpc
+        ? {
+              ...ltpc,
+              vtt,
+              bidP: top && top.bidP > 0 ? top.bidP : null,
+              bidQ: top ? top.bidQ : 0,
+              askP: top && top.askP > 0 ? top.askP : null,
+              askQ: top ? top.askQ : 0,
+          }
+        : null;
 }
 
 function decodeIndexFullFeed(buf, start, end) {
@@ -377,6 +447,10 @@ async function ensureConnected() {
                 const syms = keyToSymbols.get(tk.instrumentKey);
                 if (!syms || !syms.size) continue;
                 for (const sym of syms) {
+                    // Feed EVERY unthrottled tick (with exchange lttMs + L1 bid/ask + vtt)
+                    // into the Quote-Rule / Lee-Ready Per-Candle Delta aggregator so zero
+                    // ticks or partial fills are lost to the UI emit throttle.
+                    const deltaInfo = orderFlowDelta.ingestTick(sym, tk);
                     const prev = lastEmitAt.get(sym) || 0;
                     const payload = {
                         symbol: sym,
@@ -386,6 +460,12 @@ async function ensureConnected() {
                         ltq: tk.ltq || 0,
                         vtt: tk.vtt != null ? tk.vtt : null,
                         cp: tk.cp != null ? tk.cp : null,
+                        bidP: tk.bidP != null ? tk.bidP : null,
+                        bidQ: tk.bidQ != null ? tk.bidQ : 0,
+                        askP: tk.askP != null ? tk.askP : null,
+                        askQ: tk.askQ != null ? tk.askQ : 0,
+                        deltaSide: deltaInfo?.side || null,
+                        deltaMethod: deltaInfo?.method || null,
                         mode: "live",
                     };
                     latestTickBySymbol.set(sym, payload);
@@ -421,9 +501,11 @@ async function ensureConnected() {
 
 function attach(io) {
     ioRef = io;
+    orderFlowDelta.attach(io);
 }
 
 function detach() {
+    orderFlowDelta.detach();
     if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
