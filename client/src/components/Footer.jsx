@@ -53,6 +53,7 @@ const COMPANY_LINKS = [
     { to: "/pricing", label: "Pro Membership Plans" },
     { to: "/news", label: "Market News" },
     { to: "/event-calendar", label: "Event Calendar" },
+    { to: "/fii-dii", label: "FII DII Activity" },
     { to: "/events", label: "Webinars & Workshops" },
     { to: "/terms", label: "Terms & Conditions" },
     { to: "/privacy-policy", label: "Privacy Policy" },

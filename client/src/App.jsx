@@ -24,6 +24,7 @@ import Pricing from "./pages/Pricing";
 import EventsPage from "./pages/Events";
 import News from "./pages/News";
 import EventCalendar from "./pages/EventCalendar";
+import FiiDiiActivity from "./pages/FiiDiiActivity";
 import Terms from "./pages/Terms";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import Auth from "./pages/Auth";
@@ -83,6 +84,7 @@ function App() {
                     <Route path="/events" element={<EventsPage />} />
                     <Route path="/news" element={<News />} />
                     <Route path="/event-calendar" element={<EventCalendar />} />
+                    <Route path="/fii-dii" element={<FiiDiiActivity />} />
                     <Route path="/terms" element={<Terms />} />
                     <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                     <Route path="/privacy" element={<Navigate to="/privacy-policy" replace />} />

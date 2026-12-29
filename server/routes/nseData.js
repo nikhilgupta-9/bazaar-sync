@@ -1,10 +1,11 @@
 const express = require("express");
-const { getNews, getEventCalendar } = require("../controllers/nseDataController");
+const { getNews, getEventCalendar, getFiiDii } = require("../controllers/nseDataController");
 
 const router = express.Router();
 
-// Both public — no login needed, same as /api/events.
+// All public — no login needed.
 router.get("/news", getNews);
 router.get("/event-calendar", getEventCalendar);
+router.get("/fii-dii", getFiiDii);
 
 module.exports = router;

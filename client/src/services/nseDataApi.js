@@ -16,11 +16,21 @@ export async function fetchNews({ refresh = false } = {}) {
     );
 }
 
-// Public — NSE/BSE holidays, upcoming expiries, corporate & macro events.
+// Public — NSE/BSE corporate actions & top 200 results calendar.
 export async function fetchEventCalendar({ refresh = false } = {}) {
     const qs = refresh ? "?refresh=1" : "";
     return handle(
         await fetch(`${API_URL}/api/nse/event-calendar${qs}`, {
+            signal: AbortSignal.timeout(15000),
+        })
+    );
+}
+
+// Public — Live NSE/BSE FII & DII Cash + F&O institutional flows (₹ Cr).
+export async function fetchFiiDii({ refresh = false } = {}) {
+    const qs = refresh ? "?refresh=1" : "";
+    return handle(
+        await fetch(`${API_URL}/api/nse/fii-dii${qs}`, {
             signal: AbortSignal.timeout(15000),
         })
     );

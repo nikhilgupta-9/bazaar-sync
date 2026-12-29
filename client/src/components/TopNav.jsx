@@ -20,6 +20,7 @@ import {
     FiActivity,
     FiAward,
     FiBarChart2,
+    FiCalendar,
     FiTarget,
 } from "react-icons/fi";
 import Logo from "./Logo";
@@ -113,6 +114,33 @@ const OPTION_RADAR_LINKS = [
         badge: "ORDER FLOW",
         badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
         icon: FiGrid,
+    },
+];
+
+const NEWS_EVENTS_LINKS = [
+    {
+        to: "/news",
+        label: "Market News",
+        desc: "Live Indian market headlines & alerts",
+        badge: "LIVE",
+        badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+        icon: FiZap,
+    },
+    {
+        to: "/event-calendar",
+        label: "Event Calendar",
+        desc: "Results, dividends, splits, bonus & buybacks",
+        badge: "EVENTS",
+        badgeColor: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20",
+        icon: FiCalendar,
+    },
+    {
+        to: "/fii-dii",
+        label: "FII DII Activity",
+        desc: "Daily institutional cash & F&O flows",
+        badge: "FLOWS",
+        badgeColor: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20",
+        icon: FiTrendingUp,
     },
 ];
 
@@ -360,9 +388,25 @@ function OptionRadarMenu() {
             isActiveMatch={(loc) =>
                 isHistoricalOptionChain(loc) ||
                 loc.pathname.startsWith("/buyers-sellers") ||
-                loc.pathname.startsWith("/expected-move")
+                loc.pathname.startsWith("/expected-move") ||
+                loc.pathname.startsWith("/footprint-console")
             }
             items={OPTION_RADAR_LINKS}
+            widthClass="w-80"
+        />
+    );
+}
+
+function NewsEventsMenu() {
+    return (
+        <NavDropdown
+            label="News & Events"
+            isActiveMatch={(loc) =>
+                loc.pathname.startsWith("/news") ||
+                loc.pathname.startsWith("/event-calendar") ||
+                loc.pathname.startsWith("/fii-dii")
+            }
+            items={NEWS_EVENTS_LINKS}
             widthClass="w-80"
         />
     );
@@ -437,7 +481,7 @@ export default function TopNav() {
                     button, below) — this used to be text-sm, so a plain link like
                     "Simulator" rendered visibly bigger than "Strategy Builder" ▾
                     sitting right next to it in the same row. */}
-                <nav className="hidden items-center gap-4 xl:gap-5 whitespace-nowrap text-sm font-semibold text-gray-600 dark:text-gray-300 xl:flex">
+                <nav className="hidden items-center gap-3 2xl:gap-5 whitespace-nowrap text-xs 2xl:text-sm font-semibold text-gray-600 dark:text-gray-300 xl:flex">
                     {links.map((link) =>
                         link.dropdown === "strategy-builder" ? (
                             <StrategyBuilderMenu key="strategy-builder" />
@@ -461,6 +505,7 @@ export default function TopNav() {
                         )
                     )}
                     <EquityDataMenu />
+                    <NewsEventsMenu />
                 </nav>
 
                 <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
@@ -638,6 +683,37 @@ export default function TopNav() {
                             </NavLink>
                         )
                     )}
+                    <div className="mt-1 border-t border-gray-100 pt-2 dark:border-gray-800">
+                        <div className="px-2 py-1 text-label font-bold uppercase tracking-wider text-fg-subtle">News &amp; Events</div>
+                        <div className="flex flex-col gap-1 mt-1">
+                            {NEWS_EVENTS_LINKS.map((link) => (
+                                <NavLink
+                                    key={link.to}
+                                    to={link.to}
+                                    onClick={() => setMobileOpen(false)}
+                                    className={({ isActive }) =>
+                                        `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
+                                            isActive
+                                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                                : "hover:bg-surface-hover text-fg-secondary hover:text-fg"
+                                        }`
+                                    }
+                                >
+                                    <span className="flex items-center gap-2.5">
+                                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-surface-raised text-fg-secondary">
+                                            {link.icon && <link.icon size={13} />}
+                                        </span>
+                                        <span>{link.label}</span>
+                                    </span>
+                                    {link.badge && (
+                                        <span className={`rounded px-1.5 py-0.5 text-micro font-bold uppercase border ${link.badgeColor}`}>
+                                            {link.badge}
+                                        </span>
+                                    )}
+                                </NavLink>
+                            ))}
+                        </div>
+                    </div>
                     <div className="mt-1 border-t border-gray-100 pt-2 dark:border-gray-800">
                         <div className="px-2 py-1 text-[0.6875rem] font-black uppercase tracking-wider text-gray-400">Equity Analytics</div>
                         <div className="flex flex-col gap-1 mt-1">

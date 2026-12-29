@@ -1,6 +1,7 @@
 // controllers/nseDataController.js — public, read-only endpoints backing
 // the /news and /event-calendar pages.
 const nseDataService = require("../services/nseDataService");
+const fiiDiiService = require("../services/fiiDiiService");
 
 async function getNews(req, res) {
     try {
@@ -24,4 +25,15 @@ async function getEventCalendar(req, res) {
     }
 }
 
-module.exports = { getNews, getEventCalendar };
+async function getFiiDii(req, res) {
+    try {
+        const force = req.query.refresh === "1";
+        const payload = await fiiDiiService.getFiiDiiActivity({ force });
+        res.json(payload);
+    } catch (err) {
+        console.error("[nseData:getFiiDii]", err.message);
+        res.status(502).json({ error: "FII/DII activity data is temporarily unavailable", history: [] });
+    }
+}
+
+module.exports = { getNews, getEventCalendar, getFiiDii };
