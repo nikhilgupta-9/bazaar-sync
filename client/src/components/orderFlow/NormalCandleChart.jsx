@@ -216,7 +216,7 @@ export default function NormalCandleChart({
                     const x = ts.timeToCoordinate(m.time + timeShift);
                     const y = series.priceToCoordinate(m.price);
                     if (x == null || y == null) continue;
-                    if (x < -20 || x > rightAxisGuard || y < -20 || y > height + 20) continue;
+                    if (x < 18 || x > rightAxisGuard || y < 14 || y > height - 24) continue;
                     candidates.push({ ...m, x, y });
                 }
                 candidates.sort((a, b) => b.vol - a.vol);
@@ -246,14 +246,14 @@ export default function NormalCandleChart({
                         time: b.time,
                         delta: b.delta,
                         x,
-                        y: Math.max(36, Math.min(height - 34, yHigh - 12)),
+                        y: Math.max(38, Math.min(height - 34, yHigh - 16)),
                     });
                 }
                 // De-cluster overlapping pills when zoomed out (always keep rightmost/latest bar)
                 const placed = [];
                 for (let i = rawDeltas.length - 1; i >= 0; i--) {
                     const d = rawDeltas[i];
-                    if (placed.some((p) => Math.abs(p.x - d.x) < 40)) continue;
+                    if (placed.some((p) => Math.abs(p.x - d.x) < 52)) continue;
                     placed.push(d);
                 }
                 placed.sort((a, b) => a.x - b.x);
@@ -579,7 +579,7 @@ export default function NormalCandleChart({
                                         style={{ top: `${profileOverlay.yPoc}px` }}
                                         className="absolute inset-x-0 border-t border-dashed border-amber-400"
                                     >
-                                        <span className="absolute right-[70px] -top-4 rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-[1px] font-mono text-[9px] font-bold text-amber-600 dark:text-amber-300 whitespace-nowrap shadow-xs">
+                                        <span className="absolute right-[70px] -top-4 z-30 rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-[1px] font-mono text-[9px] font-bold text-amber-600 dark:text-amber-300 whitespace-nowrap shadow-xs backdrop-blur-xs">
                                             dPOC {fmtPriceVal(profileOverlay.pocPrice, isSpot)}
                                         </span>
                                     </div>
@@ -616,7 +616,7 @@ export default function NormalCandleChart({
                                     <div
                                         key={`lw-${w.side}-${w.price}`}
                                         style={{ top: `${w.y}px`, height: `${bandH}px` }}
-                                        className={`absolute left-0 right-[68px] -translate-y-1/2 flex items-center justify-end pr-2 border-y ${
+                                        className={`absolute left-0 right-[68px] -translate-y-1/2 flex items-center justify-start pl-2 border-y ${
                                             isRes
                                                 ? "border-rose-500/45 bg-rose-500/14"
                                                 : "border-emerald-500/45 bg-emerald-500/14"
@@ -653,7 +653,13 @@ export default function NormalCandleChart({
                             })}
                         {showBigTrades &&
                             bubbleNodes.map((bub) => {
-                            const bgColor = bub.isBuy ? "#00c853" : "#ff1744";
+                            const bgColor = bub.isBuy ? "#059669" : "#e11d48";
+                            const haloColor = bub.isBuy
+                                ? "rgba(16, 185, 129, 0.22)"
+                                : "rgba(244, 63, 94, 0.22)";
+                            const haloMidColor = bub.isBuy
+                                ? "rgba(16, 185, 129, 0.34)"
+                                : "rgba(244, 63, 94, 0.34)";
                             const label = fmtCompact(bub.vol);
                             return (
                                 <div
@@ -667,9 +673,7 @@ export default function NormalCandleChart({
                                             style={{
                                                 width: `${bub.size + 14}px`,
                                                 height: `${bub.size + 14}px`,
-                                                backgroundColor: bub.isBuy
-                                                    ? "rgba(0, 200, 83, 0.16)"
-                                                    : "rgba(255, 23, 68, 0.16)",
+                                                backgroundColor: haloColor,
                                             }}
                                             className="absolute rounded-full"
                                         />
@@ -679,10 +683,8 @@ export default function NormalCandleChart({
                                             style={{
                                                 width: `${bub.size + 7}px`,
                                                 height: `${bub.size + 7}px`,
-                                                backgroundColor: bub.isBuy
-                                                    ? "rgba(0, 200, 83, 0.28)"
-                                                    : "rgba(255, 23, 68, 0.28)",
-                                                border: "1px solid rgba(255,255,255,0.28)",
+                                                backgroundColor: haloMidColor,
+                                                border: "1px solid rgba(255,255,255,0.45)",
                                             }}
                                             className="absolute rounded-full"
                                         />
@@ -692,9 +694,9 @@ export default function NormalCandleChart({
                                             width: `${bub.size}px`,
                                             height: `${bub.size}px`,
                                             backgroundColor: bgColor,
-                                            boxShadow: `0 0 10px ${bgColor}`,
+                                            boxShadow: `0 0 8px ${bgColor}`,
                                         }}
-                                        className="relative flex items-center justify-center rounded-full border border-white/60 font-mono text-[8.5px] font-extrabold leading-none text-white tabular-nums whitespace-nowrap"
+                                        className="relative flex items-center justify-center rounded-full border border-white/90 font-mono text-[8.5px] font-extrabold leading-none text-white tabular-nums whitespace-nowrap"
                                     >
                                         {label}
                                     </span>

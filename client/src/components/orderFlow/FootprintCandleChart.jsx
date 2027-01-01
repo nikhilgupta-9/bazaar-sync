@@ -213,7 +213,7 @@ export default function FootprintCandleChart({
                             style={{ top: `${pctOf(volumeProfile.vahPrice)}%` }}
                             className="absolute inset-x-0 border-t border-dotted border-amber-500/45"
                         >
-                            <span className="absolute right-[72px] -top-3.5 rounded bg-surface/85 px-1 font-mono text-[9px] font-semibold text-amber-500/90 whitespace-nowrap">
+                            <span className="absolute right-[72px] -top-3.5 z-20 rounded bg-surface/90 backdrop-blur-xs px-1 font-mono text-[9px] font-semibold text-amber-500/95 whitespace-nowrap">
                                 VAH {fmtPriceVal(volumeProfile.vahPrice, isSpot)}
                             </span>
                         </div>
@@ -222,7 +222,7 @@ export default function FootprintCandleChart({
                             style={{ top: `${pctOf(volumeProfile.valPrice)}%` }}
                             className="absolute inset-x-0 border-t border-dotted border-amber-500/45"
                         >
-                            <span className="absolute right-[72px] top-0.5 rounded bg-surface/85 px-1 font-mono text-[9px] font-semibold text-amber-500/90 whitespace-nowrap">
+                            <span className="absolute right-[72px] top-0.5 z-20 rounded bg-surface/90 backdrop-blur-xs px-1 font-mono text-[9px] font-semibold text-amber-500/95 whitespace-nowrap">
                                 VAL {fmtPriceVal(volumeProfile.valPrice, isSpot)}
                             </span>
                         </div>
@@ -555,7 +555,13 @@ export default function FootprintCandleChart({
                                             {showBigTrades && bigBubbles.length > 0 && (
                                                 <div className="pointer-events-none absolute inset-0 z-30">
                                                     {bigBubbles.map((bub) => {
-                                                        const bgColor = bub.isBuy ? "#00c853" : "#ff1744";
+                                                        const bgColor = bub.isBuy ? "#059669" : "#e11d48";
+                                                        const haloColor = bub.isBuy
+                                                            ? "rgba(16, 185, 129, 0.22)"
+                                                            : "rgba(244, 63, 94, 0.22)";
+                                                        const haloMidColor = bub.isBuy
+                                                            ? "rgba(16, 185, 129, 0.34)"
+                                                            : "rgba(244, 63, 94, 0.34)";
                                                         const label = fmtCompact(bub.vol);
                                                         if (showFootprint) {
                                                             return (
@@ -566,7 +572,7 @@ export default function FootprintCandleChart({
                                                                         backgroundColor: bgColor,
                                                                     }}
                                                                     title={`Big ${bub.isBuy ? "BUY" : "SELL"} · ₹${fmtPriceVal(bub.price, isSpot)} · Qty ${label}`}
-                                                                    className="absolute left-1/2 -translate-x-1/2 rounded-full border border-white/70 px-1.5 py-[1px] font-mono text-[9px] font-extrabold leading-none text-white shadow-sm whitespace-nowrap"
+                                                                    className="absolute left-1/2 -translate-x-1/2 rounded-full border border-white/85 px-1.5 py-[1px] font-mono text-[9px] font-extrabold leading-none text-white shadow-sm whitespace-nowrap"
                                                                 >
                                                                     BT {label}
                                                                 </span>
@@ -584,9 +590,7 @@ export default function FootprintCandleChart({
                                                                         style={{
                                                                             width: `${bub.size + 14}px`,
                                                                             height: `${bub.size + 14}px`,
-                                                                            backgroundColor: bub.isBuy
-                                                                                ? "rgba(0, 200, 83, 0.16)"
-                                                                                : "rgba(255, 23, 68, 0.16)",
+                                                                            backgroundColor: haloColor,
                                                                         }}
                                                                         className="absolute rounded-full"
                                                                     />
@@ -596,10 +600,8 @@ export default function FootprintCandleChart({
                                                                         style={{
                                                                             width: `${bub.size + 7}px`,
                                                                             height: `${bub.size + 7}px`,
-                                                                            backgroundColor: bub.isBuy
-                                                                                ? "rgba(0, 200, 83, 0.28)"
-                                                                                : "rgba(255, 23, 68, 0.28)",
-                                                                            border: "1px solid rgba(255,255,255,0.28)",
+                                                                            backgroundColor: haloMidColor,
+                                                                            border: "1px solid rgba(255,255,255,0.45)",
                                                                         }}
                                                                         className="absolute rounded-full"
                                                                     />
@@ -609,9 +611,9 @@ export default function FootprintCandleChart({
                                                                         width: `${bub.size}px`,
                                                                         height: `${bub.size}px`,
                                                                         backgroundColor: bgColor,
-                                                                        boxShadow: `0 0 10px ${bgColor}`,
+                                                                        boxShadow: `0 0 8px ${bgColor}`,
                                                                     }}
-                                                                    className="relative flex items-center justify-center rounded-full border border-white/60 font-mono text-[8.5px] font-extrabold leading-none text-white tabular-nums whitespace-nowrap"
+                                                                    className="relative flex items-center justify-center rounded-full border border-white/90 font-mono text-[8.5px] font-extrabold leading-none text-white tabular-nums whitespace-nowrap"
                                                                 >
                                                                     {label}
                                                                 </span>
@@ -730,7 +732,7 @@ export default function FootprintCandleChart({
                             <span
                                 style={{ top: `${ltpTopPct}%` }}
                                 className={`absolute right-0 z-20 -translate-y-1/2 rounded-l px-1.5 py-0.5 font-mono text-micro font-bold tabular-nums text-white shadow-sm ${
-                                    ltpBull ? "bg-up" : "bg-down"
+                                    ltpBull ? "bg-emerald-600" : "bg-rose-600"
                                 }`}
                             >
                                 {isSpot ? lastBar.close.toFixed(1) : lastBar.close.toFixed(2)}

@@ -38,7 +38,7 @@ function fmtCompact(v) {
 
 // Dhan-style same-page Option Chain popup overlay for the TradingView & Footprint charts.
 // Uses real live backend APIs (fetchOptionChain / fetchCryptoOptionChain) — never fabricates values.
-export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
+export default function OptionChainPopup({ open, symbol = "NIFTY", onClose, onSelectContract = null, activeStrike = null, activeRight = "CE" }) {
     const { isDark } = useTheme();
     const parsed = useMemo(() => parseSymbol(symbol), [symbol]);
     const fullPageUrl = useMemo(() => getOptionChainUrl(symbol), [symbol]);
@@ -448,7 +448,21 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
                                                 {row.ce?.iv != null ? Number(row.ce.iv).toFixed(1) : "—"}
                                             </td>
                                             <td
-                                                className="py-1.5 px-2.5 text-right font-bold"
+                                                onClick={() =>
+                                                    onSelectContract && row.ce?.ltp != null
+                                                        ? onSelectContract({ symbol: parsed.symbol, expiry, strike, right: "CE" })
+                                                        : undefined
+                                                }
+                                                title={onSelectContract ? `Load ${parsed.symbol} ${strike} CE on chart` : undefined}
+                                                className={`py-1.5 px-2.5 text-right font-bold ${
+                                                    onSelectContract
+                                                        ? "cursor-pointer hover:underline hover:brightness-125"
+                                                        : ""
+                                                } ${
+                                                    activeStrike != null && Number(activeStrike) === strike && activeRight === "CE"
+                                                        ? "ring-2 ring-inset ring-emerald-500"
+                                                        : ""
+                                                }`}
                                                 style={{ backgroundColor: ceBg, color: isDark ? "#69f0ae" : "#00702e" }}
                                             >
                                                 {row.ce?.ltp != null ? fmtNum(row.ce.ltp) : "—"}
@@ -456,7 +470,15 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
 
                                             {/* CENTER STRIKE */}
                                             <td
-                                                className="sticky left-0 sm:static z-10 py-1.5 px-3 text-center font-extrabold border-x"
+                                                onClick={() =>
+                                                    onSelectContract
+                                                        ? onSelectContract({ symbol: parsed.symbol, expiry, strike, right: activeRight || "CE" })
+                                                        : undefined
+                                                }
+                                                title={onSelectContract ? `Load ${parsed.symbol} ${strike} ${activeRight || "CE"} on chart` : undefined}
+                                                className={`sticky left-0 sm:static z-10 py-1.5 px-3 text-center font-extrabold border-x ${
+                                                    onSelectContract ? "cursor-pointer hover:brightness-110" : ""
+                                                }`}
                                                 style={{
                                                     borderColor: isAtm ? "#ffb300" : "var(--tv-tb-divider)",
                                                     backgroundColor: isAtm
@@ -477,7 +499,21 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
 
                                             {/* PUTS */}
                                             <td
-                                                className="py-1.5 px-2.5 text-left font-bold"
+                                                onClick={() =>
+                                                    onSelectContract && row.pe?.ltp != null
+                                                        ? onSelectContract({ symbol: parsed.symbol, expiry, strike, right: "PE" })
+                                                        : undefined
+                                                }
+                                                title={onSelectContract ? `Load ${parsed.symbol} ${strike} PE on chart` : undefined}
+                                                className={`py-1.5 px-2.5 text-left font-bold ${
+                                                    onSelectContract
+                                                        ? "cursor-pointer hover:underline hover:brightness-125"
+                                                        : ""
+                                                } ${
+                                                    activeStrike != null && Number(activeStrike) === strike && activeRight === "PE"
+                                                        ? "ring-2 ring-inset ring-rose-500"
+                                                        : ""
+                                                }`}
                                                 style={{ backgroundColor: peBg, color: isDark ? "#ff8a80" : "#c51162" }}
                                             >
                                                 {row.pe?.ltp != null ? fmtNum(row.pe.ltp) : "—"}
@@ -540,7 +576,7 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose }) {
                             <span className="h-2 w-2 rounded-full bg-[#ffb300]" /> ATM Strike
                         </span>
                     </div>
-                    <span>{data?.isLive ? "Live feed" : data?.snapshotDate ? `Snapshot: ${data.snapshotDate}` : parsed.market === "crypto" ? "Delta Exchange" : "Press Esc to close"}</span>
+                    <span>{onSelectContract ? "Click any Call/Put LTP to load strike · Esc to close" : data?.isLive ? "Live feed" : data?.snapshotDate ? `Snapshot: ${data.snapshotDate}` : parsed.market === "crypto" ? "Delta Exchange" : "Press Esc to close"}</span>
                 </div>
             </div>
         </div>

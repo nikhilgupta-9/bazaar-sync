@@ -31,11 +31,19 @@ export function aggregateBars(points = [], timeframeKey = "5m") {
     if (tf.key === "1m") return sorted;
 
     const map = new Map();
+    const IST_SEC = 19800;
+    const NSE_OPEN_SEC = 9 * 3600 + 15 * 60; // 09:15 IST anchor (matches /api/tv/history)
     for (const p of sorted) {
-        const key =
-            tf.key === "D"
-                ? Math.floor((p.time + 19800) / 86400) * 86400 - 19800
-                : Math.floor(p.time / bucketSec) * bucketSec;
+        let key;
+        if (tf.key === "D") {
+            key = Math.floor((p.time + IST_SEC) / 86400) * 86400 - IST_SEC;
+        } else {
+            const istSec = p.time + IST_SEC;
+            const dayBase = Math.floor(istSec / 86400) * 86400;
+            const sinceOpen = istSec - (dayBase + NSE_OPEN_SEC);
+            if (sinceOpen < 0) continue; // skip pre-open ticks
+            key = dayBase + NSE_OPEN_SEC + Math.floor(sinceOpen / bucketSec) * bucketSec - IST_SEC;
+        }
         const cur = map.get(key);
         if (!cur) {
             map.set(key, {
@@ -242,7 +250,7 @@ export function buildFootprintData(rawBars = [], { levels = 6, imbalanceRatio = 
             const isBuy = top.delta >= 0;
             bigTrades.push({
                 id: `${bar.time}-${top.price}`,
-                time: bar.time + (isBuy ? 24 : 42),
+                time: bar.time,
                 price: top.price,
                 qty: top.totalVol,
                 type: isBuy ? "BUY" : "SELL",
@@ -254,7 +262,7 @@ export function buildFootprintData(rawBars = [], { levels = 6, imbalanceRatio = 
 
     return {
         bars,
-        bigTrades: bigTrades.slice(0, 8),
+        bigTrades: bigTrades.slice(0, 8).sort((a, b) => b.time - a.time || b.qty - a.qty),
         tickStep,
         hasRealVolume,
     };
