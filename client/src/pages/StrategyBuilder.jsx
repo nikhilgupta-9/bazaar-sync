@@ -8,6 +8,7 @@ import SquareOffAlertBanner from "../components/strategy/SquareOffAlertBanner";
 import PortfolioGreeksTable from "../components/strategy/PortfolioGreeksTable";
 import LotsInput, { MAX_LOTS } from "../components/strategy/LotsInput";
 import { fetchOptionChain, fetchSymbolList } from "../services/optionChainApi";
+import { subscribeLiveTicks } from "../services/liveSocket";
 import { formatPrice, formatPercent } from "../utils/format";
 import {
     computePayoffCurve, computeBreakevens, computeMaxProfitLoss, computeNetGreeks,
@@ -85,6 +86,40 @@ let legIdCounter = 0;
 // replayed in Simulator's Historical view for the same symbol and back).
 // Only the explicit "Reset Workspace" button clears a symbol's legs.
 const SB_LEGS_KEY_PREFIX = "bazaarSync.strategyBuilder.legs.";
+const SB_SLTG_KEY_PREFIX = "bazaarSync.strategyBuilder.overallSlTg.";
+
+function parsePositiveThreshold(raw) {
+    const trimmed = String(raw ?? "").trim();
+    if (trimmed === "") return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n > 0 ? n : NaN;
+}
+
+function loadSavedOverallSlTg(sym) {
+    try {
+        const raw = localStorage.getItem(SB_SLTG_KEY_PREFIX + sym);
+        if (!raw) return { sl: "", tg: "" };
+        const parsed = JSON.parse(raw);
+        return {
+            sl: parsed?.sl != null ? String(parsed.sl) : "",
+            tg: parsed?.tg != null ? String(parsed.tg) : "",
+        };
+    } catch {
+        return { sl: "", tg: "" };
+    }
+}
+
+function saveOverallSlTg(sym, val) {
+    try {
+        if (val && (val.sl !== "" || val.tg !== "")) {
+            localStorage.setItem(SB_SLTG_KEY_PREFIX + sym, JSON.stringify({ sl: val.sl || "", tg: val.tg || "" }));
+        } else {
+            localStorage.removeItem(SB_SLTG_KEY_PREFIX + sym);
+        }
+    } catch {
+        /* localStorage unavailable */
+    }
+}
 
 // The selected underlying itself must also survive a page refresh — without
 // this, useOptionChain() always re-inits to its "NIFTY" default on reload,
@@ -462,11 +497,19 @@ export default function StrategyBuilder() {
         const next = favorites[(base + dir + favorites.length) % favorites.length];
         setSymbol(next);
         setLegs(loadSavedLegs(next)); // restore that symbol's saved legs, not a blank slate
+        setOverallSlTg(loadSavedOverallSlTg(next));
+        setOverallSlTgHit(null);
+        overallAlertedRef.current = null;
+        setExpiryRowsCache(new Map());
     }
 
     function pickSymbol(sym) {
         setSymbol(sym);
         setLegs(loadSavedLegs(sym));
+        setOverallSlTg(loadSavedOverallSlTg(sym));
+        setOverallSlTgHit(null);
+        overallAlertedRef.current = null;
+        setExpiryRowsCache(new Map());
         setPickerOpen(false);
         setPickerQuery("");
     }
@@ -568,6 +611,8 @@ export default function StrategyBuilder() {
                 tgPercent: null,
             }))
         );
+        setOverallSlTgHit(null);
+        overallAlertedRef.current = null;
         setSquareOffAlert(null);
     }
 
@@ -601,6 +646,10 @@ export default function StrategyBuilder() {
     function resetLegs() {
         setLegs([]);
         setOverallSlTg({ sl: "", tg: "" });
+        setOverallSlTgDraft({ sl: "", tg: "" });
+        setOverallSlTgError("");
+        setOverallSlTgHit(null);
+        overallAlertedRef.current = null;
         setSquareOffAlert(null);
         setWhatIfSpotPct(0);
         setWhatIfDaysForward(0);
@@ -621,19 +670,68 @@ export default function StrategyBuilder() {
     const [squareOffAlert, setSquareOffAlert] = useState(null);
     const alertedLegsRef = useRef(new Set());
 
-    // Overall (whole-strategy) Stop Loss / Target — the target icon next to
-    // "Total P&L" in the Positions toolbar. Unlike per-leg SL/TG above,
-    // this watches the COMBINED live P&L across every leg (totalLivePnl)
-    // against a single ₹ loss/profit threshold on the whole strategy, not
-    // any one leg's own price. Same "alert only, nothing auto-closes" model.
+    // Overall (whole-strategy) Stop Loss / Target — watches combined live
+    // Total P&L against positive ₹ thresholds. Edits live inside a draft
+    // state and only commit when Save is clicked (so typing "5000" never
+    // triggers on "5", "50", "500"). Persisted per symbol in localStorage.
     const [overallSlTgOpen, setOverallSlTgOpen] = useState(false);
-    const [overallSlTg, setOverallSlTg] = useState({ sl: "", tg: "" });
+    const [overallSlTg, setOverallSlTg] = useState(() => loadSavedOverallSlTg(initialSymbol));
+    const [overallSlTgDraft, setOverallSlTgDraft] = useState({ sl: "", tg: "" });
+    const [overallSlTgError, setOverallSlTgError] = useState("");
+    const [overallSlTgHit, setOverallSlTgHit] = useState(null); // { reason: 'stop_loss' | 'target', pnl: number } | null
     const overallAlertedRef = useRef(null);
+
+    useEffect(() => {
+        saveOverallSlTg(symbol, overallSlTg);
+    }, [symbol, overallSlTg]);
+
+    function openOverallSlTgModal() {
+        setOverallSlTgDraft({ sl: overallSlTg.sl, tg: overallSlTg.tg });
+        setOverallSlTgError("");
+        setOverallSlTgOpen(true);
+    }
+
+    function closeOverallSlTgModal() {
+        setOverallSlTgOpen(false);
+        setOverallSlTgError("");
+    }
+
+    function handleSaveOverallSlTg() {
+        const slParsed = parsePositiveThreshold(overallSlTgDraft.sl);
+        const tgParsed = parsePositiveThreshold(overallSlTgDraft.tg);
+        if (Number.isNaN(slParsed)) {
+            setOverallSlTgError("Stop Loss must be a positive ₹ amount (greater than 0).");
+            return;
+        }
+        if (Number.isNaN(tgParsed)) {
+            setOverallSlTgError("Target must be a positive ₹ amount (greater than 0).");
+            return;
+        }
+        const next = {
+            sl: slParsed != null ? String(slParsed) : "",
+            tg: tgParsed != null ? String(tgParsed) : "",
+        };
+        setOverallSlTg(next);
+        setOverallSlTgHit(null);
+        overallAlertedRef.current = null;
+        setOverallSlTgError("");
+        setOverallSlTgOpen(false);
+    }
+
+    function clearOverallSlTg() {
+        setOverallSlTg({ sl: "", tg: "" });
+        setOverallSlTgDraft({ sl: "", tg: "" });
+        setOverallSlTgError("");
+        setOverallSlTgHit(null);
+        overallAlertedRef.current = null;
+        setOverallSlTgOpen(false);
+        setSquareOffAlert((prev) => (prev?.scope === "overall" ? null : prev));
+    }
 
     useEffect(() => {
         if (!overallSlTgOpen) return;
         const onKey = (e) => {
-            if (e.key === "Escape") setOverallSlTgOpen(false);
+            if (e.key === "Escape") closeOverallSlTgModal();
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
@@ -722,12 +820,12 @@ export default function StrategyBuilder() {
     function resetLegEntryToLtp(id) {
         const leg = legs.find((l) => l.id === id);
         if (!leg) return;
-        const row = leg && rowByStrike.get(leg.strike);
+        const row = rowForLeg(leg);
         const currentLtp = leg.type === "FUT"
             ? (futuresList.find((f) => f.expiry === leg.expiry)?.price ?? data?.futurePrice)
             : (row ? (leg.type === "CE" ? row.ce?.ltp : row.pe?.ltp) : null);
         if (currentLtp == null) return;
-        updateLeg(id, { premium: currentLtp });
+        updateLeg(id, { premium: currentLtp, ltpOverride: null });
     }
 
     // SL/TG are stored per leg as absolute option-price levels (slPrice/
@@ -765,7 +863,7 @@ export default function StrategyBuilder() {
 
     const rowByStrike = useMemo(() => {
         const map = new Map();
-        (data?.rows || []).forEach((r) => map.set(r.strike, r));
+        (data?.rows || []).forEach((r) => map.set(Number(r.strike), r));
         return map;
     }, [data]);
 
@@ -920,69 +1018,160 @@ export default function StrategyBuilder() {
 
     const [expiryRowsCache, setExpiryRowsCache] = useState(() => new Map());
 
+    // Track every leg expiry that differs from the currently displayed chain
+    // expiry (e.g. Calendar Spreads or when browsing another expiry). Fetch
+    // them immediately, keep them updated via live socket ticks (the server
+    // already broadcasts every active expiry), and poll every 15s as fallback
+    // so multi-expiry Total P&L and Overall SL/TG stay accurate in live market.
+    const offscreenExpiriesKey = useMemo(() => {
+        const active = new Set();
+        const selected = data?.selectedExpiry ? String(data.selectedExpiry) : "";
+        for (const leg of legs) {
+            if (leg.type !== "FUT" && leg.expiry && String(leg.expiry) !== selected) {
+                active.add(String(leg.expiry));
+            }
+        }
+        return [...active].sort().join(",");
+    }, [legs, data?.selectedExpiry]);
+
+    useEffect(() => {
+        if (!offscreenExpiriesKey || !symbol) return undefined;
+        const expiries = offscreenExpiriesKey.split(",").filter(Boolean);
+        const expirySet = new Set(expiries);
+        let cancelled = false;
+
+        const hydrateExpiry = (exp) => {
+            fetchOptionChain(symbol, exp)
+                .then((res) => {
+                    if (cancelled || !Array.isArray(res?.rows)) return;
+                    setExpiryRowsCache((prev) => {
+                        const next = new Map(prev);
+                        const byStrike = new Map();
+                        for (const r of res.rows) byStrike.set(Number(r.strike), r);
+                        next.set(exp, byStrike);
+                        return next;
+                    });
+                })
+                .catch(() => { /* keep previous cached prices if REST fails */ });
+        };
+
+        expiries.forEach(hydrateExpiry);
+
+        const pollTimer = marketStatus?.isOpen
+            ? setInterval(() => expiries.forEach(hydrateExpiry), 15000)
+            : null;
+
+        const unsubscribe = subscribeLiveTicks(symbol, (frame) => {
+            if (cancelled || !frame?.expiry || !Array.isArray(frame?.ticks)) return;
+            const expKey = String(frame.expiry);
+            if (!expirySet.has(expKey)) return;
+            setExpiryRowsCache((prev) => {
+                const existing = prev.get(expKey);
+                if (!existing) return prev;
+                let changed = false;
+                const updatedMap = new Map(existing);
+                for (const t of frame.ticks) {
+                    const strikeKey = Number(t.strike);
+                    const row = updatedMap.get(strikeKey);
+                    if (!row) continue;
+                    const nextCeLtp = t.ceLtp ?? row.ce?.ltp;
+                    const nextPeLtp = t.peLtp ?? row.pe?.ltp;
+                    if (nextCeLtp === row.ce?.ltp && nextPeLtp === row.pe?.ltp) continue;
+                    changed = true;
+                    updatedMap.set(strikeKey, {
+                        ...row,
+                        ce: { ...row.ce, ltp: nextCeLtp },
+                        pe: { ...row.pe, ltp: nextPeLtp },
+                    });
+                }
+                if (!changed) return prev;
+                const next = new Map(prev);
+                next.set(expKey, updatedMap);
+                return next;
+            });
+        });
+
+        return () => {
+            cancelled = true;
+            if (pollTimer) clearInterval(pollTimer);
+            unsubscribe();
+        };
+    }, [symbol, offscreenExpiriesKey, marketStatus?.isOpen]);
+
     const rowForLeg = useCallback((leg) => {
         if (!leg || leg.type === "FUT") return null;
-        if (!leg.expiry || leg.expiry === data?.selectedExpiry) {
-            return rowByStrike.get(leg.strike) || null;
+        const strikeKey = Number(leg.strike);
+        if (!leg.expiry || String(leg.expiry) === String(data?.selectedExpiry || "")) {
+            return rowByStrike.get(strikeKey) || null;
         }
-        const cached = expiryRowsCache.get(leg.expiry);
-        return cached ? (cached.get(Number(leg.strike)) || null) : null;
+        const cached = expiryRowsCache.get(String(leg.expiry));
+        return cached ? (cached.get(strikeKey) || null) : null;
     }, [data?.selectedExpiry, rowByStrike, expiryRowsCache]);
 
-    const legLivePnl = useCallback((leg) => {
+    const legLiveLtp = useCallback((leg) => {
+        if (!leg) return null;
+        if (leg.ltpOverride != null && Number.isFinite(Number(leg.ltpOverride))) {
+            return Number(leg.ltpOverride);
+        }
         const row = rowForLeg(leg);
-        const liveLtp = leg.type === "FUT"
-            ? (futureLegLtp(leg) ?? leg.premium)
-            : (row ? (leg.type === "CE" ? row.ce.ltp : row.pe.ltp) : leg.premium);
-        const currentLtp = leg.ltpOverride ?? liveLtp;
-        if (currentLtp == null) return null;
-        const diff = leg.action === "buy" ? currentLtp - leg.premium : leg.premium - currentLtp;
-        return diff * legMultiplier(leg);
+        let raw;
+        if (leg.type === "FUT") {
+            raw = futureLegLtp(leg) ?? leg.premium;
+        } else if (row) {
+            const side = leg.type === "CE" ? row.ce : row.pe;
+            raw = side?.ltp != null ? side.ltp : leg.premium;
+        } else {
+            raw = leg.premium;
+        }
+        const num = Number(raw);
+        return Number.isFinite(num) ? num : null;
     }, [rowForLeg, futureLegLtp]);
 
-    // Same current-LTP resolution as legLivePnl above, but returning the raw
-    // price itself (not a P&L) — the SL/TG watch below needs the actual
-    // price to compare against slPrice/tgPrice, same convention as
-    // Simulator.jsx's `slTgCrossing`.
-    const legLiveLtp = useCallback((leg) => {
-        const row = rowForLeg(leg);
-        const liveLtp = leg.type === "FUT"
-            ? (futureLegLtp(leg) ?? leg.premium)
-            : (row ? (leg.type === "CE" ? row.ce.ltp : row.pe.ltp) : leg.premium);
-        return leg.ltpOverride ?? liveLtp;
-    }, [rowForLeg, futureLegLtp]);
+    const legLivePnl = useCallback((leg) => {
+        const currentLtp = legLiveLtp(leg);
+        const entry = Number(leg?.premium);
+        if (currentLtp == null || !Number.isFinite(entry)) return null;
+        const diff = leg.action === "buy" ? currentLtp - entry : entry - currentLtp;
+        return diff * legMultiplier(leg);
+    }, [legLiveLtp]);
 
     // Combined live P&L across ACTIVE (checked) legs, matching Margin/Greeks/POP/Payoff.
     const totalLivePnl = useMemo(() => {
         if (!activeLegs.length) return null;
         let sum = 0;
+        let hasAny = false;
         for (const leg of activeLegs) {
             const v = legLivePnl(leg);
-            if (v == null) return null;
+            if (v == null || !Number.isFinite(v)) continue;
             sum += v;
+            hasAny = true;
         }
-        return sum;
+        return hasAny ? sum : null;
     }, [activeLegs, legLivePnl]);
 
-    // Overall SL/TG watch — fires once per (sl, tg) pair when totalLivePnl
-    // crosses either threshold, same "alert only" convention as the per-leg
-    // watch above. Re-arms automatically if the thresholds are edited or
-    // cleared (overallAlertedRef is keyed by the exact sl/tg pair in effect).
+    // Overall SL/TG watch — fires once per saved (sl, tg) threshold pair
+    // when totalLivePnl crosses either positive limit.
     useEffect(() => {
-        const sl = overallSlTg.sl === "" ? null : Number(overallSlTg.sl);
-        const tg = overallSlTg.tg === "" ? null : Number(overallSlTg.tg);
-        if (sl == null && tg == null) {
+        const sl = parsePositiveThreshold(overallSlTg.sl);
+        const tg = parsePositiveThreshold(overallSlTg.tg);
+        const validSl = sl != null && !Number.isNaN(sl) ? sl : null;
+        const validTg = tg != null && !Number.isNaN(tg) ? tg : null;
+        if (validSl == null && validTg == null) {
             overallAlertedRef.current = null;
             return;
         }
-        if (totalLivePnl == null) return;
-        const key = `${sl ?? ""}:${tg ?? ""}`;
+        if (totalLivePnl == null || !Number.isFinite(totalLivePnl)) return;
+        const key = `${validSl ?? ""}:${validTg ?? ""}`;
         if (overallAlertedRef.current === key) return;
-        const slHit = sl != null && totalLivePnl <= -Math.abs(sl);
-        const tgHit = tg != null && totalLivePnl >= Math.abs(tg);
+        const slHit = validSl != null && totalLivePnl <= -validSl;
+        const tgHit = validTg != null && totalLivePnl >= validTg;
         if (slHit || tgHit) {
             overallAlertedRef.current = key;
-            queueMicrotask(() => setSquareOffAlert({ scope: "overall", reason: tgHit ? "target" : "stop_loss", pnl: totalLivePnl }));
+            const reason = tgHit ? "target" : "stop_loss";
+            queueMicrotask(() => {
+                setOverallSlTgHit({ reason, pnl: totalLivePnl });
+                setSquareOffAlert({ scope: "overall", reason, pnl: totalLivePnl });
+            });
         }
     }, [totalLivePnl, overallSlTg]);
 
@@ -2210,15 +2399,21 @@ export default function StrategyBuilder() {
                                         {/* Box 1: P&L */}
                                         <div className="sb-metric-cell">
                                             <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">P&L</div>
-                                            <div className={`w-full text-center py-1 px-2 rounded-[5px] text-xs font-bold tabular-nums ${
-                                                totalLivePnl != null && totalLivePnl < 0
-                                                    ? "bg-[#fff1f0] text-[#ff4d4f] border border-[#ffa39e] dark:bg-rose-950/40 dark:border-rose-800"
-                                                    : "bg-[#f6ffed] text-[#52c41a] border border-[#b7eb8f] dark:bg-emerald-950/40 dark:border-emerald-800"
-                                            }`}>
-                                                {totalLivePnl == null || Math.round(totalLivePnl) === 0
-                                                    ? "0 (0.00%)"
-                                                    : `${totalLivePnl > 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")} (${marginBase > 0 ? ((totalLivePnl / marginBase) * 100).toFixed(2) : "0.00"}%)`}
-                                            </div>
+                                            {(() => {
+                                                const rounded = totalLivePnl != null ? (Math.round(totalLivePnl) === 0 ? 0 : Math.round(totalLivePnl)) : null;
+                                                const pct = rounded != null && rounded !== 0 && marginBase > 0 ? ((totalLivePnl / marginBase) * 100).toFixed(2) : "0.00";
+                                                return (
+                                                    <div className={`w-full text-center py-1 px-2 rounded-[5px] text-xs font-bold tabular-nums ${
+                                                        rounded != null && rounded < 0
+                                                            ? "bg-[#fff1f0] text-[#ff4d4f] border border-[#ffa39e] dark:bg-rose-950/40 dark:border-rose-800"
+                                                            : "bg-[#f6ffed] text-[#52c41a] border border-[#b7eb8f] dark:bg-emerald-950/40 dark:border-emerald-800"
+                                                    }`}>
+                                                        {rounded == null || rounded === 0
+                                                            ? "0 (0.00%)"
+                                                            : `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("en-IN")} (${pct}%)`}
+                                                    </div>
+                                                );
+                                            })()}
                                         </div>
 
                                         {/* Box 2: Est. Margin / Funds Required */}
@@ -2477,24 +2672,45 @@ export default function StrategyBuilder() {
                                                 Qty: <span className="font-bold tabular-nums text-fg">{totalQty}</span>
                                             </div>
                                         </div>
-                                        <div className="flex items-center gap-1.5 text-xs">
+                                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                             <IconTip label={overallSlTg.sl || overallSlTg.tg ? "Edit overall SL/Target" : "Set SL/Target for the whole strategy"}>
                                                 <button
                                                     type="button"
-                                                    onClick={() => setOverallSlTgOpen(true)}
-                                                    className={`p-0.5 rounded-[5px] transition cursor-pointer ${overallSlTg.sl || overallSlTg.tg ? "text-blue-600 dark:text-blue-400" : "text-fg-muted hover:text-blue-600 dark:hover:text-blue-400"}`}
+                                                    onClick={openOverallSlTgModal}
+                                                    className={`sb-touch-btn inline-flex items-center justify-center p-1 rounded-[5px] transition cursor-pointer ${overallSlTg.sl || overallSlTg.tg ? "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40" : "text-fg-muted hover:text-blue-600 dark:hover:text-blue-400"}`}
                                                     title="Set an overall Stop Loss / Target for the whole strategy (watched against Total P&L)"
+                                                    aria-label="Set SL/Target for the whole strategy"
                                                 >
                                                     <FiTarget size={13} />
                                                 </button>
                                             </IconTip>
                                             <span className="font-semibold text-fg-muted">Total P&L: </span>
-                                            <span className={`font-bold tabular-nums ${totalLivePnl != null && totalLivePnl < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
-                                                {totalLivePnl != null ? `${totalLivePnl >= 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")}(${marginBase > 0 ? ((totalLivePnl / marginBase) * 100).toFixed(2) : "0.00"}%)` : "+0(0.00%)"}
-                                            </span>
+                                            {(() => {
+                                                const rounded = totalLivePnl != null ? (Math.round(totalLivePnl) === 0 ? 0 : Math.round(totalLivePnl)) : null;
+                                                const pct = rounded != null && marginBase > 0 ? ((totalLivePnl / marginBase) * 100).toFixed(2) : "0.00";
+                                                return (
+                                                    <span className={`font-bold tabular-nums ${rounded != null && rounded < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                                                        {rounded != null ? `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("en-IN")} (${pct}%)` : "0 (0.00%)"}
+                                                    </span>
+                                                );
+                                            })()}
                                             {(overallSlTg.sl || overallSlTg.tg) && (
-                                                <span className="text-micro text-fg-subtle">
-                                                    (SL {overallSlTg.sl || "—"} / TG {overallSlTg.tg || "—"})
+                                                <span className="inline-flex items-center gap-1 rounded-[4px] border border-line bg-surface-raised px-1.5 py-0.5 text-micro font-semibold text-fg-muted">
+                                                    <button type="button" onClick={openOverallSlTgModal} className="cursor-pointer hover:text-fg">
+                                                        SL {overallSlTg.sl ? `₹${Number(overallSlTg.sl).toLocaleString("en-IN")}` : "—"} / TG {overallSlTg.tg ? `₹${Number(overallSlTg.tg).toLocaleString("en-IN")}` : "—"}
+                                                    </button>
+                                                    <button type="button" onClick={clearOverallSlTg} className="text-fg-subtle hover:text-rose-600 cursor-pointer" aria-label="Clear overall SL/Target" title="Clear overall SL/Target">
+                                                        <FiX size={10} />
+                                                    </button>
+                                                </span>
+                                            )}
+                                            {overallSlTgHit && (
+                                                <span className={`inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-micro font-extrabold uppercase border ${
+                                                    overallSlTgHit.reason === "target"
+                                                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                                                        : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35"
+                                                }`}>
+                                                    {overallSlTgHit.reason === "target" ? "TG HIT" : "SL HIT"}
                                                 </span>
                                             )}
                                         </div>
@@ -2828,24 +3044,41 @@ export default function StrategyBuilder() {
                 PriceSlTgModal above (2026-11-09 request), instead of the small
                 anchored dropdown it used to be. */}
             {overallSlTgOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-xs" onClick={() => setOverallSlTgOpen(false)}>
-                    <div className="w-full max-w-sm rounded-[5px] border border-line bg-surface p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-xs" onClick={closeOverallSlTgModal}>
+                    <form
+                        className="w-full max-w-sm rounded-[5px] border border-line bg-surface p-5 shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            handleSaveOverallSlTg();
+                        }}
+                    >
                         <div className="mb-1 flex items-center justify-between">
                             <h3 className="text-sm font-black text-gray-900 dark:text-gray-100">Overall Stop Loss / Target</h3>
-                            <button onClick={() => setOverallSlTgOpen(false)} className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer" aria-label="Close">
+                            <button type="button" onClick={closeOverallSlTgModal} className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 cursor-pointer" aria-label="Close">
                                 <FiX size={18} />
                             </button>
                         </div>
-                        <div className="mb-4 text-xs text-fg-muted">
-                            Applies to the whole strategy's combined Total P&L, not any single leg — a square-off alert appears when it's crossed. Nothing is closed automatically.
+                        <div className="mb-3 text-xs text-fg-muted">
+                            Applies to the whole strategy's combined Total P&amp;L. Changes only take effect after clicking Save — alert triggers once when crossed.
                         </div>
+
+                        {overallSlTgError && (
+                            <div className="mb-3 rounded-[5px] border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+                                {overallSlTgError}
+                            </div>
+                        )}
 
                         <label className="mb-1 block text-xs font-semibold text-fg-muted">Stop Loss (₹ loss)</label>
                         <input
                             type="number"
-                            min="0"
-                            value={overallSlTg.sl}
-                            onChange={(e) => setOverallSlTg((d) => ({ ...d, sl: e.target.value }))}
+                            min="1"
+                            step="any"
+                            value={overallSlTgDraft.sl}
+                            onChange={(e) => {
+                                setOverallSlTgError("");
+                                setOverallSlTgDraft((d) => ({ ...d, sl: e.target.value }));
+                            }}
                             placeholder="e.g. 5000"
                             className="mb-4 w-full rounded-[5px] border border-line bg-surface-muted px-3 py-2 text-sm font-semibold text-fg outline-none focus:border-rose-500 transition"
                         />
@@ -2853,28 +3086,40 @@ export default function StrategyBuilder() {
                         <label className="mb-1 block text-xs font-semibold text-fg-muted">Target (₹ profit)</label>
                         <input
                             type="number"
-                            min="0"
-                            value={overallSlTg.tg}
-                            onChange={(e) => setOverallSlTg((d) => ({ ...d, tg: e.target.value }))}
+                            min="1"
+                            step="any"
+                            value={overallSlTgDraft.tg}
+                            onChange={(e) => {
+                                setOverallSlTgError("");
+                                setOverallSlTgDraft((d) => ({ ...d, tg: e.target.value }));
+                            }}
                             placeholder="e.g. 10000"
                             className="mb-4 w-full rounded-[5px] border border-line bg-surface-muted px-3 py-2 text-sm font-semibold text-fg outline-none focus:border-emerald-500 transition"
                         />
 
                         <div className="flex justify-end gap-2">
                             <button
-                                onClick={() => { setOverallSlTg({ sl: "", tg: "" }); setOverallSlTgOpen(false); }}
+                                type="button"
+                                onClick={clearOverallSlTg}
                                 className="rounded-[5px] border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition cursor-pointer"
                             >
                                 Clear
                             </button>
                             <button
-                                onClick={() => setOverallSlTgOpen(false)}
+                                type="button"
+                                onClick={closeOverallSlTgModal}
+                                className="rounded-[5px] border border-line px-3 py-1.5 text-xs font-semibold text-fg-muted hover:bg-surface-hover transition cursor-pointer"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
                                 className="rounded-[5px] bg-blue-600 dark:bg-blue-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700 shadow-xs transition cursor-pointer"
                             >
                                 Save
                             </button>
                         </div>
-                    </div>
+                    </form>
                 </div>
             )}
 
