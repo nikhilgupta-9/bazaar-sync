@@ -6,7 +6,7 @@
 //                 and Session Order Flow Stats (Net Δ, CVD, Buy/Sell %, POC)
 //   Bottom:       Live Market Status Bar (Market Open/Closed + NIFTY / BANKNIFTY / INDIA VIX + IST Clock)
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
     FiChevronDown,
     FiExternalLink,
@@ -23,7 +23,9 @@ import {
     fetchSymbolList,
 } from "../services/optionChainApi";
 import { subscribeLiveTicks } from "../services/liveSocket";
+import { optionTicker } from "../lib/tvDatafeed";
 import FootprintCandleChart from "../components/orderFlow/FootprintCandleChart";
+import NormalCandleChart from "../components/orderFlow/NormalCandleChart";
 import OrderFlowFootprintChart from "../components/OrderFlowFootprintChart";
 import {
     TIMEFRAMES,
@@ -241,7 +243,145 @@ function formatClockIst(dateObj) {
     return `${hh}:${mm}:${ss} IST  ${dd} ${mon} ${ist.getUTCFullYear()}`;
 }
 
-const FOOTPRINT_PREFS_KEY = "bs_options_footprint_prefs_v1";
+const FOOTPRINT_PREFS_KEY = "bs_options_footprint_prefs_v5";
+
+function OrderFlowTables({ activeBar, bigTrades, showFootprint, showBigTrades, isDaily, isSpot, stacked = false }) {
+    if (!showFootprint && !showBigTrades) return null;
+    const both = showFootprint && showBigTrades;
+    return (
+        <div
+            className={`grid grid-cols-1 gap-2.5 ${
+                both && !stacked ? "lg:grid-cols-[minmax(0,1.95fr)_minmax(240px,1fr)]" : ""
+            }`}
+        >
+            {showFootprint && (
+                <div className="bs-card-muted min-w-0 overflow-hidden rounded-xl">
+                    <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
+                        <h3 className="text-xs font-bold text-fg">
+                            Footprint Details{" "}
+                            <span className="font-mono tabular-nums font-medium text-fg-muted">
+                                ({activeBar ? fmtIstTime(activeBar.time, isDaily) : "Last Bar"})
+                            </span>
+                        </h3>
+                        {activeBar && (
+                            <span className={`font-mono text-label font-bold tabular-nums ${activeBar.delta >= 0 ? "text-up" : "text-down"}`}>
+                                Bar Δ {fmtSignedCompact(activeBar.delta)}
+                            </span>
+                        )}
+                    </div>
+                    <div className="bs-table-wrap">
+                        <table className="bs-table text-label">
+                            <thead>
+                                <tr>
+                                    <th className="bs-table-th px-2 py-1.5">Price</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Bid Vol</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Bid Δ</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Ask Vol</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Ask Δ</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Total</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Delta</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Buy%</th>
+                                    <th className="bs-table-th px-2 py-1.5 text-right">Sell%</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {(activeBar?.cells || []).map((cell, ci) => (
+                                    <tr
+                                        key={ci}
+                                        className={`border-b border-line-subtle last:border-0 font-mono tabular-nums ${
+                                            cell.isPoc ? "bg-amber-500/12 font-bold" : "hover:bg-surface-hover/40"
+                                        }`}
+                                    >
+                                        <td className="px-2 py-1.5 font-semibold text-fg whitespace-nowrap">
+                                            {cell.isPoc && <span className="mr-1 text-amber-400">▸</span>}
+                                            {fmtPriceVal(cell.price, isSpot)}
+                                        </td>
+                                        <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.bidVol)}</td>
+                                        <td className="px-1.5 py-1.5 text-right text-up whitespace-nowrap">+{fmtCompact(cell.bidDelta)}</td>
+                                        <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.askVol)}</td>
+                                        <td className="px-1.5 py-1.5 text-right text-down whitespace-nowrap">{fmtCompact(cell.askDelta)}</td>
+                                        <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.totalVol)}</td>
+                                        <td className={`px-1.5 py-1.5 text-right font-bold whitespace-nowrap ${cell.delta >= 0 ? "text-up" : "text-down"}`}>
+                                            {fmtSignedCompact(cell.delta)}
+                                        </td>
+                                        <td className="px-1.5 py-1.5 text-right text-fg-muted whitespace-nowrap">{cell.buyPct.toFixed(1)}%</td>
+                                        <td className="px-2 py-1.5 text-right text-fg-muted whitespace-nowrap">{cell.sellPct.toFixed(1)}%</td>
+                                    </tr>
+                                ))}
+                                {(!activeBar || !activeBar.cells.length) && (
+                                    <tr>
+                                        <td colSpan={9} className="px-3 py-5 text-center text-xs text-fg-muted">
+                                            Select a bar to view price-level breakdown.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+
+            {showBigTrades && (
+                <div className="bs-card-muted min-w-0 overflow-hidden rounded-xl">
+                    <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
+                        <h3 className="text-xs font-bold text-fg">Big Trades</h3>
+                        <span className="text-micro font-semibold text-fg-subtle">
+                            {isSpot ? "Activity Clusters" : "Top Clusters"}
+                        </span>
+                    </div>
+                    <div className="bs-table-wrap">
+                        <table className="bs-table text-label">
+                            <thead>
+                                <tr>
+                                    <th className="bs-table-th px-2 py-1.5">Time</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Price</th>
+                                    <th className="bs-table-th px-1.5 py-1.5 text-right">Qty</th>
+                                    <th className="bs-table-th px-2 py-1.5 text-right">Type</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {(bigTrades || []).slice(0, 6).map((tr) => (
+                                    <tr
+                                        key={tr.id}
+                                        className="border-b border-line-subtle last:border-0 font-mono tabular-nums hover:bg-surface-hover/40"
+                                    >
+                                        <td className={`px-2 py-1.5 whitespace-nowrap ${tr.type === "BUY" ? "text-up" : "text-down"}`}>
+                                            {fmtIstTimeWithSec(tr.time)}
+                                        </td>
+                                        <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">
+                                            {fmtPriceVal(tr.price, isSpot)}
+                                        </td>
+                                        <td className="px-1.5 py-1.5 text-right font-semibold text-fg whitespace-nowrap">
+                                            {fmtCompact(tr.qty)}
+                                        </td>
+                                        <td className="px-2 py-1.5 text-right whitespace-nowrap">
+                                            <span
+                                                className={`inline-flex rounded px-1.5 py-0.5 text-micro font-bold leading-none ${
+                                                    tr.type === "BUY"
+                                                        ? "bg-emerald-500/15 text-up"
+                                                        : "bg-rose-500/15 text-down"
+                                                }`}
+                                            >
+                                                {tr.type}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                                {(!bigTrades || bigTrades.length === 0) && (
+                                    <tr>
+                                        <td colSpan={4} className="px-3 py-5 text-center text-xs text-fg-muted">
+                                            No large clusters detected.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
 
 function loadFootprintPrefs() {
     try {
@@ -254,24 +394,50 @@ function loadFootprintPrefs() {
 }
 
 export default function FootprintConsole() {
+    const [searchParams] = useSearchParams();
     const [initialPrefs] = useState(loadFootprintPrefs);
+    const paramSymbol = searchParams.get("symbol")?.trim().toUpperCase() || "";
+    const paramExpiry = searchParams.get("expiry")?.trim().slice(0, 10) || "";
+    const paramRight = searchParams.get("right")?.trim().toUpperCase() || "";
+    const paramStrikeRaw = searchParams.get("strike");
+    const paramStrike = paramStrikeRaw != null && paramStrikeRaw !== "" && Number.isFinite(Number(paramStrikeRaw))
+        ? Number(paramStrikeRaw)
+        : null;
+    const paramView = searchParams.get("view")?.trim().toLowerCase() || "";
+
     const [indicesList, setIndicesList] = useState(DEFAULT_INDICES);
     const [stocksList, setStocksList] = useState([]);
-    const [symbol, setSymbol] = useState(() => String(initialPrefs.symbol || "NIFTY").toUpperCase());
+    const [symbol, setSymbol] = useState(() => paramSymbol || String(initialPrefs.symbol || "NIFTY").toUpperCase());
     const [expiries, setExpiries] = useState([]);
-    const [expiry, setExpiry] = useState(() => String(initialPrefs.expiry || ""));
-    const [right, setRight] = useState(() => (initialPrefs.right === "PE" ? "PE" : "CE"));
+    const [expiry, setExpiry] = useState(() => paramExpiry || String(initialPrefs.expiry || ""));
+    const [right] = useState(() => {
+        if (paramRight === "PE" || paramRight === "CE") return paramRight;
+        return initialPrefs.right === "PE" ? "PE" : "CE";
+    });
     const [strikes, setStrikes] = useState([]);
-    const [atmStrike, setAtmStrike] = useState(null);
-    const [strike, setStrike] = useState(() => (initialPrefs.strike != null && Number.isFinite(Number(initialPrefs.strike)) ? Number(initialPrefs.strike) : null));
+    const [chainRows, setChainRows] = useState([]);
+    const [strike, setStrike] = useState(() => {
+        if (paramStrike != null) return paramStrike;
+        return initialPrefs.strike != null && Number.isFinite(Number(initialPrefs.strike)) ? Number(initialPrefs.strike) : null;
+    });
     const [optTimeframe, setOptTimeframe] = useState(() => initialPrefs.optTimeframe || "5m");
-    const [optShowFootprint, setOptShowFootprint] = useState(() => (typeof initialPrefs.optShowFootprint === "boolean" ? initialPrefs.optShowFootprint : true));
+    const [optShowFootprint, setOptShowFootprint] = useState(() => {
+        if (paramView === "footprint") return true;
+        return typeof initialPrefs.optShowFootprint === "boolean" ? initialPrefs.optShowFootprint : false;
+    });
+    const [optShowBigTrades, setOptShowBigTrades] = useState(() => (typeof initialPrefs.optShowBigTrades === "boolean" ? initialPrefs.optShowBigTrades : false));
+    const [optShowDelta, setOptShowDelta] = useState(() => (typeof initialPrefs.optShowDelta === "boolean" ? initialPrefs.optShowDelta : false));
+    const [optShowLiquidityWall, setOptShowLiquidityWall] = useState(() => (typeof initialPrefs.optShowLiquidityWall === "boolean" ? initialPrefs.optShowLiquidityWall : false));
     const [viewMode, setViewMode] = useState(() => (initialPrefs.viewMode === "heatmap" ? "heatmap" : "clean")); // "clean" (AI Chart style) | "heatmap"
     const [selectedBarIdx, setSelectedBarIdx] = useState(-1);
 
     // Right Spot Console state
     const [spotTimeframe, setSpotTimeframe] = useState(() => initialPrefs.spotTimeframe || "5m");
-    const [spotShowFootprint, setSpotShowFootprint] = useState(() => (typeof initialPrefs.spotShowFootprint === "boolean" ? initialPrefs.spotShowFootprint : true));
+    const [spotShowFootprint, setSpotShowFootprint] = useState(() => (typeof initialPrefs.spotShowFootprint === "boolean" ? initialPrefs.spotShowFootprint : false));
+    const [spotShowBigTrades, setSpotShowBigTrades] = useState(() => (typeof initialPrefs.spotShowBigTrades === "boolean" ? initialPrefs.spotShowBigTrades : false));
+    const [spotShowDelta, setSpotShowDelta] = useState(() => (typeof initialPrefs.spotShowDelta === "boolean" ? initialPrefs.spotShowDelta : false));
+    const [spotShowLiquidityWall, setSpotShowLiquidityWall] = useState(() => (typeof initialPrefs.spotShowLiquidityWall === "boolean" ? initialPrefs.spotShowLiquidityWall : false));
+    const [spotSelectedBarIdx, setSpotSelectedBarIdx] = useState(-1);
     const [spotView, setSpotView] = useState(() => (initialPrefs.spotView === "aichart" ? "aichart" : "footprint")); // "footprint" | "aichart"
     const [spotExpanded, setSpotExpanded] = useState(false);
 
@@ -286,16 +452,22 @@ export default function FootprintConsole() {
                     strike,
                     optTimeframe,
                     optShowFootprint,
+                    optShowBigTrades,
+                    optShowDelta,
+                    optShowLiquidityWall,
                     viewMode,
                     spotTimeframe,
                     spotShowFootprint,
+                    spotShowBigTrades,
+                    spotShowDelta,
+                    spotShowLiquidityWall,
                     spotView,
                 })
             );
         } catch {
             /* ignore storage quota errors */
         }
-    }, [symbol, expiry, right, strike, optTimeframe, optShowFootprint, viewMode, spotTimeframe, spotShowFootprint, spotView]);
+    }, [symbol, expiry, right, strike, optTimeframe, optShowFootprint, optShowBigTrades, optShowDelta, optShowLiquidityWall, viewMode, spotTimeframe, spotShowFootprint, spotShowBigTrades, spotShowDelta, spotShowLiquidityWall, spotView]);
 
     const [marketStatus, setMarketStatus] = useState({ isOpen: false });
     const [spotQuote, setSpotQuote] = useState(null);
@@ -358,6 +530,11 @@ export default function FootprintConsole() {
             .catch(() => {});
     }, []);
 
+    const activeOptTfObj = useMemo(
+        () => TIMEFRAMES.find((t) => t.key === optTimeframe) || TIMEFRAMES[2],
+        [optTimeframe]
+    );
+
     const activeSpotTfObj = useMemo(
         () => TIMEFRAMES.find((t) => t.key === spotTimeframe) || TIMEFRAMES[2],
         [spotTimeframe]
@@ -394,7 +571,7 @@ export default function FootprintConsole() {
 
             setExpiries(nextExpiries);
             setStrikes(strikeList);
-            setAtmStrike(data.atmStrike ?? null);
+            setChainRows(nextRows);
             setSpotQuote(data.spotPrice ?? null);
             setSpotChange(data.spotChange ?? null);
             setSpotChangePct(data.spotChangePercent ?? null);
@@ -428,7 +605,7 @@ export default function FootprintConsole() {
             setLoadedChainSymbol("");
             setExpiries([]);
             setStrikes([]);
-            setAtmStrike(null);
+            setChainRows([]);
             setSpotQuote(null);
             setSpotChange(null);
             setSpotChangePct(null);
@@ -439,6 +616,7 @@ export default function FootprintConsole() {
             setOptError(null);
             setSpotRawBars([]);
             setSelectedBarIdx(-1);
+            setSpotSelectedBarIdx(-1);
             loadChain(symbol, "");
         } else {
             // Initial mount / page refresh: keep saved expiry & strike if still valid in live chain
@@ -446,14 +624,9 @@ export default function FootprintConsole() {
         }
     }, [symbol, loadChain]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const handleExpiryChange = (nextExp) => {
-        setExpiry(nextExp);
-        loadChain(symbol, nextExp);
-    };
-
     const loadContract = useCallback((silent = false) => {
         if (!symbol || !expiry || strike == null) return;
-        // Never fire contract-history with a previous symbol's stale expiry/strike
+        // Never fire option history with a previous symbol's stale expiry/strike
         if (loadedChainSymbol !== symbol) return;
         if (expiries.length > 0 && !expiries.includes(expiry)) return;
         if (strikes.length > 0 && !strikes.includes(Number(strike))) return;
@@ -468,18 +641,42 @@ export default function FootprintConsole() {
             setOptPoints([]);
             setSelectedBarIdx(-1);
         }
-        fetchContractHistory(symbol, { strike, expiry, right })
-            .then((data) => {
+
+        const ticker = optionTicker(symbol, expiry, strike, right);
+        const toSec = Math.floor(Date.now() / 1000);
+        const lookbackDays = activeOptTfObj.key === "D" ? 180 : activeOptTfObj.key === "1h" ? 30 : 12;
+        const fromSec = toSec - lookbackDays * 86400;
+        const tvUrl = `${API_URL}/api/tv/history?symbol=${encodeURIComponent(ticker)}&resolution=${encodeURIComponent(activeOptTfObj.tvRes)}&from=${fromSec}&to=${toSec}`;
+
+        // Use the EXACT same broker /api/tv/history feed as TradingView ContractChartModal
+        // so full multi-day OHLCV candles + real wicks & volume match identically.
+        fetch(tvUrl, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(async (tv) => {
                 if (reqId !== contractReqRef.current) return;
-                // /contract-history encodes IST wall-clock digits as UTC — shift to true
-                // UTC epoch seconds so fmtIstTime / fmtIstTimeWithSec / aggregateBars match
-                // /api/tv/history and live socket frames without a +5:30 double-shift.
+                if (tv?.s === "ok" && Array.isArray(tv.t) && tv.t.length > 0) {
+                    const brokerBars = tv.t.map((t, i) => ({
+                        time: Number(t),
+                        open: Number(tv.o[i]),
+                        high: Number(tv.h[i]),
+                        low: Number(tv.l[i]),
+                        close: Number(tv.c[i]),
+                        value: Number(tv.c[i]),
+                        volume: Number(tv.v?.[i] || 0),
+                    }));
+                    setOptPoints(brokerBars);
+                    if (!silent) setSelectedBarIdx(-1);
+                    return;
+                }
+                // Fallback to multi-day /contract-history if broker/TV feed returns no bars
+                const data = await fetchContractHistory(symbol, { strike, expiry, right });
+                if (reqId !== contractReqRef.current) return;
                 const raw = Array.isArray(data?.points) ? data.points : [];
                 const normalized = raw.map((p) => ({
                     ...p,
                     time: Number(p.time) - IST_OFFSET_SEC,
                 }));
-                setOptPoints(normalized);
+                setOptPoints(aggregateBars(normalized, activeOptTfObj.key));
                 if (!silent) setSelectedBarIdx(-1);
             })
             .catch((err) => {
@@ -495,7 +692,7 @@ export default function FootprintConsole() {
                     if (!silent) setOptLoading(false);
                 }
             });
-    }, [symbol, expiry, strike, right, loadedChainSymbol, expiries, strikes]);
+    }, [symbol, expiry, strike, right, loadedChainSymbol, expiries, strikes, activeOptTfObj]);
 
     useEffect(() => {
         loadContract(false);
@@ -508,6 +705,7 @@ export default function FootprintConsole() {
         if (!silent) {
             setSpotLoading(true);
             setSpotError(null);
+            setSpotSelectedBarIdx(-1);
         }
         const toSec = Math.floor(Date.now() / 1000);
         const lookbackDays = activeSpotTfObj.key === "D" ? 90 : activeSpotTfObj.key === "1h" ? 20 : 5;
@@ -614,8 +812,9 @@ export default function FootprintConsole() {
                         prevOptCumVolRef.current = cumVol;
                     }
                     const ltp = rawLtp != null ? Number(rawLtp) : null;
-                    if (ltp != null && Number.isFinite(ltp) && ltp > 0) {
-                        const barTime = Math.floor(frameSec / 60) * 60;
+                    if (ltp != null && Number.isFinite(ltp) && ltp > 0 && activeOptTfObj.key !== "D") {
+                        const optBucketSec = activeOptTfObj.minutes * 60;
+                        const barTime = Math.floor(frameSec / optBucketSec) * optBucketSec;
                         setOptPoints((prev) => {
                             if (!prev.length) return prev;
                             const last = prev[prev.length - 1];
@@ -656,7 +855,7 @@ export default function FootprintConsole() {
             }
         );
         return unsubscribe;
-    }, [symbol, expiry, strike, right, activeSpotTfObj]);
+    }, [symbol, expiry, strike, right, activeSpotTfObj, activeOptTfObj]);
 
     // Silent background poll every 15s during market hours so volumes/OI/new bars stay fresh
     useEffect(() => {
@@ -669,16 +868,92 @@ export default function FootprintConsole() {
     }, [isMarketOpen, loadContract, loadSpotHistory]);
 
     const optionFootprint = useMemo(() => {
-        const agg = aggregateBars(optPoints, optTimeframe);
-        // Show the full live session starting from 09:15 IST (scrollable on narrow screens)
-        const count = optShowFootprint ? 75 : 100;
-        return buildFootprintData(agg.slice(-count), { levels: 6, imbalanceRatio: 1.5 });
-    }, [optPoints, optTimeframe, optShowFootprint]);
+        // optPoints already arrive at activeOptTfObj resolution from /api/tv/history (or aggregated fallback)
+        const count = optShowFootprint ? 120 : 260;
+        return buildFootprintData(optPoints.slice(-count), { levels: 6, imbalanceRatio: 1.5 });
+    }, [optPoints, optShowFootprint]);
 
     const spotFootprint = useMemo(() => {
-        const count = spotShowFootprint ? 48 : 80;
+        const count = spotShowFootprint ? 80 : 260;
         return buildFootprintData(spotRawBars.slice(-count), { levels: 5, imbalanceRatio: 1.5 });
     }, [spotRawBars, spotShowFootprint]);
+
+    // Real Liquidity Walls for Spot (top Call OI resistance & Put OI support walls from Option Chain)
+    const spotLiquidityWalls = useMemo(() => {
+        if (!chainRows.length) return [];
+        const refSpot = Number(spotQuote || spotRawBars[spotRawBars.length - 1]?.close || 0);
+        const ceRanked = [...chainRows]
+            .filter((r) => Number(r.ce?.oi) > 0 && (!refSpot || Number(r.strike) >= refSpot * 0.992))
+            .sort((a, b) => Number(b.ce.oi) - Number(a.ce.oi))
+            .slice(0, 2);
+        const peRanked = [...chainRows]
+            .filter((r) => Number(r.pe?.oi) > 0 && (!refSpot || Number(r.strike) <= refSpot * 1.008))
+            .sort((a, b) => Number(b.pe.oi) - Number(a.pe.oi))
+            .slice(0, 2);
+        const maxOi = Math.max(
+            1,
+            ...ceRanked.map((r) => Number(r.ce.oi)),
+            ...peRanked.map((r) => Number(r.pe.oi))
+        );
+        const fmtOiWall = (v) => {
+            const n = Number(v) || 0;
+            if (n >= 1e7) return `${(n / 1e7).toFixed(2)}Cr`;
+            if (n >= 1e5) return `${(n / 1e5).toFixed(1)}L`;
+            return fmtCompact(n);
+        };
+        return [
+            ...ceRanked.map((r) => ({
+                price: Number(r.strike),
+                side: "resistance",
+                strength: Number(r.ce.oi) / maxOi,
+                label: `CE WALL ${r.strike} · ${fmtOiWall(r.ce.oi)}`,
+            })),
+            ...peRanked.map((r) => ({
+                price: Number(r.strike),
+                side: "support",
+                strength: Number(r.pe.oi) / maxOi,
+                label: `PE WALL ${r.strike} · ${fmtOiWall(r.pe.oi)}`,
+            })),
+        ];
+    }, [chainRows, spotQuote, spotRawBars]);
+
+    // Real Liquidity Walls for Options (highest-volume price shelves above & below current premium)
+    const optLiquidityWalls = useMemo(() => {
+        const bars = optionFootprint.bars;
+        if (!bars.length) return [];
+        const ltp = Number(bars[bars.length - 1]?.close || 0);
+        const buckets = new Map();
+        for (const b of bars.slice(-80)) {
+            for (const c of b.cells || []) {
+                const key = Number(c.price);
+                buckets.set(key, (buckets.get(key) || 0) + (Number(c.totalVol) || 0));
+            }
+        }
+        const entries = [...buckets.entries()].map(([price, vol]) => ({ price, vol }));
+        const res = entries
+            .filter((e) => e.price >= ltp)
+            .sort((a, b) => b.vol - a.vol)
+            .slice(0, 2);
+        const sup = entries
+            .filter((e) => e.price < ltp)
+            .sort((a, b) => b.vol - a.vol)
+            .slice(0, 2);
+        const maxV = Math.max(1, ...res.map((e) => e.vol), ...sup.map((e) => e.vol));
+        return [
+            ...res.map((e) => ({
+                price: e.price,
+                side: "resistance",
+                strength: e.vol / maxV,
+                label: `RES WALL ${e.price.toFixed(1)} · ${fmtCompact(e.vol)}`,
+            })),
+            ...sup.map((e) => ({
+                price: e.price,
+                side: "support",
+                strength: e.vol / maxV,
+                label: `SUP WALL ${e.price.toFixed(1)} · ${fmtCompact(e.vol)}`,
+            })),
+        ];
+    }, [optionFootprint.bars]);
 
     // Rich Spot Session Order Flow summary for the upgraded Right panel
     const spotSummary = useMemo(() => {
@@ -706,6 +981,13 @@ export default function FootprintConsole() {
         return bars[bars.length - 1];
     }, [optionFootprint.bars, selectedBarIdx]);
 
+    const activeSpotBar = useMemo(() => {
+        const bars = spotFootprint.bars;
+        if (!bars.length) return null;
+        if (spotSelectedBarIdx >= 0 && spotSelectedBarIdx < bars.length) return bars[spotSelectedBarIdx];
+        return bars[bars.length - 1];
+    }, [spotFootprint.bars, spotSelectedBarIdx]);
+
     const statusItems = useMemo(() => {
         const want = ["NIFTY", "BANKNIFTY", "INDIAVIX", "INDIA VIX"];
         const picked = quotes.filter((q) => {
@@ -725,8 +1007,16 @@ export default function FootprintConsole() {
     const spotUp = Number(spotChange || 0) >= 0;
 
     const isMobile = viewportMode === "mobile";
-    const optChartHeight = isMobile ? 260 : viewportMode === "tablet" ? 295 : 318;
-    const spotChartHeight = spotExpanded ? (isMobile ? 340 : 460) : isMobile ? 310 : viewportMode === "tablet" ? 370 : 458;
+    const optHasTables = optShowFootprint || optShowBigTrades;
+    const spotHasTables = spotView !== "aichart" && (spotShowFootprint || spotShowBigTrades);
+    const optChartHeight = optHasTables
+        ? (isMobile ? 260 : viewportMode === "tablet" ? 295 : 318)
+        : (isMobile ? 320 : viewportMode === "tablet" ? 390 : 458);
+    const spotChartHeight = spotExpanded
+        ? (spotHasTables ? (isMobile ? 290 : 380) : (isMobile ? 340 : 460))
+        : spotHasTables
+          ? (isMobile ? 260 : viewportMode === "tablet" ? 295 : 318)
+          : (isMobile ? 310 : viewportMode === "tablet" ? 370 : 458);
 
     return (
         <div className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-2.5 sm:gap-3 px-2 py-2 sm:px-4 sm:py-3 overflow-x-clip">
@@ -744,7 +1034,7 @@ export default function FootprintConsole() {
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-2">
                                     <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-fg whitespace-nowrap">
-                                        Options Footprint
+                                        {optShowFootprint ? "Options Footprint" : "Options Chart"}
                                     </h1>
                                     <span className="bs-badge font-medium">
                                         Indices &amp; Stock Options
@@ -752,29 +1042,36 @@ export default function FootprintConsole() {
                                     <span className="bs-badge bs-badge-brand font-mono tabular-nums">
                                         {symbol} {strike ?? "—"} {right}
                                     </span>
+                                    {expiry && (
+                                        <span className="bs-badge font-mono tabular-nums text-fg-muted">
+                                            Exp {expiry}
+                                        </span>
+                                    )}
                                 </div>
 
                                 <div className="flex items-center gap-1.5">
-                                    {/* Clean (AI Chart) vs Heatmap toggle */}
-                                    <div className="inline-flex h-7 items-center rounded-lg border border-line bg-surface-raised p-0.5">
-                                        {[
-                                            { key: "clean", label: "Clean" },
-                                            { key: "heatmap", label: "Blocks" },
-                                        ].map((m) => (
-                                            <button
-                                                key={m.key}
-                                                type="button"
-                                                onClick={() => setViewMode(m.key)}
-                                                className={`rounded-md px-2 py-0.5 text-micro font-bold transition cursor-pointer ${
-                                                    viewMode === m.key
-                                                        ? "bg-brand-soft text-brand-text ring-1 ring-brand-border"
-                                                        : "text-fg-muted hover:text-fg"
-                                                }`}
-                                            >
-                                                {m.label}
-                                            </button>
-                                        ))}
-                                    </div>
+                                    {/* Clean (AI Chart) vs Heatmap toggle (only in Footprint mode) */}
+                                    {optShowFootprint && (
+                                        <div className="inline-flex h-7 items-center rounded-lg border border-line bg-surface-raised p-0.5">
+                                            {[
+                                                { key: "clean", label: "Clean" },
+                                                { key: "heatmap", label: "Blocks" },
+                                            ].map((m) => (
+                                                <button
+                                                    key={m.key}
+                                                    type="button"
+                                                    onClick={() => setViewMode(m.key)}
+                                                    className={`rounded-md px-2 py-0.5 text-micro font-bold transition cursor-pointer ${
+                                                        viewMode === m.key
+                                                            ? "bg-brand-soft text-brand-text ring-1 ring-brand-border"
+                                                            : "text-fg-muted hover:text-fg"
+                                                    }`}
+                                                >
+                                                    {m.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
 
                                     <Link
                                         to={`/option-chain/${symbol.toLowerCase()}`}
@@ -805,58 +1102,78 @@ export default function FootprintConsole() {
                                         onChange={setSymbol}
                                     />
 
-                                    <select
-                                        aria-label="Select expiry"
-                                        value={expiry}
-                                        onChange={(e) => handleExpiryChange(e.target.value)}
-                                        className="h-8 rounded-lg border border-line bg-surface-raised px-2 font-mono text-xs font-semibold tabular-nums text-fg focus:border-brand focus:outline-none cursor-pointer"
+                                    <div
+                                        role="group"
+                                        aria-label="Option chart mode"
+                                        className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-raised p-0.5"
                                     >
-                                        {expiries.map((exp) => (
-                                            <option key={exp} value={exp}>
-                                                {exp}
-                                            </option>
-                                        ))}
-                                    </select>
-
-                                    <select
-                                        aria-label="Option type CE or PE"
-                                        value={right}
-                                        onChange={(e) => setRight(e.target.value)}
-                                        className={`h-8 rounded-lg border px-2 text-xs font-bold focus:outline-none cursor-pointer ${
-                                            right === "CE"
-                                                ? "border-brand-border bg-brand-soft text-brand-text"
-                                                : "border-down/40 bg-rose-500/12 text-down"
-                                        }`}
-                                    >
-                                        <option value="CE">CE</option>
-                                        <option value="PE">PE</option>
-                                    </select>
-
-                                    <select
-                                        aria-label="Select strike"
-                                        value={strike ?? ""}
-                                        onChange={(e) => setStrike(Number(e.target.value))}
-                                        className="h-8 rounded-lg border border-line bg-surface-raised px-2 font-mono text-xs font-bold tabular-nums text-fg focus:border-brand focus:outline-none cursor-pointer"
-                                    >
-                                        {strikes.map((st) => (
-                                            <option key={st} value={st}>
-                                                Strike: {st} {atmStrike != null && Number(st) === Number(atmStrike) ? "(ATM)" : ""}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOptShowFootprint(false)}
+                                            aria-pressed={!optShowFootprint}
+                                            className={`inline-flex h-full items-center rounded-md px-2.5 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                                !optShowFootprint
+                                                    ? "bg-brand text-white shadow-xs"
+                                                    : "text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            Candles
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOptShowFootprint(true)}
+                                            aria-pressed={optShowFootprint}
+                                            className={`inline-flex h-full items-center gap-1 rounded-md px-2.5 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                                optShowFootprint
+                                                    ? "bg-brand-soft text-brand-text ring-1 ring-brand-border"
+                                                    : "text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            <FiLayers size={11} />
+                                            <span>Footprint</span>
+                                        </button>
+                                    </div>
 
                                     <button
                                         type="button"
-                                        onClick={() => setOptShowFootprint((v) => !v)}
-                                        aria-pressed={optShowFootprint}
-                                        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                                            optShowFootprint
-                                                ? "border-brand-border bg-brand-soft text-brand-text"
+                                        onClick={() => setOptShowBigTrades((v) => !v)}
+                                        aria-pressed={optShowBigTrades}
+                                        className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                            optShowBigTrades
+                                                ? "border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-300"
                                                 : "border-line bg-surface-raised text-fg-muted hover:text-fg"
                                         }`}
                                     >
-                                        <FiLayers size={12} />
-                                        <span>Footprint: {optShowFootprint ? "On" : "Off"}</span>
+                                        <span className={`h-2 w-2 rounded-full ${optShowBigTrades ? "bg-amber-400" : "bg-fg-subtle"}`} />
+                                        <span>Big Trades</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setOptShowDelta((v) => !v)}
+                                        aria-pressed={optShowDelta}
+                                        className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                            optShowDelta
+                                                ? "border-sky-500/50 bg-sky-500/15 text-sky-600 dark:text-sky-300"
+                                                : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        <span className="font-mono text-xs leading-none">Δ</span>
+                                        <span>Delta</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setOptShowLiquidityWall((v) => !v)}
+                                        aria-pressed={optShowLiquidityWall}
+                                        className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                            optShowLiquidityWall
+                                                ? "border-fuchsia-500/50 bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-300"
+                                                : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        <span className={`h-2 w-2 rounded-xs ${optShowLiquidityWall ? "bg-fuchsia-400" : "bg-fg-subtle"}`} />
+                                        <span>Liquidity Wall</span>
                                     </button>
                                 </div>
 
@@ -888,145 +1205,50 @@ export default function FootprintConsole() {
                             <div className="flex h-[320px] items-center justify-center rounded-xl border border-warn/30 bg-warn/10 p-4 text-xs text-fg">
                                 {optError}
                             </div>
-                        ) : (
+                        ) : optShowFootprint ? (
                             <FootprintCandleChart
                                 bars={optionFootprint.bars}
                                 showFootprint={optShowFootprint}
+                                showBigTrades={optShowBigTrades}
                                 viewMode={viewMode}
                                 isDaily={optTimeframe === "D"}
                                 isSpot={false}
                                 selectedIndex={selectedBarIdx}
                                 onSelectBar={setSelectedBarIdx}
                                 deltaTitle="Delta Indicator (Option)"
-                                showCandleFootprint={true}
+                                showCandleFootprint={optShowFootprint}
+                                showDelta={optShowDelta}
+                                showLiquidityWall={optShowLiquidityWall}
+                                liquidityWalls={optLiquidityWalls}
                                 chartHeight={optChartHeight}
-                                deltaHeight={isMobile ? 64 : 74}
+                                hasRealVolume={optionFootprint.hasRealVolume}
+                            />
+                        ) : (
+                            <NormalCandleChart
+                                bars={optionFootprint.bars}
+                                showBigTrades={optShowBigTrades}
+                                showDelta={optShowDelta}
+                                showLiquidityWall={optShowLiquidityWall}
+                                liquidityWalls={optLiquidityWalls}
+                                isDaily={optTimeframe === "D"}
+                                isSpot={false}
+                                selectedIndex={selectedBarIdx}
+                                onSelectBar={setSelectedBarIdx}
+                                deltaTitle="Delta Indicator (Option)"
+                                chartHeight={optChartHeight}
                                 hasRealVolume={optionFootprint.hasRealVolume}
                             />
                         )}
 
                         {/* Bottom Left: Footprint Details + Big Trades */}
-                        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,1.95fr)_minmax(240px,1fr)]">
-                            <div className="bs-card-muted min-w-0 overflow-hidden rounded-xl">
-                                <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
-                                    <h2 className="text-xs font-bold text-fg">
-                                        Footprint Details{" "}
-                                        <span className="font-mono tabular-nums font-medium text-fg-muted">
-                                            ({activeBar ? fmtIstTime(activeBar.time, optTimeframe === "D") : "Last Bar"})
-                                        </span>
-                                    </h2>
-                                    {activeBar && (
-                                        <span className={`font-mono text-label font-bold tabular-nums ${activeBar.delta >= 0 ? "text-up" : "text-down"}`}>
-                                            Bar Δ {fmtSignedCompact(activeBar.delta)}
-                                        </span>
-                                    )}
-                                </div>
-                                <div className="bs-table-wrap">
-                                    <table className="bs-table text-label">
-                                        <thead>
-                                            <tr>
-                                                <th className="bs-table-th px-2 py-1.5">Price</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Bid Vol</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Bid Δ</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Ask Vol</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Ask Δ</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Total</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Delta</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Buy%</th>
-                                                <th className="bs-table-th px-2 py-1.5 text-right">Sell%</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {(activeBar?.cells || []).map((cell, ci) => (
-                                                <tr
-                                                    key={ci}
-                                                    className={`border-b border-line-subtle last:border-0 font-mono tabular-nums ${
-                                                        cell.isPoc ? "bg-amber-500/12 font-bold" : "hover:bg-surface-hover/40"
-                                                    }`}
-                                                >
-                                                    <td className="px-2 py-1.5 font-semibold text-fg whitespace-nowrap">
-                                                        {cell.isPoc && <span className="mr-1 text-amber-400">▸</span>}
-                                                        {fmtPriceVal(cell.price)}
-                                                    </td>
-                                                    <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.bidVol)}</td>
-                                                    <td className="px-1.5 py-1.5 text-right text-up whitespace-nowrap">+{fmtCompact(cell.bidDelta)}</td>
-                                                    <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.askVol)}</td>
-                                                    <td className="px-1.5 py-1.5 text-right text-down whitespace-nowrap">{fmtCompact(cell.askDelta)}</td>
-                                                    <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">{fmtCompact(cell.totalVol)}</td>
-                                                    <td className={`px-1.5 py-1.5 text-right font-bold whitespace-nowrap ${cell.delta >= 0 ? "text-up" : "text-down"}`}>
-                                                        {fmtSignedCompact(cell.delta)}
-                                                    </td>
-                                                    <td className="px-1.5 py-1.5 text-right text-fg-muted whitespace-nowrap">{cell.buyPct.toFixed(1)}%</td>
-                                                    <td className="px-2 py-1.5 text-right text-fg-muted whitespace-nowrap">{cell.sellPct.toFixed(1)}%</td>
-                                                </tr>
-                                            ))}
-                                            {(!activeBar || !activeBar.cells.length) && (
-                                                <tr>
-                                                    <td colSpan={9} className="px-3 py-5 text-center text-xs text-fg-muted">
-                                                        Select a bar to view price-level breakdown.
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-
-                            <div className="bs-card-muted min-w-0 overflow-hidden rounded-xl">
-                                <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
-                                    <h2 className="text-xs font-bold text-fg">Big Trades</h2>
-                                    <span className="text-micro font-semibold text-fg-subtle">Top Clusters</span>
-                                </div>
-                                <div className="bs-table-wrap">
-                                    <table className="bs-table text-label">
-                                        <thead>
-                                            <tr>
-                                                <th className="bs-table-th px-2 py-1.5">Time</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Price</th>
-                                                <th className="bs-table-th px-1.5 py-1.5 text-right">Qty</th>
-                                                <th className="bs-table-th px-2 py-1.5 text-right">Type</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {optionFootprint.bigTrades.slice(0, 6).map((tr) => (
-                                                <tr
-                                                    key={tr.id}
-                                                    className="border-b border-line-subtle last:border-0 font-mono tabular-nums hover:bg-surface-hover/40"
-                                                >
-                                                    <td className={`px-2 py-1.5 whitespace-nowrap ${tr.type === "BUY" ? "text-up" : "text-down"}`}>
-                                                        {fmtIstTimeWithSec(tr.time)}
-                                                    </td>
-                                                    <td className="px-1.5 py-1.5 text-right text-fg whitespace-nowrap">
-                                                        {fmtPriceVal(tr.price)}
-                                                    </td>
-                                                    <td className="px-1.5 py-1.5 text-right font-semibold text-fg whitespace-nowrap">
-                                                        {fmtCompact(tr.qty)}
-                                                    </td>
-                                                    <td className="px-2 py-1.5 text-right whitespace-nowrap">
-                                                        <span
-                                                            className={`inline-flex rounded px-1.5 py-0.5 text-micro font-bold leading-none ${
-                                                                tr.type === "BUY"
-                                                                    ? "bg-emerald-500/15 text-up"
-                                                                    : "bg-rose-500/15 text-down"
-                                                            }`}
-                                                        >
-                                                            {tr.type}
-                                                        </span>
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                            {optionFootprint.bigTrades.length === 0 && (
-                                                <tr>
-                                                    <td colSpan={4} className="px-3 py-5 text-center text-xs text-fg-muted">
-                                                        No large clusters detected.
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        </div>
+                        <OrderFlowTables
+                            activeBar={activeBar}
+                            bigTrades={optionFootprint.bigTrades}
+                            showFootprint={optShowFootprint}
+                            showBigTrades={optShowBigTrades}
+                            isDaily={optTimeframe === "D"}
+                            isSpot={false}
+                        />
                     </section>
                 )}
 
@@ -1058,22 +1280,42 @@ export default function FootprintConsole() {
                         <div className="flex shrink-0 items-center gap-1.5">
                             <div className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-raised p-0.5">
                                 {[
+                                    { key: "candles", label: "Candles" },
                                     { key: "footprint", label: "Footprint" },
                                     { key: "aichart", label: "AI Chart" },
-                                ].map((v) => (
-                                    <button
-                                        key={v.key}
-                                        type="button"
-                                        onClick={() => setSpotView(v.key)}
-                                        className={`rounded-md px-2 py-1 text-micro font-bold transition cursor-pointer whitespace-nowrap ${
-                                            spotView === v.key
-                                                ? "bg-brand text-white shadow-xs"
-                                                : "text-fg-muted hover:text-fg"
-                                        }`}
-                                    >
-                                        {v.label}
-                                    </button>
-                                ))}
+                                ].map((v) => {
+                                    const active =
+                                        v.key === "aichart"
+                                            ? spotView === "aichart"
+                                            : v.key === "footprint"
+                                              ? spotView === "footprint" && spotShowFootprint
+                                              : spotView === "footprint" && !spotShowFootprint;
+                                    return (
+                                        <button
+                                            key={v.key}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() => {
+                                                if (v.key === "aichart") {
+                                                    setSpotView("aichart");
+                                                } else if (v.key === "footprint") {
+                                                    setSpotView("footprint");
+                                                    setSpotShowFootprint(true);
+                                                } else {
+                                                    setSpotView("footprint");
+                                                    setSpotShowFootprint(false);
+                                                }
+                                            }}
+                                            className={`rounded-md px-2 py-1 text-micro font-bold transition cursor-pointer whitespace-nowrap ${
+                                                active
+                                                    ? "bg-brand text-white shadow-xs"
+                                                    : "text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            {v.label}
+                                        </button>
+                                    );
+                                })}
                             </div>
 
                             <button
@@ -1105,27 +1347,81 @@ export default function FootprintConsole() {
                             </select>
 
                             {spotView === "footprint" && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSpotShowFootprint((v) => !v)}
-                                    aria-pressed={spotShowFootprint}
-                                    className={`inline-flex h-8 sm:h-7 items-center gap-1 rounded-lg border px-2.5 text-label font-bold transition cursor-pointer whitespace-nowrap ${
-                                        spotShowFootprint
-                                            ? "border-brand-border bg-brand-soft text-brand-text"
-                                            : "border-line bg-surface-raised text-fg-muted hover:text-fg"
-                                    }`}
-                                >
-                                    <FiLayers size={11} />
-                                    <span>Footprint: {spotShowFootprint ? "On" : "Off"}</span>
-                                </button>
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSpotShowBigTrades((v) => !v)}
+                                        aria-pressed={spotShowBigTrades}
+                                        className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                            spotShowBigTrades
+                                                ? "border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                                                : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        <span className={`h-2 w-2 rounded-full ${spotShowBigTrades ? "bg-amber-400" : "bg-fg-subtle"}`} />
+                                        <span>Big Trades</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setSpotShowDelta((v) => !v)}
+                                        aria-pressed={spotShowDelta}
+                                        className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                            spotShowDelta
+                                                ? "border-sky-500/50 bg-sky-500/15 text-sky-600 dark:text-sky-300"
+                                                : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        <span className="font-mono text-xs leading-none">Δ</span>
+                                        <span>Delta</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setSpotShowLiquidityWall((v) => !v)}
+                                        aria-pressed={spotShowLiquidityWall}
+                                        className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                            spotShowLiquidityWall
+                                                ? "border-fuchsia-500/50 bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-300"
+                                                : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        <span className={`h-2 w-2 rounded-xs ${spotShowLiquidityWall ? "bg-fuchsia-400" : "bg-fg-subtle"}`} />
+                                        <span>Liquidity Wall</span>
+                                    </button>
+                                </>
+                            )}
+
+                            {spotView === "footprint" && spotShowFootprint && (
+                                <div className="inline-flex h-7 items-center rounded-lg border border-line bg-surface-raised p-0.5">
+                                    {[
+                                        { key: "clean", label: "Clean" },
+                                        { key: "heatmap", label: "Blocks" },
+                                    ].map((m) => (
+                                        <button
+                                            key={m.key}
+                                            type="button"
+                                            onClick={() => setViewMode(m.key)}
+                                            className={`rounded-md px-1.5 py-0.5 text-micro font-bold transition cursor-pointer ${
+                                                viewMode === m.key
+                                                    ? "bg-brand-soft text-brand-text ring-1 ring-brand-border"
+                                                    : "text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            {m.label}
+                                        </button>
+                                    ))}
+                                </div>
                             )}
                         </div>
 
                         {spotSummary && (
                             <div className="flex items-center gap-2 font-mono text-micro tabular-nums">
-                                <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-600 dark:text-amber-300">
-                                    POC {Number(spotSummary.pocPrice).toFixed(0)}
-                                </span>
+                                {(spotShowFootprint || spotView === "aichart") && (
+                                    <span className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-600 dark:text-amber-300">
+                                        POC {Number(spotSummary.pocPrice).toFixed(0)}
+                                    </span>
+                                )}
                                 <span
                                     className={`rounded border px-1.5 py-0.5 font-bold ${
                                         spotSummary.netDelta >= 0
@@ -1158,21 +1454,54 @@ export default function FootprintConsole() {
                             <div className="flex h-[280px] lg:h-[320px] items-center justify-center rounded-xl border border-warn/30 bg-warn/10 p-4 text-xs text-fg">
                                 {spotError}
                             </div>
-                        ) : (
+                        ) : spotShowFootprint ? (
                             <FootprintCandleChart
                                 bars={spotFootprint.bars}
                                 showFootprint={spotShowFootprint}
+                                showBigTrades={spotShowBigTrades}
                                 viewMode={viewMode}
                                 isDaily={spotTimeframe === "D"}
                                 isSpot={true}
+                                selectedIndex={spotSelectedBarIdx}
+                                onSelectBar={setSpotSelectedBarIdx}
                                 deltaTitle={`Delta (${activeMeta.label} Cash)`}
-                                showCandleFootprint={false}
+                                showCandleFootprint={spotShowFootprint}
+                                showDelta={spotShowDelta}
+                                showLiquidityWall={spotShowLiquidityWall}
+                                liquidityWalls={spotLiquidityWalls}
                                 chartHeight={spotChartHeight}
-                                deltaHeight={isMobile ? 68 : 88}
+                                hasRealVolume={spotFootprint.hasRealVolume}
+                            />
+                        ) : (
+                            <NormalCandleChart
+                                bars={spotFootprint.bars}
+                                showBigTrades={spotShowBigTrades}
+                                showDelta={spotShowDelta}
+                                showLiquidityWall={spotShowLiquidityWall}
+                                liquidityWalls={spotLiquidityWalls}
+                                isDaily={spotTimeframe === "D"}
+                                isSpot={true}
+                                selectedIndex={spotSelectedBarIdx}
+                                onSelectBar={setSpotSelectedBarIdx}
+                                deltaTitle={`Delta (${activeMeta.label} Cash)`}
+                                chartHeight={spotChartHeight}
                                 hasRealVolume={spotFootprint.hasRealVolume}
                             />
                         )}
                     </div>
+
+                    {/* Bottom Right: Same Footprint Details + Big Trades tables as Left Option Chart */}
+                    {spotView !== "aichart" && (
+                        <OrderFlowTables
+                            activeBar={activeSpotBar}
+                            bigTrades={spotFootprint.bigTrades}
+                            showFootprint={spotShowFootprint}
+                            showBigTrades={spotShowBigTrades}
+                            isDaily={spotTimeframe === "D"}
+                            isSpot={true}
+                            stacked={!spotExpanded}
+                        />
+                    )}
 
                     {/* Spot Session Order Flow Summary Strip */}
                     {spotSummary && (

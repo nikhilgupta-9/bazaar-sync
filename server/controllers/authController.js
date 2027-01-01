@@ -12,8 +12,32 @@ const axios = require("axios");
 const SALT_ROUNDS = 12;
 const TOKEN_EXPIRY = "7d";
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "379208993355-7rpn8k1g5bg4h5k3ie5crm4dmmu11ccf.apps.googleusercontent.com";
-const googleOAuthClient = new OAuth2Client(GOOGLE_CLIENT_ID);
+const FALLBACK_GOOGLE_CLIENT_ID =
+    "379208993355-7rpn8k1g5bg4h5k3ie5crm4dmmu11ccf.apps.googleusercontent.com";
+const envGoogleClientIds = (process.env.GOOGLE_CLIENT_ID || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+const ALLOWED_GOOGLE_CLIENT_IDS = Array.from(
+    new Set([...envGoogleClientIds, FALLBACK_GOOGLE_CLIENT_ID])
+);
+const googleOAuthClient = new OAuth2Client(ALLOWED_GOOGLE_CLIENT_IDS[0]);
+
+function isEmailVerified(value) {
+    return value === true || value === "true";
+}
+
+function normalizeGoogleProfile(payload) {
+    const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+    if (!email || !payload?.sub) return null;
+    const rawName = payload.name || payload.given_name || email.split("@")[0];
+    return {
+        sub: String(payload.sub).slice(0, 100),
+        email: email.slice(0, 150),
+        name: String(rawName).trim().slice(0, 100) || email.split("@")[0].slice(0, 100),
+        picture: payload.picture ? String(payload.picture).slice(0, 255) : null,
+    };
+}
 
 function signToken(user, sessionId) {
     const secret = process.env.JWT_SECRET || "bazaar_sync_jwt_secret_dev_key_2026";
@@ -137,7 +161,7 @@ async function login(req, res) {
  */
 async function googleAuth(req, res) {
     try {
-        const { credential, accessToken } = req.body;
+        const { credential, accessToken } = req.body || {};
         if (!credential && !accessToken) {
             return res.status(400).json({ error: "Google credential token or accessToken is required." });
         }
@@ -149,44 +173,78 @@ async function googleAuth(req, res) {
             try {
                 const ticket = await googleOAuthClient.verifyIdToken({
                     idToken: credential,
-                    audience: GOOGLE_CLIENT_ID,
+                    audience: ALLOWED_GOOGLE_CLIENT_IDS,
                 });
                 const payload = ticket.getPayload();
-                if (payload && payload.email) {
-                    googleUser = {
-                        sub: payload.sub,
-                        email: payload.email.toLowerCase(),
-                        name: payload.name || payload.given_name || payload.email.split("@")[0],
-                        picture: payload.picture || null,
-                    };
+                if (!payload || !payload.email) {
+                    return res.status(401).json({
+                        error: "INVALID_GOOGLE_TOKEN",
+                        message: "Google token did not include a valid email address.",
+                    });
                 }
+                if (!isEmailVerified(payload.email_verified)) {
+                    return res.status(403).json({
+                        error: "GOOGLE_EMAIL_UNVERIFIED",
+                        message: "Your Google account email is not verified. Please verify it with Google and try again.",
+                    });
+                }
+                googleUser = normalizeGoogleProfile(payload);
             } catch (vErr) {
-                console.warn("[auth:googleAuth] ID Token verify fallback to tokeninfo:", vErr.message);
-                // Fallback tokeninfo verification
-                const { data } = await axios.get(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
-                if (data && data.email) {
-                    googleUser = {
-                        sub: data.sub,
-                        email: data.email.toLowerCase(),
-                        name: data.name || data.email.split("@")[0],
-                        picture: data.picture || null,
-                    };
+                const msg = vErr?.message || "";
+                if (/wrong recipient|audience/i.test(msg)) {
+                    console.error(
+                        "[auth:googleAuth] Audience mismatch — ensure server GOOGLE_CLIENT_ID matches client VITE_GOOGLE_CLIENT_ID:",
+                        msg
+                    );
+                    return res.status(401).json({
+                        error: "GOOGLE_CLIENT_MISMATCH",
+                        message: "Google login configuration mismatch on the server. Please contact support or try email login.",
+                    });
                 }
+
+                console.warn("[auth:googleAuth] ID Token verify fallback to tokeninfo:", msg);
+                // Fallback tokeninfo verification — still strictly enforce audience & email verification
+                const { data } = await axios.get(
+                    `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+                    { timeout: 10000 }
+                );
+                if (!data || !data.email) {
+                    return res.status(401).json({
+                        error: "INVALID_GOOGLE_TOKEN",
+                        message: "Google authentication failed. Invalid token.",
+                    });
+                }
+                if (!ALLOWED_GOOGLE_CLIENT_IDS.includes(String(data.aud || "").trim())) {
+                    console.error("[auth:googleAuth] tokeninfo audience mismatch:", data.aud);
+                    return res.status(401).json({
+                        error: "GOOGLE_CLIENT_MISMATCH",
+                        message: "Google login configuration mismatch on the server. Please contact support or try email login.",
+                    });
+                }
+                if (!isEmailVerified(data.email_verified)) {
+                    return res.status(403).json({
+                        error: "GOOGLE_EMAIL_UNVERIFIED",
+                        message: "Your Google account email is not verified. Please verify it with Google and try again.",
+                    });
+                }
+                googleUser = normalizeGoogleProfile(data);
             }
         }
 
-        // Method 2: Verify Google Access Token
+        // Method 2: Verify Google Access Token (OAuth2 popup flow)
         if (!googleUser && accessToken) {
             const { data } = await axios.get("https://www.googleapis.com/oauth2/v3/userinfo", {
                 headers: { Authorization: `Bearer ${accessToken}` },
+                timeout: 10000,
             });
             if (data && data.email) {
-                googleUser = {
-                    sub: data.sub,
-                    email: data.email.toLowerCase(),
-                    name: data.name || data.given_name || data.email.split("@")[0],
-                    picture: data.picture || null,
-                };
+                if (data.email_verified !== undefined && !isEmailVerified(data.email_verified)) {
+                    return res.status(403).json({
+                        error: "GOOGLE_EMAIL_UNVERIFIED",
+                        message: "Your Google account email is not verified. Please verify it with Google and try again.",
+                    });
+                }
+                googleUser = normalizeGoogleProfile(data);
             }
         }
 
@@ -195,7 +253,7 @@ async function googleAuth(req, res) {
         }
 
         // Check if user exists by email or google_id
-        const [[existingUser]] = await pool.query(
+        let [[existingUser]] = await pool.query(
             "SELECT * FROM users WHERE email = ? OR (google_id IS NOT NULL AND google_id = ?)",
             [googleUser.email, googleUser.sub]
         );
@@ -203,29 +261,47 @@ async function googleAuth(req, res) {
         const sessionId = crypto.randomUUID();
         let targetUser = null;
 
-        if (existingUser && !existingUser.is_active) {
-            return res.status(403).json({
-                error: "ACCOUNT_DISABLED",
-                message: "This account has been disabled. Contact support if you believe this is a mistake.",
-            });
+        if (!existingUser) {
+            // Register new user via Google; guard against concurrent duplicate sign-in
+            try {
+                const [insertRes] = await pool.query(
+                    "INSERT INTO users (name, email, google_id, avatar_url, tier, role, current_session_id, last_login_at, last_login_ip) VALUES (?, ?, ?, ?, 'free', 'user', ?, NOW(), ?)",
+                    [googleUser.name, googleUser.email, googleUser.sub, googleUser.picture, sessionId, req.ip]
+                );
+                const [[newUser]] = await pool.query("SELECT * FROM users WHERE id = ?", [insertRes.insertId]);
+                targetUser = newUser;
+            } catch (insertErr) {
+                if (insertErr?.code === "ER_DUP_ENTRY") {
+                    [[existingUser]] = await pool.query(
+                        "SELECT * FROM users WHERE email = ? OR (google_id IS NOT NULL AND google_id = ?)",
+                        [googleUser.email, googleUser.sub]
+                    );
+                } else {
+                    throw insertErr;
+                }
+            }
         }
 
-        if (existingUser) {
-            // Update Google ID and avatar without invalidating other active devices
+        if (!targetUser && existingUser) {
+            if (!existingUser.is_active) {
+                console.warn(`[auth:googleAuth] Blocked disabled user login: ${existingUser.email}`);
+                return res.status(403).json({
+                    error: "ACCOUNT_DISABLED",
+                    message: "This account has been disabled. Contact support if you believe this is a mistake.",
+                });
+            }
+
+            // Link google_id only if not already set; avoid overwriting another row's google_id
             await pool.query(
                 "UPDATE users SET google_id = COALESCE(google_id, ?), avatar_url = COALESCE(avatar_url, ?), last_login_at = NOW(), last_login_ip = ? WHERE id = ?",
                 [googleUser.sub, googleUser.picture, req.ip, existingUser.id]
             );
             const [[refreshed]] = await pool.query("SELECT * FROM users WHERE id = ?", [existingUser.id]);
             targetUser = refreshed;
-        } else {
-            // Register new user via Google
-            const [insertRes] = await pool.query(
-                "INSERT INTO users (name, email, google_id, avatar_url, tier, role, current_session_id, last_login_at, last_login_ip) VALUES (?, ?, ?, ?, 'free', 'user', ?, NOW(), ?)",
-                [googleUser.name, googleUser.email, googleUser.sub, googleUser.picture, sessionId, req.ip]
-            );
-            const [[newUser]] = await pool.query("SELECT * FROM users WHERE id = ?", [insertRes.insertId]);
-            targetUser = newUser;
+        }
+
+        if (!targetUser) {
+            return res.status(500).json({ error: "Could not complete Google sign-in. Please try again." });
         }
 
         const token = signToken(targetUser, sessionId);
@@ -235,8 +311,21 @@ async function googleAuth(req, res) {
             instituteAccess: await isInstituteIp(req.ip),
         });
     } catch (err) {
-        console.error("[auth:googleAuth]", err);
-        res.status(500).json({ error: err.message || "Google authentication failed" });
+        const status = err?.response?.status;
+        const googleErrDesc = err?.response?.data?.error_description || err?.response?.data?.error;
+        console.error("[auth:googleAuth]", {
+            message: err?.message,
+            code: err?.code,
+            googleStatus: status,
+            googleError: googleErrDesc,
+        });
+        if (status === 400 || status === 401) {
+            return res.status(401).json({
+                error: "INVALID_GOOGLE_TOKEN",
+                message: "Google session expired or invalid. Please click Sign in with Google again.",
+            });
+        }
+        res.status(500).json({ error: "Google authentication failed. Please try again." });
     }
 }
 

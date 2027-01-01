@@ -2,7 +2,13 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
 async function handle(res) {
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+    if (!res.ok) {
+        const msg = body.message || body.error || `Request failed (${res.status})`;
+        const err = new Error(msg);
+        err.status = res.status;
+        if (body.error) err.code = body.error;
+        throw err;
+    }
     return body;
 }
 

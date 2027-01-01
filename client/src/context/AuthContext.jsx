@@ -39,8 +39,10 @@ export function AuthProvider({ children }) {
                 setSessionRevokedError(null);
             })
             .catch((err) => { 
-                if (err.message && err.message.includes("SESSION_REVOKED")) {
+                if (err.code === "SESSION_REVOKED" || (err.message && err.message.includes("SESSION_REVOKED"))) {
                     setSessionRevokedError("Your account was logged in from another device. You have been logged out.");
+                } else if (err.code === "ACCOUNT_DISABLED" || (err.message && err.message.includes("ACCOUNT_DISABLED"))) {
+                    setSessionRevokedError("This account has been disabled. You have been logged out.");
                 }
                 setToken(null); 
                 setStoredToken(null); 
@@ -93,12 +95,12 @@ export function AuthProvider({ children }) {
             setUser(r.user);
             setInstituteAccess(!!r.instituteAccess);
         } catch (err) {
-            if (err.message && err.message.includes("SESSION_REVOKED")) {
+            if (err.code === "SESSION_REVOKED" || (err.message && err.message.includes("SESSION_REVOKED"))) {
                 setSessionRevokedError("Your account was logged in from another device. You have been logged out.");
                 setToken(null);
                 setStoredToken(null);
                 setUser(null);
-            } else if (err.message && err.message.includes("ACCOUNT_DISABLED")) {
+            } else if (err.code === "ACCOUNT_DISABLED" || (err.message && err.message.includes("ACCOUNT_DISABLED"))) {
                 // Mirrors the SESSION_REVOKED case — an admin disabling this
                 // account mid-session should log it out here too, not just
                 // silently fail the next request (2026-11-10).

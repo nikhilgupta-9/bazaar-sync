@@ -3,6 +3,7 @@
 // Bar Flow summary, and explicit NUMERIC per-candle Delta bars.
 import { useMemo, useRef, useEffect } from "react";
 import { fmtCompact, fmtIstTime, fmtPriceVal, fmtSignedCompact } from "../../utils/footprintCalc";
+import DeltaInfoTable from "./DeltaInfoTable";
 
 function fitCellsToHeight(cells, maxRows) {
     if (!cells.length || maxRows <= 0) return [];
@@ -27,6 +28,10 @@ function fitCellsToHeight(cells, maxRows) {
 export default function FootprintCandleChart({
     bars = [],
     showFootprint = true,
+    showBigTrades = false,
+    showLiquidityWall = false,
+    liquidityWalls = [],
+    bigTradeMult = 1.35,
     viewMode = "clean", // "clean" (AI Chart VolumeLens style) | "heatmap" (filled Bid|Ask blocks)
     isDaily = false,
     isSpot = false,
@@ -34,34 +39,61 @@ export default function FootprintCandleChart({
     onSelectBar,
     deltaTitle = "Delta Indicator",
     showCandleFootprint = true,
+    showDelta = true,
     chartHeight = 320,
-    deltaHeight = 76,
     hasRealVolume = true,
 }) {
     const scrollRef = useRef(null);
+    const deltaScrollRef = useRef(null);
+    const syncingScrollRef = useRef(false);
     const isClean = viewMode === "clean";
+
+    const syncHorizontalScroll = (source, target) => {
+        if (syncingScrollRef.current || !source || !target) return;
+        syncingScrollRef.current = true;
+        target.scrollLeft = source.scrollLeft;
+        requestAnimationFrame(() => {
+            syncingScrollRef.current = false;
+        });
+    };
 
     useEffect(() => {
         const el = scrollRef.current;
-        if (!el) return;
+        const del = deltaScrollRef.current;
         const raf = requestAnimationFrame(() => {
-            el.scrollLeft = el.scrollWidth;
+            if (el) el.scrollLeft = el.scrollWidth;
+            if (del) del.scrollLeft = del.scrollWidth;
         });
         return () => cancelAnimationFrame(raf);
-    }, [bars.length, showFootprint, viewMode]);
+    }, [bars.length, showFootprint, showBigTrades, showDelta, viewMode]);
 
-    const { priceMin, priceMax, ticks, maxAbsDelta } = useMemo(() => {
+    const { priceMin, priceMax, ticks, avgBarVol, avgCellVol, maxCellVol } = useMemo(() => {
         if (!bars.length) {
-            return { priceMin: 0, priceMax: 100, ticks: [100, 75, 50, 25, 0], maxAbsDelta: 1 };
+            return {
+                priceMin: 0,
+                priceMax: 100,
+                ticks: [100, 75, 50, 25, 0],
+                avgBarVol: 0,
+                avgCellVol: 1,
+                maxCellVol: 1,
+            };
         }
         let lo = Infinity;
         let hi = -Infinity;
-        let mad = 1;
+        let barVolSum = 0;
+        let cellVolSum = 0;
+        let cellCount = 0;
+        let mcv = 1;
         for (const b of bars) {
             if (b.low < lo) lo = b.low;
             if (b.high > hi) hi = b.high;
-            const ad = Math.abs(b.delta || 0);
-            if (ad > mad) mad = ad;
+            barVolSum += Number(b.totalVol) || 0;
+            for (const c of b.cells || []) {
+                const tv = Number(c.totalVol) || 0;
+                if (tv > mcv) mcv = tv;
+                cellVolSum += tv;
+                cellCount += 1;
+            }
         }
         const rawSpan = Math.max(0.5, hi - lo);
         const pad = rawSpan * 0.12;
@@ -69,7 +101,14 @@ export default function FootprintCandleChart({
         const pMax = hi + pad;
         const span = Math.max(0.5, pMax - pMin);
         const tk = [0, 0.25, 0.5, 0.75, 1].map((r) => pMax - span * r);
-        return { priceMin: pMin, priceMax: pMax, ticks: tk, maxAbsDelta: mad };
+        return {
+            priceMin: pMin,
+            priceMax: pMax,
+            ticks: tk,
+            avgBarVol: barVolSum / Math.max(1, bars.length),
+            avgCellVol: cellCount ? cellVolSum / cellCount : 1,
+            maxCellVol: mcv,
+        };
     }, [bars]);
 
     const lastBar = bars.length ? bars[bars.length - 1] : null;
@@ -94,14 +133,32 @@ export default function FootprintCandleChart({
     const ltpTopPct = lastBar ? pctOf(lastBar.close) : 50;
     const ltpBull = lastBar ? lastBar.isBull : true;
 
-    const minColPx = showFootprint ? (isSpot ? 78 : 80) : showCandleFootprint ? 64 : 38;
+    const minColPx = showFootprint
+        ? isSpot
+            ? 78
+            : 80
+        : showCandleFootprint
+          ? 64
+          : showBigTrades
+            ? isSpot
+                ? 28
+                : 30
+            : isSpot
+              ? 20
+              : 22;
     const minGridW = bars.length * minColPx;
+    const labelStep = showFootprint || minColPx >= 48 ? 1 : Math.max(1, Math.ceil(54 / minColPx));
 
     return (
-        <div className="flex w-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface-muted/30">
-            <div className="flex w-full min-w-0 flex-1 overflow-hidden">
+        <div className="flex w-full min-w-0 flex-1 flex-col gap-2.5">
+            {/* MAIN PRICE CHART CARD (no Delta overlaid on the candles) */}
+            <div className="flex w-full min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-surface-muted/30">
                 {/* Main plot stretching evenly across desktop width */}
-                <div ref={scrollRef} className="min-w-0 flex-1 overflow-x-auto thin-scrollbar">
+                <div
+                    ref={scrollRef}
+                    onScroll={() => syncHorizontalScroll(scrollRef.current, deltaScrollRef.current)}
+                    className="min-w-0 flex-1 overflow-x-auto thin-scrollbar"
+                >
                     <div style={{ minWidth: `${minGridW}px` }} className="flex w-full flex-col">
                         {/* 1. PRICE PLOT AREA */}
                         <div className="relative w-full" style={{ height: `${chartHeight}px` }}>
@@ -134,6 +191,34 @@ export default function FootprintCandleChart({
                                 />
                             )}
 
+                            {/* Liquidity Wall horizontal bands (Call/Put OI or high-volume shelves) */}
+                            {showLiquidityWall &&
+                                liquidityWalls.map((w) => {
+                                    const topPctWall = pctOf(w.price);
+                                    if (topPctWall < 1 || topPctWall > 99) return null;
+                                    const isRes = w.side === "resistance";
+                                    const bandH = Math.round(10 + Math.min(1, w.strength || 0.5) * 14);
+                                    return (
+                                        <div
+                                            key={`lw-${w.side}-${w.price}`}
+                                            style={{ top: `${topPctWall}%`, height: `${bandH}px` }}
+                                            className={`pointer-events-none absolute inset-x-0 z-[5] -translate-y-1/2 flex items-center justify-end pr-2 border-y ${
+                                                isRes
+                                                    ? "border-rose-500/45 bg-rose-500/14"
+                                                    : "border-emerald-500/45 bg-emerald-500/14"
+                                            }`}
+                                        >
+                                            <span
+                                                className={`rounded px-1.5 py-[1px] font-mono text-[9px] font-bold leading-none whitespace-nowrap shadow-xs ${
+                                                    isRes ? "bg-rose-600/85 text-white" : "bg-emerald-600/85 text-white"
+                                                }`}
+                                            >
+                                                {w.label}
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+
                             {/* Equally spaced candles */}
                             <div
                                 style={{ gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))` }}
@@ -156,11 +241,51 @@ export default function FootprintCandleChart({
                                     const centerPx = ((topPct + botPct) / 200) * chartHeight;
                                     const clusterTop = Math.max(22, Math.min(chartHeight - clusterH - 6, centerPx - clusterH / 2));
 
+                                    // AI-Chart-style Big Trades bubbles / pill badges (matching OrderFlowFootprintChart.jsx)
+                                    let bigBubbles = [];
+                                    if (showBigTrades && bar.cells?.length) {
+                                        const isBigOnly = !showFootprint;
+                                        const clusterThresh =
+                                            avgCellVol *
+                                            Math.max(
+                                                isBigOnly ? 1.45 : 1.25,
+                                                bigTradeMult * (isBigOnly ? 1.15 : 0.98)
+                                            );
+                                        const isVisBigBar =
+                                            avgBarVol > 0 &&
+                                            bar.totalVol >= avgBarVol * Math.max(1.22, bigTradeMult * 0.96);
+                                        const ranked = [...bar.cells]
+                                            .filter((c) => c.totalVol >= clusterThresh)
+                                            .sort((a, b) => b.totalVol - a.totalVol);
+                                        if (!ranked.length && isVisBigBar) {
+                                            const topCell = [...bar.cells].sort((a, b) => b.totalVol - a.totalVol)[0];
+                                            if (topCell && topCell.totalVol > 0) ranked.push(topCell);
+                                        }
+                                        const maxBubbles = isBigOnly ? 2 : 1;
+                                        const minSepPct = (26 / Math.max(1, chartHeight)) * 100;
+                                        for (const cell of ranked) {
+                                            if (bigBubbles.length >= maxBubbles) break;
+                                            const pyPct = pctOf(cell.price);
+                                            if (bigBubbles.some((p) => Math.abs(p.topPct - pyPct) < minSepPct)) continue;
+                                            const ratio = Math.min(1, cell.totalVol / Math.max(1, maxCellVol));
+                                            bigBubbles.push({
+                                                key: `${bar.time}-${cell.price}`,
+                                                topPct: Math.max(6, Math.min(94, pyPct)),
+                                                vol: cell.totalVol,
+                                                price: cell.price,
+                                                isBuy: cell.delta >= 0,
+                                                ratio,
+                                                size: Math.round((isSpot ? 20 : 22) + ratio * (isSpot ? 12 : 14)),
+                                            });
+                                        }
+                                    }
+
                                     return (
                                         <button
                                             key={bar.time}
                                             type="button"
                                             onClick={() => onSelectBar?.(idx)}
+                                            title={`${fmtIstTime(bar.time, isDaily)} · O ${fmtPriceVal(bar.open, isSpot)} H ${fmtPriceVal(bar.high, isSpot)} L ${fmtPriceVal(bar.low, isSpot)} C ${fmtPriceVal(bar.close, isSpot)} · Vol ${fmtCompact(bar.totalVol)} · Δ ${fmtSignedCompact(bar.delta)}`}
                                             className={`group relative h-full w-full text-left transition-colors cursor-pointer ${
                                                 isSelected ? "bg-brand-soft/30" : "hover:bg-surface-hover/25"
                                             }`}
@@ -171,8 +296,10 @@ export default function FootprintCandleChart({
                                                     top: `${topPct}%`,
                                                     height: `${Math.max(1.5, botPct - topPct)}%`,
                                                 }}
-                                                className={`pointer-events-none absolute left-1/2 w-[2px] -translate-x-1/2 rounded-full ${
-                                                    showFootprint ? (isClean ? "opacity-45" : "opacity-30") : "opacity-100"
+                                                className={`pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full ${
+                                                    showFootprint
+                                                        ? `w-[2px] ${isClean ? "opacity-45" : "opacity-30"}`
+                                                        : "w-[1.5px] opacity-100"
                                                 } ${bar.isBull ? "bg-up" : "bg-down"}`}
                                             />
 
@@ -181,9 +308,9 @@ export default function FootprintCandleChart({
                                                 <div
                                                     style={{
                                                         top: `${bodyTop}%`,
-                                                        height: `${bodyH}%`,
+                                                        height: `${Math.max(1.5, bodyH)}%`,
                                                     }}
-                                                    className={`pointer-events-none absolute left-1/2 w-[42%] max-w-[26px] -translate-x-1/2 rounded-[2px] border ${
+                                                    className={`pointer-events-none absolute left-1/2 w-[62%] min-w-[4px] max-w-[18px] -translate-x-1/2 rounded-[2px] border ${
                                                         bar.isBull ? "border-up bg-up/90" : "border-down bg-down/90"
                                                     }`}
                                                 />
@@ -202,20 +329,27 @@ export default function FootprintCandleChart({
                                                 />
                                             )}
 
-                                            {/* Top AI-Chart-style Δ micro pill above candle */}
-                                            {showFootprint && (
+                                            {/* Top per-candle Delta pill above candle (when Delta toggle is ON) */}
+                                            {showDelta && (
                                                 <div
-                                                    style={{ top: `${Math.max(2, clusterTop - 19)}px` }}
+                                                    style={{
+                                                        top: `${Math.max(
+                                                            2,
+                                                            showFootprint
+                                                                ? clusterTop - 19
+                                                                : (topPct / 100) * chartHeight - 18
+                                                        )}px`,
+                                                    }}
                                                     className="pointer-events-none absolute inset-x-0 z-20 flex justify-center"
                                                 >
                                                     <span
-                                                        className={`inline-flex items-center rounded border px-1.5 py-[1px] font-mono text-micro font-bold tabular-nums leading-none whitespace-nowrap ${
+                                                        className={`inline-flex items-center rounded border px-1 py-[1px] font-mono text-[9px] font-bold tabular-nums leading-none whitespace-nowrap ${
                                                             bar.delta >= 0
-                                                                ? "border-emerald-500/50 bg-emerald-500/15 text-up"
-                                                                : "border-rose-500/50 bg-rose-500/15 text-down"
+                                                                ? "border-emerald-500/50 bg-emerald-500/18 text-emerald-700 dark:text-emerald-300"
+                                                                : "border-rose-500/50 bg-rose-500/18 text-rose-700 dark:text-rose-300"
                                                         }`}
                                                     >
-                                                        Δ {fmtSignedCompact(bar.delta)}
+                                                        {fmtSignedCompact(bar.delta)}
                                                     </span>
                                                 </div>
                                             )}
@@ -307,6 +441,76 @@ export default function FootprintCandleChart({
                                                     })}
                                                 </div>
                                             )}
+
+                                            {/* AI-Chart-style Big Trades: glowing circular bubbles (Candles mode) or sleek corner pill (Footprint mode) */}
+                                            {showBigTrades && bigBubbles.length > 0 && (
+                                                <div className="pointer-events-none absolute inset-0 z-30">
+                                                    {bigBubbles.map((bub) => {
+                                                        const bgColor = bub.isBuy ? "#00c853" : "#ff1744";
+                                                        const label = fmtCompact(bub.vol);
+                                                        if (showFootprint) {
+                                                            return (
+                                                                <span
+                                                                    key={bub.key}
+                                                                    style={{
+                                                                        top: `${Math.min(chartHeight - 15, clusterTop + clusterH + 2)}px`,
+                                                                        backgroundColor: bgColor,
+                                                                    }}
+                                                                    title={`Big ${bub.isBuy ? "BUY" : "SELL"} · ₹${fmtPriceVal(bub.price, isSpot)} · Qty ${label}`}
+                                                                    className="absolute left-1/2 -translate-x-1/2 rounded-full border border-white/70 px-1.5 py-[1px] font-mono text-[9px] font-extrabold leading-none text-white shadow-sm whitespace-nowrap"
+                                                                >
+                                                                    BT {label}
+                                                                </span>
+                                                            );
+                                                        }
+                                                        return (
+                                                            <div
+                                                                key={bub.key}
+                                                                style={{ top: `${bub.topPct}%` }}
+                                                                title={`Big ${bub.isBuy ? "BUY" : "SELL"} · ₹${fmtPriceVal(bub.price, isSpot)} · Qty ${label}`}
+                                                                className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
+                                                            >
+                                                                {bub.ratio >= 0.7 && (
+                                                                    <span
+                                                                        style={{
+                                                                            width: `${bub.size + 14}px`,
+                                                                            height: `${bub.size + 14}px`,
+                                                                            backgroundColor: bub.isBuy
+                                                                                ? "rgba(0, 200, 83, 0.16)"
+                                                                                : "rgba(255, 23, 68, 0.16)",
+                                                                        }}
+                                                                        className="absolute rounded-full"
+                                                                    />
+                                                                )}
+                                                                {bub.ratio >= 0.35 && (
+                                                                    <span
+                                                                        style={{
+                                                                            width: `${bub.size + 7}px`,
+                                                                            height: `${bub.size + 7}px`,
+                                                                            backgroundColor: bub.isBuy
+                                                                                ? "rgba(0, 200, 83, 0.28)"
+                                                                                : "rgba(255, 23, 68, 0.28)",
+                                                                            border: "1px solid rgba(255,255,255,0.28)",
+                                                                        }}
+                                                                        className="absolute rounded-full"
+                                                                    />
+                                                                )}
+                                                                <span
+                                                                    style={{
+                                                                        width: `${bub.size}px`,
+                                                                        height: `${bub.size}px`,
+                                                                        backgroundColor: bgColor,
+                                                                        boxShadow: `0 0 10px ${bgColor}`,
+                                                                    }}
+                                                                    className="relative flex items-center justify-center rounded-full border border-white/60 font-mono text-[8.5px] font-extrabold leading-none text-white tabular-nums whitespace-nowrap"
+                                                                >
+                                                                    {label}
+                                                                </span>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
                                         </button>
                                     );
                                 })}
@@ -320,16 +524,32 @@ export default function FootprintCandleChart({
                         >
                             {bars.map((bar, idx) => {
                                 const isSelected = idx === activeIdx;
+                                const isFirst = idx === 0;
+                                const isLast = idx === bars.length - 1;
+                                const nearSelected = !isSelected && Math.abs(idx - activeIdx) < labelStep;
+                                const showTick =
+                                    showFootprint || isSelected || (!nearSelected && idx % labelStep === 0);
+                                const alignCls = !showFootprint
+                                    ? isFirst
+                                        ? "justify-start pl-1"
+                                        : isLast
+                                          ? "justify-end pr-1"
+                                          : "justify-center"
+                                    : "justify-center";
                                 return (
                                     <button
                                         key={`t-${bar.time}`}
                                         type="button"
                                         onClick={() => onSelectBar?.(idx)}
-                                        className={`flex h-full items-center justify-center border-r border-line-subtle/50 font-mono text-micro tabular-nums last:border-r-0 cursor-pointer ${
-                                            isSelected ? "bg-brand-soft font-bold text-brand-text" : "text-fg-subtle hover:text-fg"
+                                        className={`relative flex h-full items-center ${alignCls} overflow-visible font-mono text-micro tabular-nums last:border-r-0 cursor-pointer ${
+                                            showFootprint ? "border-r border-line-subtle/50" : ""
+                                        } ${
+                                            isSelected ? "bg-brand-soft font-bold text-brand-text z-10" : "text-fg-subtle hover:text-fg"
                                         }`}
                                     >
-                                        {fmtIstTime(bar.time, isDaily)}
+                                        {showTick ? (
+                                            <span className="whitespace-nowrap px-0.5">{fmtIstTime(bar.time, isDaily)}</span>
+                                        ) : null}
                                     </button>
                                 );
                             })}
@@ -379,70 +599,10 @@ export default function FootprintCandleChart({
                             </div>
                         )}
 
-                        {/* 4. DELTA INDICATOR WITH EXPLICIT NUMERIC PER-CANDLE DELTA */}
-                        <div className="border-t border-line bg-surface-muted/45">
-                            <div className="flex h-[22px] items-center justify-between border-b border-line-subtle px-2.5">
-                                <span className="truncate text-micro font-bold uppercase tracking-wider text-fg-muted">
-                                    {deltaTitle}
-                                    {!hasRealVolume && " · Activity Proxy"}
-                                </span>
-                            </div>
-
-                            <div
-                                style={{
-                                    gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))`,
-                                    height: `${deltaHeight}px`,
-                                }}
-                                className="grid"
-                            >
-                                {bars.map((bar, idx) => {
-                                    const isSelected = idx === activeIdx;
-                                    const isPos = bar.delta >= 0;
-                                    const barPct = Math.max(12, Math.round((Math.abs(bar.delta) / Math.max(1, maxAbsDelta)) * 100));
-                                    return (
-                                        <button
-                                            key={`d-${bar.time}`}
-                                            type="button"
-                                            onClick={() => onSelectBar?.(idx)}
-                                            className={`flex h-full flex-col items-center justify-center border-r border-line-subtle/50 px-0.5 py-1 text-center last:border-r-0 transition-colors cursor-pointer ${
-                                                isSelected ? "bg-brand-soft/60" : "hover:bg-surface-hover/40"
-                                            }`}
-                                        >
-                                            <div className="relative flex w-full max-w-[26px] flex-1 flex-col">
-                                                <div className="flex flex-1 items-end justify-center">
-                                                    {isPos && (
-                                                        <div
-                                                            style={{ height: `${barPct}%` }}
-                                                            className="w-full rounded-t-[2px] bg-up"
-                                                        />
-                                                    )}
-                                                </div>
-                                                <div className="h-[1px] w-full bg-line-strong" />
-                                                <div className="flex flex-1 items-start justify-center">
-                                                    {!isPos && (
-                                                        <div
-                                                            style={{ height: `${barPct}%` }}
-                                                            className="w-full rounded-b-[2px] bg-down"
-                                                        />
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <div
-                                                className={`mt-1 font-mono text-micro font-bold tabular-nums leading-none whitespace-nowrap ${
-                                                    isPos ? "text-up" : "text-down"
-                                                }`}
-                                            >
-                                                {fmtSignedCompact(bar.delta)}
-                                            </div>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
                     </div>
                 </div>
 
-                {/* Sticky Right Price + Delta Axis */}
+                {/* Sticky Right Price Axis */}
                 <div className="flex w-[72px] shrink-0 flex-col border-l border-line bg-surface">
                     <div className="relative w-full" style={{ height: `${chartHeight}px` }}>
                         {ticks.map((t, i) => (
@@ -479,20 +639,23 @@ export default function FootprintCandleChart({
                             <span>Flow</span>
                         </div>
                     )}
-
-                    <div className="flex h-[22px] items-center justify-center border-t border-line bg-surface-muted/45 font-mono text-micro font-bold uppercase tabular-nums text-fg-subtle">
-                        Δ
-                    </div>
-                    <div
-                        style={{ height: `${deltaHeight}px` }}
-                        className="flex flex-col justify-between bg-surface-muted/45 px-1.5 py-1 text-right font-mono text-micro tabular-nums text-fg-subtle"
-                    >
-                        <span className="text-up">+{fmtCompact(maxAbsDelta)}</span>
-                        <span>0</span>
-                        <span className="pb-2.5 text-down">-{fmtCompact(maxAbsDelta)}</span>
-                    </div>
                 </div>
             </div>
+
+            {/* SEPARATE VOLUMELENS-STYLE PER-CANDLE DELTA TABLE (scroll-synced with Footprint bars) */}
+            {showDelta && (
+                <DeltaInfoTable
+                    bars={bars}
+                    activeIdx={activeIdx}
+                    onSelectBar={onSelectBar}
+                    deltaTitle={deltaTitle}
+                    isDaily={isDaily}
+                    hasRealVolume={hasRealVolume}
+                    externalScrollRef={deltaScrollRef}
+                    onScrollSync={() => syncHorizontalScroll(deltaScrollRef.current, scrollRef.current)}
+                    syncWidth={minGridW}
+                />
+            )}
         </div>
     );
 }

@@ -84,6 +84,7 @@ app.use(
     helmet({
         contentSecurityPolicy: false, // Prevents blocking TradingView widget scripts / external charting / fonts
         crossOriginEmbedderPolicy: false,
+        crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
         crossOriginResourcePolicy: { policy: "cross-origin" },
     })
 );

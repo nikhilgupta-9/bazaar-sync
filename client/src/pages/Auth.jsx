@@ -20,9 +20,10 @@ import {
 import Logo from "../components/Logo";
 import AuthBackground from "../components/AuthBackground";
 
-const GOOGLE_CLIENT_ID =
+const GOOGLE_CLIENT_ID = (
     import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-    "379208993355-7rpn8k1g5bg4h5k3ie5crm4dmmu11ccf.apps.googleusercontent.com";
+    "379208993355-7rpn8k1g5bg4h5k3ie5crm4dmmu11ccf.apps.googleusercontent.com"
+).trim();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -79,10 +80,20 @@ export default function Auth() {
     const { isDark } = useTheme();
     const navigate = useNavigate();
     const googleBtnRef = useRef(null);
+    const gisInitializedRef = useRef(false);
+    const loginWithGoogleRef = useRef(loginWithGoogle);
+    const navigateRef = useRef(navigate);
+    const redirectToRef = useRef(redirectTo);
     const nameInputRef = useRef(null);
     const emailInputRef = useRef(null);
     const phoneInputRef = useRef(null);
     const passwordInputRef = useRef(null);
+
+    useEffect(() => {
+        loginWithGoogleRef.current = loginWithGoogle;
+        navigateRef.current = navigate;
+        redirectToRef.current = redirectTo;
+    }, [loginWithGoogle, navigate, redirectTo]);
 
     const redirectTo =
         typeof location.state?.from === "string" && location.state.from.startsWith("/")
@@ -104,87 +115,126 @@ export default function Auth() {
         setSearchParams(nextMode === "register" ? { mode: "register" } : {}, { replace: true });
     }
 
-    // Initialize Google Identity Services (GIS)
+    // Initialize Google Identity Services (GIS) once per mount
     useEffect(() => {
         let isMounted = true;
 
         function initGoogle() {
             if (!window.google?.accounts?.id || !isMounted) return;
-            setGisReady(true);
-
-            window.google.accounts.id.initialize({
-                client_id: GOOGLE_CLIENT_ID,
-                callback: async (response) => {
-                    if (!isMounted || !response?.credential) return;
-                    setError(null);
-                    setLoading(true);
-                    try {
-                        await loginWithGoogle(response.credential);
-                        navigate(redirectTo, { replace: true });
-                    } catch (err) {
-                        setError(err.message || "Google authentication failed");
-                    } finally {
-                        if (isMounted) setLoading(false);
-                    }
-                },
-                auto_select: false,
-            });
-
-            if (googleBtnRef.current) {
-                const containerW = googleBtnRef.current.clientWidth || 320;
-                const btnWidth = Math.min(360, Math.max(220, containerW));
-                googleBtnRef.current.innerHTML = "";
-                window.google.accounts.id.renderButton(googleBtnRef.current, {
-                    theme: isDark ? "filled_black" : "outline",
-                    size: "large",
-                    width: btnWidth,
-                    text: mode === "login" ? "signin_with" : "signup_with",
-                    shape: "rectangular",
-                    logo_alignment: "left",
-                });
+            if (!GOOGLE_CLIENT_ID) {
+                setError("Google Sign-In is not configured. Please sign in with email.");
+                return;
             }
+            if (!gisInitializedRef.current) {
+                window.google.accounts.id.initialize({
+                    client_id: GOOGLE_CLIENT_ID,
+                    callback: async (response) => {
+                        if (!isMounted) return;
+                        if (!response?.credential) {
+                            setError("Google did not return a sign-in credential. Please try again.");
+                            return;
+                        }
+                        setError(null);
+                        setLoading(true);
+                        try {
+                            await loginWithGoogleRef.current(response.credential);
+                            navigateRef.current(redirectToRef.current, { replace: true });
+                        } catch (err) {
+                            if (isMounted) {
+                                setError(err.message || "Google authentication failed");
+                            }
+                        } finally {
+                            if (isMounted) setLoading(false);
+                        }
+                    },
+                    auto_select: false,
+                });
+                gisInitializedRef.current = true;
+            }
+            setGisReady(true);
         }
 
         if (window.google?.accounts?.id) {
             initGoogle();
-        } else {
-            const interval = setInterval(() => {
-                if (window.google?.accounts?.id) {
-                    clearInterval(interval);
-                    initGoogle();
-                }
-            }, 300);
             return () => {
                 isMounted = false;
-                clearInterval(interval);
             };
         }
 
+        const interval = setInterval(() => {
+            if (window.google?.accounts?.id) {
+                clearInterval(interval);
+                initGoogle();
+            }
+        }, 300);
         return () => {
             isMounted = false;
+            clearInterval(interval);
         };
-    }, [isDark, mode, loginWithGoogle, navigate, redirectTo]);
+    }, []);
+
+    // Render/re-style the official Google button when theme or tab changes
+    useEffect(() => {
+        if (!gisReady || !window.google?.accounts?.id || !googleBtnRef.current) return;
+        const containerW = googleBtnRef.current.clientWidth || 320;
+        const btnWidth = Math.min(360, Math.max(220, containerW));
+        googleBtnRef.current.innerHTML = "";
+        window.google.accounts.id.renderButton(googleBtnRef.current, {
+            theme: isDark ? "filled_black" : "outline",
+            size: "large",
+            width: btnWidth,
+            text: mode === "login" ? "signin_with" : "signup_with",
+            shape: "rectangular",
+            logo_alignment: "left",
+        });
+    }, [gisReady, isDark, mode]);
 
     async function handleCustomGoogleClick() {
         if (loading) return;
         setError(null);
+
+        if (!GOOGLE_CLIENT_ID) {
+            setError("Google Sign-In is not configured. Please sign in with email.");
+            return;
+        }
 
         if (window.google?.accounts?.oauth2) {
             const tokenClient = window.google.accounts.oauth2.initTokenClient({
                 client_id: GOOGLE_CLIENT_ID,
                 scope: "email profile openid",
                 callback: async (tokenResponse) => {
-                    if (tokenResponse?.access_token) {
-                        setLoading(true);
-                        try {
-                            await loginWithGoogle(null, tokenResponse.access_token);
-                            navigate(redirectTo, { replace: true });
-                        } catch (err) {
-                            setError(err.message || "Google authentication failed");
-                        } finally {
-                            setLoading(false);
+                    if (tokenResponse?.error) {
+                        if (tokenResponse.error === "access_denied") {
+                            setError("Google denied access for this account. If the app is in Testing mode, ask the admin to publish the OAuth app or add your email as a Test user.");
+                        } else {
+                            setError(`Google sign-in failed (${tokenResponse.error}). Please try again.`);
                         }
+                        return;
                     }
+                    if (!tokenResponse?.access_token) {
+                        setError("Google did not return an access token. Please try again.");
+                        return;
+                    }
+                    setLoading(true);
+                    try {
+                        await loginWithGoogle(null, tokenResponse.access_token);
+                        navigate(redirectTo, { replace: true });
+                    } catch (err) {
+                        setError(err.message || "Google authentication failed");
+                    } finally {
+                        setLoading(false);
+                    }
+                },
+                error_callback: (err) => {
+                    const code = err?.type || err?.error || "";
+                    if (code === "popup_closed") {
+                        setError("Google sign-in popup was closed before completing login.");
+                    } else if (code === "popup_failed_to_open") {
+                        setError("Popup was blocked by your browser. Please allow popups and try again.");
+                    } else {
+                        setError("Google sign-in could not be opened. Please check browser settings or try email login.");
+                    }
+                    setLoading(false);
                 },
             });
             tokenClient.requestAccessToken();

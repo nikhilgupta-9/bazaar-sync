@@ -6,7 +6,8 @@
 // (client/public/charting_library) with all native drawing tools, 100+ indicators,
 // multi-timeframe resolution, and real-time bars.
 import { useEffect, useState } from "react";
-import { FiMaximize, FiMinimize, FiX, FiPlus, FiMinus } from "react-icons/fi";
+import { Link } from "react-router-dom";
+import { FiMaximize, FiMinimize, FiX, FiPlus, FiMinus, FiLayers } from "react-icons/fi";
 import TradingViewChart from "./TradingViewChart";
 import BuildupBadge from "./BuildupBadge";
 import { optionTicker } from "../lib/tvDatafeed";
@@ -123,6 +124,17 @@ export default function ContractChartModal({ symbol, strike, expiry, right, ceBu
                     </div>
 
                     <div className="flex items-center gap-1.5 sm:gap-2">
+                        {!isFut && expiry && strike != null && (
+                            <Link
+                                to={`/footprint-console?symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(String(expiry).slice(0, 10))}&strike=${encodeURIComponent(strike)}&right=${encodeURIComponent(right)}&view=footprint`}
+                                onClick={handleClose}
+                                className="flex items-center gap-1.5 rounded-[5px] border border-teal-500/50 bg-teal-500/15 px-2.5 py-1.5 text-xs font-bold text-teal-700 dark:text-teal-300 shadow-xs transition hover:bg-teal-600 hover:text-white cursor-pointer whitespace-nowrap"
+                                title="Open in Options Footprint Console"
+                            >
+                                <FiLayers size={13} />
+                                <span>Options Footprint</span>
+                            </Link>
+                        )}
                         {onAddLeg && chartMode === "contract" && (
                             <div className="mr-1 flex items-center gap-1.5">
                                 <button

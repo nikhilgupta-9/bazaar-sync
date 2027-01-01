@@ -40,25 +40,28 @@ router.get("/:symbol/contract-history", async (req, res) => {
         const symUpper = String(symbol || "").toUpperCase();
         const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
         const todayIstStr = istNow.toISOString().slice(0, 10);
+        const lookbackIstStr = new Date(Date.now() + 5.5 * 3600 * 1000 - 10 * 86400 * 1000)
+            .toISOString()
+            .slice(0, 10);
 
-        // Fetch today's live 09:15–15:30 ticks (real OHLCV + cumulative day volume)
-        // in parallel with recent historical snapshots so the Option Footprint chart
-        // displays the live session starting from 09:15 IST right up to now.
+        // Fetch recent multi-day live_option_ticks (true OHLCV + cumulative day volume)
+        // in parallel with recent historical snapshots so the Option chart displays both
+        // older sessions and today's live session starting from 09:15 IST right up to now.
         const [liveTickRows, histRowsDesc] = await Promise.all([
             db.query(
                 `SELECT tick_date, tick_time, ltp, volume, oi
                  FROM live_option_ticks
                  WHERE underlying = ? AND expiry = ? AND strike = ? AND opt_right = ?
-                   AND tick_date = ? AND tick_time BETWEEN '09:15:00' AND '15:30:59'
+                   AND tick_date BETWEEN ? AND ? AND tick_time BETWEEN '09:15:00' AND '15:30:59'
                  ORDER BY tick_date ASC, tick_time ASC, id ASC`,
-                [symUpper, expiryDateOnly, strike, right, todayIstStr]
+                [symUpper, expiryDateOnly, strike, right, lookbackIstStr, todayIstStr]
             ).catch(() => []),
             db.query(
                 `SELECT trade_date, trade_time, ${ltpCol} AS ltp, ${oiCol} AS oi
                  FROM option_chain_history
                  WHERE symbol = ? AND expiry = ? AND strike = ? AND ${ltpCol} IS NOT NULL
                  ORDER BY trade_date DESC, trade_time DESC
-                 LIMIT 600`,
+                 LIMIT 1200`,
                 [symUpper, expiryDateOnly, strike]
             ).catch(() => []),
         ]);

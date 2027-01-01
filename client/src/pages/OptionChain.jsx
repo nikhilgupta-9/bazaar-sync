@@ -19,7 +19,7 @@ import React, { useMemo, useState, useRef, useEffect, useCallback, useLayoutEffe
 //  • Settings drawer for column customisation, strikes range (±10, ±20, ±30, All), and quick presets
 //  • Complete Dark / Light / Ocean theme support
 
-import { useParams, useNavigate, useLocation, useSearchParams, Navigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation, useSearchParams, Navigate, Link } from "react-router-dom";
 import { useOptionChain } from "../hooks/useOptionChain";
 import { useCryptoOptionChain } from "../hooks/useCryptoOptionChain";
 import { CRYPTO_COINS } from "../services/cryptoOptionChainApi";
@@ -49,7 +49,7 @@ import {
     TbTrendingUp,
     TbTrendingDown,
 } from "react-icons/tb";
-import { FiMaximize2, FiTrash2, FiExternalLink, FiX, FiZap, FiBarChart2, FiStar, FiTrendingUp, FiDroplet, FiBriefcase, FiDownload, FiChevronDown, FiAlertTriangle } from "react-icons/fi";
+import { FiMaximize2, FiTrash2, FiExternalLink, FiX, FiZap, FiBarChart2, FiLayers, FiStar, FiTrendingUp, FiDroplet, FiBriefcase, FiDownload, FiChevronDown, FiAlertTriangle } from "react-icons/fi";
 import { SymbolLogo, getSymbolMeta, MCX_SYMBOLS } from "../utils/symbolIcons";
 import ThemeSelect from "../components/ThemeSelect";
 
@@ -2079,6 +2079,17 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             >
                                                                 <FiBarChart2 size={11} strokeWidth={2.5} />
                                                             </button>
+                                                            {!isCrypto && data?.selectedExpiry && (
+                                                                <Link
+                                                                    to={`/footprint-console?symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(data.selectedExpiry)}&strike=${encodeURIComponent(strike)}&right=CE&view=footprint`}
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                    className="h-[18px] w-[18px] rounded-[4px] shrink-0 flex items-center justify-center bg-teal-900 text-teal-200 border border-teal-500/60 hover:bg-teal-600 hover:text-white shadow-xs transition-colors cursor-pointer"
+                                                                    title="Open Options Footprint Console"
+                                                                    aria-label={`Footprint ${strike} CE`}
+                                                                >
+                                                                    <FiLayers size={10} strokeWidth={2.5} />
+                                                                </Link>
+                                                            )}
                                                             <span className="inline-flex items-center gap-1 tabular-nums">
                                                                 {ceStaleReason && (
                                                                     <span
@@ -2214,6 +2225,17 @@ function OptionChainView({ market, symbol, data: liveData, loading, error, isLiv
                                                             >
                                                                 <FiBarChart2 size={11} strokeWidth={2.5} />
                                                             </button>
+                                                            {!isCrypto && data?.selectedExpiry && (
+                                                                <Link
+                                                                    to={`/footprint-console?symbol=${encodeURIComponent(symbol)}&expiry=${encodeURIComponent(data.selectedExpiry)}&strike=${encodeURIComponent(strike)}&right=PE&view=footprint`}
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                    className="h-[18px] w-[18px] rounded-[4px] shrink-0 flex items-center justify-center bg-teal-900 text-teal-200 border border-teal-500/60 hover:bg-teal-600 hover:text-white shadow-xs transition-colors cursor-pointer"
+                                                                    title="Open Options Footprint Console"
+                                                                    aria-label={`Footprint ${strike} PE`}
+                                                                >
+                                                                    <FiLayers size={10} strokeWidth={2.5} />
+                                                                </Link>
+                                                            )}
                                                         </div>
                                                     </td>
 
