@@ -116,6 +116,14 @@ const OPTION_RADAR_LINKS = [
         badgeColor: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
         icon: FiGrid,
     },
+    {
+        to: "/straddle-chart/nifty",
+        label: "Straddle Chart",
+        desc: "Multi-strike straddle chart with OI & footprint",
+        badge: "STRADDLE",
+        badgeColor: "bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/20",
+        icon: FiTrendingUp,
+    },
 ];
 
 const NEWS_EVENTS_LINKS = [
@@ -401,7 +409,8 @@ function OptionRadarMenu({ isCrypto }) {
                 isHistoricalOptionChain(loc) ||
                 loc.pathname.startsWith("/buyers-sellers") ||
                 loc.pathname.startsWith("/expected-move") ||
-                loc.pathname.startsWith("/footprint-console")
+                loc.pathname.startsWith("/footprint-console") ||
+                loc.pathname.startsWith("/straddle-chart")
             }
             items={OPTION_RADAR_LINKS}
             widthClass="w-80"

@@ -156,6 +156,33 @@ export async function fetchEpmAnalysis(symbol, { expiry, strike, right, horizon 
 }
 
 /**
+ * Fetch aligned MultiStrike / Straddle Chart series + 5m/15m/1h footprint data.
+ * strikes: array of { strike, right } or "25300:CE,25300:PE" string.
+ */
+export async function fetchMultistrikeData(symbol, { expiry, strikes = [], mode = "live", date = null, timeframe = "1m", prevDay = true } = {}) {
+    const url = new URL(`${API_URL}/api/option-chain/${encodeURIComponent(symbol.toLowerCase())}/multistrike`);
+    if (expiry) url.searchParams.set("expiry", expiry);
+    const strikesParam = Array.isArray(strikes)
+        ? strikes.map((s) => (typeof s === "string" ? s : `${s.strike}:${s.right}`)).join(",")
+        : String(strikes || "");
+    if (strikesParam) url.searchParams.set("strikes", strikesParam);
+    if (mode) url.searchParams.set("mode", mode);
+    if (date) url.searchParams.set("date", date);
+    if (timeframe) url.searchParams.set("timeframe", timeframe);
+    url.searchParams.set("prevDay", String(Boolean(prevDay)));
+
+    const res = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(25000),
+    });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `MultiStrike fetch failed (${res.status})`);
+    }
+    return res.json();
+}
+
+/**
  * Fetch stored OHLCV history for the underlying (index/stock), for the
  * Strategy Builder's "Underlying Chart" tab. Reads ohlcv_data only — see
  * server/routes/optionChain.js's /:symbol/underlying-history.

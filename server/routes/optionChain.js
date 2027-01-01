@@ -309,6 +309,30 @@ router.get("/:symbol/intraday", async (req, res) => {
 });
 
 const epmService = require("../services/epmService");
+const straddleChartService = require("../services/straddleChartService");
+
+// GET /api/option-chain/:symbol/multistrike — MultiStrike / Straddle Chart
+// Returns aligned underlying/future series, selected option strike series (CE/PE),
+// 5m/15m/1h Buy vs Sell footprint metrics, and OI / Change in OI.
+router.get("/:symbol/multistrike", async (req, res) => {
+    try {
+        const { symbol } = req.params;
+        const { expiry, strikes, mode, date, timeframe, prevDay } = req.query;
+        const payload = await straddleChartService.getMultistrikeData({
+            symbol,
+            expiry: expiry || null,
+            strikesRaw: strikes || "",
+            mode: mode || "live",
+            date: date || null,
+            timeframe: timeframe || "1m",
+            includePrevDay: prevDay !== "false",
+        });
+        res.json(payload);
+    } catch (err) {
+        console.error("[MultiStrike Route Error]", err);
+        res.status(err.status || 500).json({ error: err.message || "Failed to fetch multistrike chart data" });
+    }
+});
 
 // GET /api/option-chain/:symbol/epm — Realized-Volatility Expected Premium Move (EPM)
 // Combines live_option_ticks + option_chain_history 5-min candles, rolling log-return sigma,
