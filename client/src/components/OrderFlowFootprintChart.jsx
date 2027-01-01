@@ -584,10 +584,14 @@ export default function OrderFlowFootprintChart({
                 });
             }
         };
+        const subscribe = () => socket.emit("tv:subscribe", { symbol: cleanSym });
         socket.on("tv:delta", onDelta);
-        if (socket.connected) socket.emit("tv:subscribe", { symbol: cleanSym });
+        socket.on("connect", subscribe);
+        if (socket.connected) subscribe();
         return () => {
             socket.off("tv:delta", onDelta);
+            socket.off("connect", subscribe);
+            socket.emit("tv:unsubscribe", { symbol: cleanSym });
         };
     }, [symbol, resolution, selectedDate]);
 

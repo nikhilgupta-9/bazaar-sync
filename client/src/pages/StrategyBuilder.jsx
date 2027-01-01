@@ -1024,8 +1024,9 @@ export default function StrategyBuilder() {
     // already broadcasts every active expiry), and poll every 15s as fallback
     // so multi-expiry Total P&L and Overall SL/TG stay accurate in live market.
     const offscreenExpiriesKey = useMemo(() => {
+        if (!data?.selectedExpiry) return "";
         const active = new Set();
-        const selected = data?.selectedExpiry ? String(data.selectedExpiry) : "";
+        const selected = String(data.selectedExpiry);
         for (const leg of legs) {
             if (leg.type !== "FUT" && leg.expiry && String(leg.expiry) !== selected) {
                 active.add(String(leg.expiry));

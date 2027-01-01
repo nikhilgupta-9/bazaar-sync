@@ -37,33 +37,102 @@ router.get("/:symbol/contract-history", async (req, res) => {
         const ltpCol = right === "CE" ? "ce_ltp" : "pe_ltp";
         const oiCol = right === "CE" ? "ce_oi" : "pe_oi";
 
-        const rows = await db.query(
-            `SELECT trade_date, trade_time, ${ltpCol} AS ltp, ${oiCol} AS oi
-             FROM option_chain_history
-             WHERE UPPER(symbol) = UPPER(?) AND expiry = ? AND strike = ?
-             ORDER BY trade_date ASC, trade_time ASC`,
-            [symbol, expiryDateOnly, strike]
-        );
+        const symUpper = String(symbol || "").toUpperCase();
+        const istNow = new Date(Date.now() + 5.5 * 3600 * 1000);
+        const todayIstStr = istNow.toISOString().slice(0, 10);
 
-        let points = rows
-            .filter((r) => r.ltp != null)
-            .map((r) => {
-                // trade_date is a plain 'YYYY-MM-DD' string (dateStrings:true)
-                const [y, m, d] = String(r.trade_date).slice(0, 10).split("-").map(Number);
-                const [hh, mm, ss] = String(r.trade_time).split(":").map(Number);
-                return {
-                    time: Math.floor(Date.UTC(y, m - 1, d, hh, mm, ss) / 1000),
-                    value: parseFloat(r.ltp),
-                    oi: r.oi != null ? parseInt(r.oi) : null,
-                };
+        // Fetch today's live 09:15–15:30 ticks (real OHLCV + cumulative day volume)
+        // in parallel with recent historical snapshots so the Option Footprint chart
+        // displays the live session starting from 09:15 IST right up to now.
+        const [liveTickRows, histRowsDesc] = await Promise.all([
+            db.query(
+                `SELECT tick_date, tick_time, ltp, volume, oi
+                 FROM live_option_ticks
+                 WHERE underlying = ? AND expiry = ? AND strike = ? AND opt_right = ?
+                   AND tick_date = ? AND tick_time BETWEEN '09:15:00' AND '15:30:59'
+                 ORDER BY tick_date ASC, tick_time ASC, id ASC`,
+                [symUpper, expiryDateOnly, strike, right, todayIstStr]
+            ).catch(() => []),
+            db.query(
+                `SELECT trade_date, trade_time, ${ltpCol} AS ltp, ${oiCol} AS oi
+                 FROM option_chain_history
+                 WHERE symbol = ? AND expiry = ? AND strike = ? AND ${ltpCol} IS NOT NULL
+                 ORDER BY trade_date DESC, trade_time DESC
+                 LIMIT 600`,
+                [symUpper, expiryDateOnly, strike]
+            ).catch(() => []),
+        ]);
+
+        const byMinute = new Map();
+
+        // 1. Seed historical minute snapshots (older sessions / fallback)
+        for (const r of histRowsDesc.reverse()) {
+            const [y, m, d] = String(r.trade_date).slice(0, 10).split("-").map(Number);
+            const [hh, mm] = String(r.trade_time).split(":").map(Number);
+            const epochSec = Math.floor(Date.UTC(y, m - 1, d, hh, mm, 0) / 1000);
+            const ltp = parseFloat(r.ltp);
+            if (!Number.isFinite(ltp) || ltp <= 0) continue;
+            byMinute.set(epochSec, {
+                time: epochSec,
+                open: ltp,
+                high: ltp,
+                low: ltp,
+                close: ltp,
+                value: ltp,
+                oi: r.oi != null ? parseInt(r.oi, 10) : null,
+                volume: 0,
             });
+        }
+
+        // 2. Build true 1-minute OHLCV candles from today's live ticks (09:15 IST+)
+        if (Array.isArray(liveTickRows) && liveTickRows.length > 0) {
+            const todayBars = new Map();
+            let prevCumVol = null;
+            for (const tk of liveTickRows) {
+                const ltp = parseFloat(tk.ltp);
+                if (!Number.isFinite(ltp) || ltp <= 0) continue;
+                const [y, m, d] = String(tk.tick_date).slice(0, 10).split("-").map(Number);
+                const [hh, mm] = String(tk.tick_time).split(":").map(Number);
+                const epochSec = Math.floor(Date.UTC(y, m - 1, d, hh, mm, 0) / 1000);
+                const cumVol = tk.volume != null && Number.isFinite(Number(tk.volume)) ? Number(tk.volume) : null;
+                let deltaVol = 0;
+                if (cumVol != null) {
+                    if (prevCumVol != null && cumVol >= prevCumVol) deltaVol = cumVol - prevCumVol;
+                    prevCumVol = cumVol;
+                }
+                const cur = todayBars.get(epochSec);
+                if (!cur) {
+                    todayBars.set(epochSec, {
+                        time: epochSec,
+                        open: ltp,
+                        high: ltp,
+                        low: ltp,
+                        close: ltp,
+                        value: ltp,
+                        oi: tk.oi != null ? parseInt(tk.oi, 10) : null,
+                        volume: deltaVol,
+                    });
+                } else {
+                    if (ltp > cur.high) cur.high = ltp;
+                    if (ltp < cur.low) cur.low = ltp;
+                    cur.close = ltp;
+                    cur.value = ltp;
+                    if (tk.oi != null) cur.oi = parseInt(tk.oi, 10);
+                    cur.volume += deltaVol;
+                }
+            }
+            for (const [k, v] of todayBars.entries()) {
+                byMinute.set(k, v);
+            }
+        }
+
+        let points = [...byMinute.values()].sort((a, b) => a.time - b.time);
 
         // Fallback: If no option_chain_history snapshots recorded yet, synthesize
         // realistic minute-by-minute contract history using underlying ohlcv_data + Black-Scholes!
         if (!points.length) {
-            const symUpper = symbol.toUpperCase();
             const latestDateRows = await db.query(
-                `SELECT trade_date FROM ohlcv_data WHERE UPPER(symbol) = ? ORDER BY trade_date DESC LIMIT 1`,
+                `SELECT trade_date FROM ohlcv_data WHERE symbol = ? ORDER BY trade_date DESC LIMIT 1`,
                 [symUpper]
             );
             if (latestDateRows.length) {
@@ -71,7 +140,7 @@ router.get("/:symbol/contract-history", async (req, res) => {
                 const candleRows = await db.query(
                     `SELECT trade_date, trade_time, open, high, low, close, volume
                      FROM ohlcv_data
-                     WHERE UPPER(symbol) = ? AND trade_date = ?
+                     WHERE symbol = ? AND trade_date = ?
                      ORDER BY trade_time ASC`,
                     [symUpper, candleTradeDate]
                 );

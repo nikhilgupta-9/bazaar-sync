@@ -81,7 +81,7 @@ export function fmtPriceVal(p, isSpot = false) {
 
 export function fmtIstTime(sec, isDaily = false) {
     if (!Number.isFinite(Number(sec))) return "—";
-    const d = new Date((Number(sec) + 19800) * 1000);
+    const d = new Date((Number(sec) + (isDaily ? 0 : 19800)) * 1000);
     if (isDaily) {
         const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
         return `${String(d.getUTCDate()).padStart(2, "0")} ${mon}`;

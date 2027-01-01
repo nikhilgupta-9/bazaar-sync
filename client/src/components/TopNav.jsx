@@ -303,7 +303,7 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
             <button
                 type="button"
                 onClick={handleToggle}
-                className={`group flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-all cursor-pointer ${
+                className={`group flex items-center gap-1 rounded-lg px-2 2xl:px-2.5 py-1.5 text-xs 2xl:text-sm font-semibold transition-all cursor-pointer ${
                     isActive
                         ? activeBtnClass
                         : "text-gray-600 hover:text-gray-900 hover:bg-gray-100/70 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800/60"
@@ -527,7 +527,7 @@ export default function TopNav() {
                     button, below) — this used to be text-sm, so a plain link like
                     "Simulator" rendered visibly bigger than "Strategy Builder" ▾
                     sitting right next to it in the same row. */}
-                <nav className="hidden items-center gap-3 2xl:gap-5 whitespace-nowrap text-xs 2xl:text-sm font-semibold text-gray-600 dark:text-gray-300 xl:flex">
+                <nav className="hidden items-center gap-2 2xl:gap-4 whitespace-nowrap text-xs 2xl:text-sm font-semibold text-gray-600 dark:text-gray-300 xl:flex">
                     {navLinks.map((link) =>
                         link.dropdown === "strategy-builder" ? (
                             <StrategyBuilderMenu key="strategy-builder" isCrypto={isCrypto} />

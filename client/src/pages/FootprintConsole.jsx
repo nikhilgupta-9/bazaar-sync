@@ -22,6 +22,7 @@ import {
     fetchOptionChain,
     fetchSymbolList,
 } from "../services/optionChainApi";
+import { subscribeLiveTicks } from "../services/liveSocket";
 import FootprintCandleChart from "../components/orderFlow/FootprintCandleChart";
 import OrderFlowFootprintChart from "../components/OrderFlowFootprintChart";
 import {
@@ -36,6 +37,20 @@ import {
 } from "../utils/footprintCalc";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
+const IST_OFFSET_SEC = 19800; // 5h 30m — /contract-history returns IST wall-clock digits as UTC
+
+function parseMarketOpen(status) {
+    if (status && typeof status === "object") return Boolean(status.isOpen);
+    return String(status || "").toUpperCase().includes("OPEN");
+}
+
+function toEpochSec(ts) {
+    if (typeof ts === "number" && Number.isFinite(ts)) {
+        return Math.floor(ts > 1e12 ? ts / 1000 : ts);
+    }
+    const parsed = Date.parse(ts);
+    return Number.isNaN(parsed) ? Math.floor(Date.now() / 1000) : Math.floor(parsed / 1000);
+}
 
 const INDEX_LABELS = {
     NIFTY: "Nifty 50",
@@ -282,10 +297,17 @@ export default function FootprintConsole() {
         }
     }, [symbol, expiry, right, strike, optTimeframe, optShowFootprint, viewMode, spotTimeframe, spotShowFootprint, spotView]);
 
-    const [marketStatus, setMarketStatus] = useState("CLOSED");
+    const [marketStatus, setMarketStatus] = useState({ isOpen: false });
     const [spotQuote, setSpotQuote] = useState(null);
     const [spotChange, setSpotChange] = useState(null);
     const [spotChangePct, setSpotChangePct] = useState(null);
+    const spotPrevCloseRef = useRef(null);
+    const chainReqRef = useRef(0);
+    const contractReqRef = useRef(0);
+    const spotReqRef = useRef(0);
+    const contractInFlightRef = useRef(false);
+    const spotInFlightRef = useRef(false);
+    const [loadedChainSymbol, setLoadedChainSymbol] = useState("");
     const [optPoints, setOptPoints] = useState([]);
     const [optLoading, setOptLoading] = useState(true);
     const [optError, setOptError] = useState(null);
@@ -296,6 +318,26 @@ export default function FootprintConsole() {
 
     const [quotes, setQuotes] = useState([]);
     const [clock, setClock] = useState(() => new Date());
+    const [viewportMode, setViewportMode] = useState(() => {
+        if (typeof window === "undefined") return "desktop";
+        if (window.innerWidth < 640) return "mobile";
+        if (window.innerWidth < 1024) return "tablet";
+        return "desktop";
+    });
+    const prevOptCumVolRef = useRef(null);
+    useEffect(() => {
+        prevOptCumVolRef.current = null;
+    }, [symbol, expiry, strike, right]);
+
+    useEffect(() => {
+        const onResize = () => {
+            if (window.innerWidth < 640) setViewportMode("mobile");
+            else if (window.innerWidth < 1024) setViewportMode("tablet");
+            else setViewportMode("desktop");
+        };
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, []);
 
     const activeMeta = useMemo(
         () => getInstrumentMeta(symbol, indicesList),
@@ -339,8 +381,10 @@ export default function FootprintConsole() {
     }, [loadQuotes]);
 
     const loadChain = useCallback(async (sym, exp) => {
+        const reqId = ++chainReqRef.current;
         try {
             const data = await fetchOptionChain(sym, exp || undefined);
+            if (reqId !== chainReqRef.current) return;
             const nextExpiries = Array.isArray(data.expiries) ? data.expiries : [];
             const nextRows = Array.isArray(data.rows) ? data.rows : [];
             const strikeList = nextRows
@@ -354,7 +398,9 @@ export default function FootprintConsole() {
             setSpotQuote(data.spotPrice ?? null);
             setSpotChange(data.spotChange ?? null);
             setSpotChangePct(data.spotChangePercent ?? null);
-            setMarketStatus(data.marketStatus || "CLOSED");
+            spotPrevCloseRef.current = data.spotPrevClose ?? null;
+            setMarketStatus(data.marketStatus || { isOpen: false });
+            setLoadedChainSymbol(sym);
 
             const chosenExp = exp && nextExpiries.includes(exp) ? exp : data.selectedExpiry || nextExpiries[0] || "";
             if (chosenExp && chosenExp !== exp) setExpiry(chosenExp);
@@ -365,7 +411,7 @@ export default function FootprintConsole() {
                 return strikeList[Math.floor(strikeList.length / 2)] ?? null;
             });
         } catch (err) {
-            setOptError(err.message);
+            if (reqId === chainReqRef.current) setOptError(err.message);
         }
     }, []);
 
@@ -374,8 +420,25 @@ export default function FootprintConsole() {
         const symChanged = prevSymRef.current !== symbol;
         prevSymRef.current = symbol;
         if (symChanged) {
+            // Clear previous symbol's quote, prevClose, chain, and bars immediately
+            // so switching symbols never shows stale strikes or cross-symbol % change.
+            contractReqRef.current++;
+            contractInFlightRef.current = false;
+            spotPrevCloseRef.current = null;
+            setLoadedChainSymbol("");
+            setExpiries([]);
+            setStrikes([]);
+            setAtmStrike(null);
+            setSpotQuote(null);
+            setSpotChange(null);
+            setSpotChangePct(null);
             setExpiry("");
             setStrike(null);
+            setOptPoints([]);
+            setOptLoading(true);
+            setOptError(null);
+            setSpotRawBars([]);
+            setSelectedBarIdx(-1);
             loadChain(symbol, "");
         } else {
             // Initial mount / page refresh: keep saved expiry & strike if still valid in live chain
@@ -388,29 +451,64 @@ export default function FootprintConsole() {
         loadChain(symbol, nextExp);
     };
 
-    const loadContract = useCallback(() => {
+    const loadContract = useCallback((silent = false) => {
         if (!symbol || !expiry || strike == null) return;
-        setOptLoading(true);
-        setOptError(null);
+        // Never fire contract-history with a previous symbol's stale expiry/strike
+        if (loadedChainSymbol !== symbol) return;
+        if (expiries.length > 0 && !expiries.includes(expiry)) return;
+        if (strikes.length > 0 && !strikes.includes(Number(strike))) return;
+        // Avoid piling up duplicate slow background polls
+        if (silent && contractInFlightRef.current) return;
+
+        const reqId = ++contractReqRef.current;
+        contractInFlightRef.current = true;
+        if (!silent) {
+            setOptLoading(true);
+            setOptError(null);
+            setOptPoints([]);
+            setSelectedBarIdx(-1);
+        }
         fetchContractHistory(symbol, { strike, expiry, right })
             .then((data) => {
-                setOptPoints(Array.isArray(data?.points) ? data.points : []);
-                setSelectedBarIdx(-1);
+                if (reqId !== contractReqRef.current) return;
+                // /contract-history encodes IST wall-clock digits as UTC — shift to true
+                // UTC epoch seconds so fmtIstTime / fmtIstTimeWithSec / aggregateBars match
+                // /api/tv/history and live socket frames without a +5:30 double-shift.
+                const raw = Array.isArray(data?.points) ? data.points : [];
+                const normalized = raw.map((p) => ({
+                    ...p,
+                    time: Number(p.time) - IST_OFFSET_SEC,
+                }));
+                setOptPoints(normalized);
+                if (!silent) setSelectedBarIdx(-1);
             })
             .catch((err) => {
-                setOptPoints([]);
-                setOptError(err.message);
+                if (reqId !== contractReqRef.current) return;
+                if (!silent) {
+                    setOptPoints([]);
+                    setOptError(err.message);
+                }
             })
-            .finally(() => setOptLoading(false));
-    }, [symbol, expiry, strike, right]);
+            .finally(() => {
+                if (reqId === contractReqRef.current) {
+                    contractInFlightRef.current = false;
+                    if (!silent) setOptLoading(false);
+                }
+            });
+    }, [symbol, expiry, strike, right, loadedChainSymbol, expiries, strikes]);
 
     useEffect(() => {
-        loadContract();
+        loadContract(false);
     }, [loadContract]);
 
-    const loadSpotHistory = useCallback(() => {
-        setSpotLoading(true);
-        setSpotError(null);
+    const loadSpotHistory = useCallback((silent = false) => {
+        if (silent && spotInFlightRef.current) return;
+        const reqId = ++spotReqRef.current;
+        spotInFlightRef.current = true;
+        if (!silent) {
+            setSpotLoading(true);
+            setSpotError(null);
+        }
         const toSec = Math.floor(Date.now() / 1000);
         const lookbackDays = activeSpotTfObj.key === "D" ? 90 : activeSpotTfObj.key === "1h" ? 20 : 5;
         const fromSec = toSec - lookbackDays * 86400;
@@ -422,8 +520,9 @@ export default function FootprintConsole() {
                 return r.json();
             })
             .then((d) => {
+                if (reqId !== spotReqRef.current) return;
                 if (d?.s !== "ok" || !Array.isArray(d.t)) {
-                    setSpotRawBars([]);
+                    if (!silent) setSpotRawBars([]);
                     return;
                 }
                 const list = d.t.map((t, i) => ({
@@ -435,28 +534,151 @@ export default function FootprintConsole() {
                     volume: Number(d.v?.[i] || 0),
                 }));
                 setSpotRawBars(list);
+                setSpotError(null);
             })
             .catch((err) => {
-                setSpotRawBars([]);
-                setSpotError(err.message);
+                if (reqId !== spotReqRef.current) return;
+                if (!silent) {
+                    setSpotRawBars([]);
+                    setSpotError(err.message);
+                }
             })
-            .finally(() => setSpotLoading(false));
+            .finally(() => {
+                if (reqId === spotReqRef.current) {
+                    spotInFlightRef.current = false;
+                    if (!silent) setSpotLoading(false);
+                }
+            });
     }, [symbol, activeSpotTfObj]);
 
     useEffect(() => {
-        loadSpotHistory();
+        loadSpotHistory(false);
     }, [loadSpotHistory]);
+
+    const isMarketOpen = parseMarketOpen(marketStatus);
+
+    // Live socket ticks: update spot quote + latest option/spot candle in real time (~1s)
+    useEffect(() => {
+        if (!symbol) return undefined;
+        const unsubscribe = subscribeLiveTicks(
+            symbol,
+            (frame) => {
+                if (!frame) return;
+                const frameSec = toEpochSec(frame.timestamp);
+                const spot = frame.spot != null ? Number(frame.spot) : null;
+                if (spot != null && Number.isFinite(spot)) {
+                    setSpotQuote(spot);
+                    const prevClose = spotPrevCloseRef.current;
+                    if (prevClose != null && Number(prevClose) > 0) {
+                        const diff = spot - Number(prevClose);
+                        setSpotChange(diff);
+                        setSpotChangePct((diff / Number(prevClose)) * 100);
+                    }
+                    // Patch latest intraday spot candle live
+                    if (activeSpotTfObj.key !== "D") {
+                        const bucketSec = activeSpotTfObj.minutes * 60;
+                        const barTime = Math.floor(frameSec / bucketSec) * bucketSec;
+                        setSpotRawBars((prev) => {
+                            if (!prev.length) return prev;
+                            const last = prev[prev.length - 1];
+                            if (barTime === last.time) {
+                                if (last.close === spot && last.high >= spot && last.low <= spot) return prev;
+                                const updated = {
+                                    ...last,
+                                    high: Math.max(last.high, spot),
+                                    low: Math.min(last.low, spot),
+                                    close: spot,
+                                };
+                                return [...prev.slice(0, -1), updated];
+                            }
+                            if (barTime > last.time) {
+                                return [...prev, { time: barTime, open: spot, high: spot, low: spot, close: spot, volume: 0 }];
+                            }
+                            return prev;
+                        });
+                    }
+                }
+
+                // Patch latest option candle live when tick matches selected expiry & strike
+                if (expiry && strike != null && Array.isArray(frame.ticks)) {
+                    if (frame.expiry && String(frame.expiry).slice(0, 10) !== String(expiry).slice(0, 10)) return;
+                    const match = frame.ticks.find((t) => Number(t.strike) === Number(strike));
+                    const rawLtp = match ? (right === "CE" ? match.ceLtp : match.peLtp) : null;
+                    const rawVol = match ? (right === "CE" ? match.ceVolume : match.peVolume) : null;
+                    const cumVol = rawVol != null && Number.isFinite(Number(rawVol)) ? Number(rawVol) : null;
+                    let deltaVol = 0;
+                    if (cumVol != null) {
+                        if (prevOptCumVolRef.current != null && cumVol >= prevOptCumVolRef.current) {
+                            deltaVol = cumVol - prevOptCumVolRef.current;
+                        }
+                        prevOptCumVolRef.current = cumVol;
+                    }
+                    const ltp = rawLtp != null ? Number(rawLtp) : null;
+                    if (ltp != null && Number.isFinite(ltp) && ltp > 0) {
+                        const barTime = Math.floor(frameSec / 60) * 60;
+                        setOptPoints((prev) => {
+                            if (!prev.length) return prev;
+                            const last = prev[prev.length - 1];
+                            const lastOpen = Number(last.open ?? last.value ?? last.close ?? ltp);
+                            const lastHigh = Number(last.high ?? last.value ?? last.close ?? ltp);
+                            const lastLow = Number(last.low ?? last.value ?? last.close ?? ltp);
+                            if (barTime === last.time) {
+                                if (deltaVol === 0 && Number(last.close ?? last.value) === ltp && lastHigh >= ltp && lastLow <= ltp) return prev;
+                                return [
+                                    ...prev.slice(0, -1),
+                                    {
+                                        ...last,
+                                        open: lastOpen,
+                                        high: Math.max(lastHigh, ltp),
+                                        low: Math.min(lastLow, ltp),
+                                        close: ltp,
+                                        value: ltp,
+                                        volume: Number(last.volume || 0) + deltaVol,
+                                    },
+                                ];
+                            }
+                            if (barTime > last.time) {
+                                return [...prev, { time: barTime, open: ltp, high: ltp, low: ltp, close: ltp, value: ltp, volume: deltaVol }];
+                            }
+                            return prev;
+                        });
+                    }
+                }
+            },
+            (status) => {
+                if (status) {
+                    setMarketStatus((prev) => ({
+                        ...(prev && typeof prev === "object" ? prev : {}),
+                        isOpen: Boolean(status.marketOpen),
+                        feedConnected: status.feedConnected,
+                    }));
+                }
+            }
+        );
+        return unsubscribe;
+    }, [symbol, expiry, strike, right, activeSpotTfObj]);
+
+    // Silent background poll every 15s during market hours so volumes/OI/new bars stay fresh
+    useEffect(() => {
+        if (!isMarketOpen) return undefined;
+        const id = setInterval(() => {
+            loadContract(true);
+            loadSpotHistory(true);
+        }, 15000);
+        return () => clearInterval(id);
+    }, [isMarketOpen, loadContract, loadSpotHistory]);
 
     const optionFootprint = useMemo(() => {
         const agg = aggregateBars(optPoints, optTimeframe);
-        const count = optShowFootprint ? 8 : 14;
+        // Show the full live session starting from 09:15 IST (scrollable on narrow screens)
+        const count = optShowFootprint ? 75 : 100;
         return buildFootprintData(agg.slice(-count), { levels: 6, imbalanceRatio: 1.5 });
     }, [optPoints, optTimeframe, optShowFootprint]);
 
     const spotFootprint = useMemo(() => {
-        const count = spotExpanded ? (spotShowFootprint ? 10 : 18) : spotShowFootprint ? 4 : 9;
+        const count = spotShowFootprint ? 48 : 80;
         return buildFootprintData(spotRawBars.slice(-count), { levels: 5, imbalanceRatio: 1.5 });
-    }, [spotRawBars, spotShowFootprint, spotExpanded]);
+    }, [spotRawBars, spotShowFootprint]);
 
     // Rich Spot Session Order Flow summary for the upgraded Right panel
     const spotSummary = useMemo(() => {
@@ -495,20 +717,23 @@ export default function FootprintConsole() {
 
     const handleRefreshAll = () => {
         loadChain(symbol, expiry);
-        loadContract();
-        loadSpotHistory();
+        loadContract(false);
+        loadSpotHistory(false);
         loadQuotes();
     };
 
-    const isMarketOpen = String(marketStatus).toUpperCase().includes("OPEN");
     const spotUp = Number(spotChange || 0) >= 0;
 
+    const isMobile = viewportMode === "mobile";
+    const optChartHeight = isMobile ? 260 : viewportMode === "tablet" ? 295 : 318;
+    const spotChartHeight = spotExpanded ? (isMobile ? 340 : 460) : isMobile ? 310 : viewportMode === "tablet" ? 370 : 458;
+
     return (
-        <div className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-3 px-2.5 py-2.5 sm:px-4 sm:py-3">
-            {/* ───────────────── BALANCED 65/35 CONSOLE GRID ───────────────── */}
+        <div className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-2.5 sm:gap-3 px-2 py-2 sm:px-4 sm:py-3 overflow-x-clip">
+            {/* ───────────────── RESPONSIVE SPLIT CONSOLE GRID ───────────────── */}
             <div
-                className={`grid flex-1 grid-cols-1 gap-3 ${
-                    spotExpanded ? "" : "xl:grid-cols-[minmax(0,1.78fr)_minmax(470px,1fr)]"
+                className={`grid flex-1 grid-cols-1 gap-2.5 sm:gap-3 min-w-0 ${
+                    spotExpanded ? "" : "lg:grid-cols-[minmax(0,1.62fr)_minmax(340px,1fr)] xl:grid-cols-[minmax(0,1.78fr)_minmax(470px,1fr)]"
                 }`}
             >
                 {/* LEFT: OPTIONS PREMIUM FOOTPRINT + DETAILS & BIG TRADES */}
@@ -631,11 +856,11 @@ export default function FootprintConsole() {
                                         }`}
                                     >
                                         <FiLayers size={12} />
-                                        <span>Footprint: {optShowFootprint ? "Yes" : "No"}</span>
+                                        <span>Footprint: {optShowFootprint ? "On" : "Off"}</span>
                                     </button>
                                 </div>
 
-                                <div className="inline-flex items-center rounded-lg border border-line bg-surface-raised p-0.5">
+                                <div className="inline-flex max-w-full overflow-x-auto scrollbar-none items-center rounded-lg border border-line bg-surface-raised p-0.5">
                                     {TIMEFRAMES.map((tf) => (
                                         <button
                                             key={tf.key}
@@ -674,8 +899,8 @@ export default function FootprintConsole() {
                                 onSelectBar={setSelectedBarIdx}
                                 deltaTitle="Delta Indicator (Option)"
                                 showCandleFootprint={true}
-                                chartHeight={318}
-                                deltaHeight={74}
+                                chartHeight={optChartHeight}
+                                deltaHeight={isMobile ? 64 : 74}
                                 hasRealVolume={optionFootprint.hasRealVolume}
                             />
                         )}
@@ -884,14 +1109,14 @@ export default function FootprintConsole() {
                                     type="button"
                                     onClick={() => setSpotShowFootprint((v) => !v)}
                                     aria-pressed={spotShowFootprint}
-                                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer ${
+                                    className={`inline-flex h-8 sm:h-7 items-center gap-1 rounded-lg border px-2.5 text-label font-bold transition cursor-pointer whitespace-nowrap ${
                                         spotShowFootprint
                                             ? "border-brand-border bg-brand-soft text-brand-text"
                                             : "border-line bg-surface-raised text-fg-muted hover:text-fg"
                                     }`}
                                 >
                                     <FiLayers size={11} />
-                                    <span>{spotShowFootprint ? "Clusters" : "Candles"}</span>
+                                    <span>Footprint: {spotShowFootprint ? "On" : "Off"}</span>
                                 </button>
                             )}
                         </div>
@@ -915,21 +1140,22 @@ export default function FootprintConsole() {
                     </div>
 
                     {/* Right Main Chart Body: Footprint + Numeric Delta OR Live AI Chart Canvas */}
-                    <div className="flex min-h-[440px] flex-1 flex-col overflow-hidden">
+                    <div className="flex min-h-[300px] sm:min-h-[360px] lg:min-h-[440px] flex-1 flex-col overflow-hidden">
                         {spotView === "aichart" ? (
-                            <div className="flex h-[540px] w-full flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+                            <div className="flex h-[420px] sm:h-[480px] lg:h-[540px] w-full flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
                                 <OrderFlowFootprintChart
                                     symbol={symbol}
                                     resolution={activeSpotTfObj.tvRes}
                                     layers={AI_CHART_LAYERS}
+                                    onClose={() => setSpotView("footprint")}
                                 />
                             </div>
                         ) : spotLoading && !spotFootprint.bars.length ? (
-                            <div className="flex h-[480px] items-center justify-center rounded-xl border border-line bg-surface-muted/40 text-xs text-fg-muted animate-pulse">
+                            <div className="flex h-[320px] lg:h-[480px] items-center justify-center rounded-xl border border-line bg-surface-muted/40 text-xs text-fg-muted animate-pulse">
                                 Loading {symbol} spot footprint…
                             </div>
                         ) : spotError && !spotFootprint.bars.length ? (
-                            <div className="flex h-[320px] items-center justify-center rounded-xl border border-warn/30 bg-warn/10 p-4 text-xs text-fg">
+                            <div className="flex h-[280px] lg:h-[320px] items-center justify-center rounded-xl border border-warn/30 bg-warn/10 p-4 text-xs text-fg">
                                 {spotError}
                             </div>
                         ) : (
@@ -941,8 +1167,8 @@ export default function FootprintConsole() {
                                 isSpot={true}
                                 deltaTitle={`Delta (${activeMeta.label} Cash)`}
                                 showCandleFootprint={false}
-                                chartHeight={spotExpanded ? 460 : 458}
-                                deltaHeight={88}
+                                chartHeight={spotChartHeight}
+                                deltaHeight={isMobile ? 68 : 88}
                                 hasRealVolume={spotFootprint.hasRealVolume}
                             />
                         )}
@@ -979,8 +1205,8 @@ export default function FootprintConsole() {
             </div>
 
             {/* ───────────────── BOTTOM LIVE STATUS BAR ───────────────── */}
-            <footer className="bs-card flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs">
-                <div className="flex flex-wrap items-center gap-4">
+            <footer className="bs-card flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                     <span className="inline-flex items-center gap-1.5 font-bold">
                         <span
                             className={`h-2 w-2 rounded-full ${
