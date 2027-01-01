@@ -24,9 +24,11 @@ import {
 } from "../services/optionChainApi";
 import { subscribeLiveTicks } from "../services/liveSocket";
 import { optionTicker } from "../lib/tvDatafeed";
+import { useTheme } from "../context/ThemeContext";
 import FootprintCandleChart from "../components/orderFlow/FootprintCandleChart";
 import NormalCandleChart from "../components/orderFlow/NormalCandleChart";
 import OrderFlowFootprintChart from "../components/OrderFlowFootprintChart";
+import TradingViewChart from "../components/TradingViewChart";
 import {
     TIMEFRAMES,
     aggregateBars,
@@ -394,6 +396,7 @@ function loadFootprintPrefs() {
 }
 
 export default function FootprintConsole() {
+    const { isDark } = useTheme();
     const [searchParams] = useSearchParams();
     const [initialPrefs] = useState(loadFootprintPrefs);
     const paramSymbol = searchParams.get("symbol")?.trim().toUpperCase() || "";
@@ -430,6 +433,7 @@ export default function FootprintConsole() {
     const [optShowLiquidityWall, setOptShowLiquidityWall] = useState(() => (typeof initialPrefs.optShowLiquidityWall === "boolean" ? initialPrefs.optShowLiquidityWall : false));
     const [optShowPoc, setOptShowPoc] = useState(() => (typeof initialPrefs.optShowPoc === "boolean" ? initialPrefs.optShowPoc : true));
     const [optShowTools, setOptShowTools] = useState(() => (typeof initialPrefs.optShowTools === "boolean" ? initialPrefs.optShowTools : false));
+    const [optView, setOptView] = useState(() => (initialPrefs.optView === "tv" ? "tv" : "chart")); // "chart" | "tv"
     const [viewMode, setViewMode] = useState(() => (initialPrefs.viewMode === "heatmap" ? "heatmap" : "clean")); // "clean" (AI Chart style) | "heatmap"
     const [selectedBarIdx, setSelectedBarIdx] = useState(-1);
 
@@ -442,7 +446,9 @@ export default function FootprintConsole() {
     const [spotShowPoc, setSpotShowPoc] = useState(() => (typeof initialPrefs.spotShowPoc === "boolean" ? initialPrefs.spotShowPoc : true));
     const [spotShowTools, setSpotShowTools] = useState(() => (typeof initialPrefs.spotShowTools === "boolean" ? initialPrefs.spotShowTools : false));
     const [spotSelectedBarIdx, setSpotSelectedBarIdx] = useState(-1);
-    const [spotView, setSpotView] = useState(() => (initialPrefs.spotView === "aichart" ? "aichart" : "footprint")); // "footprint" | "aichart"
+    const [spotView, setSpotView] = useState(() =>
+        initialPrefs.spotView === "aichart" || initialPrefs.spotView === "tv" ? initialPrefs.spotView : "footprint"
+    ); // "footprint" | "aichart" | "tv"
     const [spotExpanded, setSpotExpanded] = useState(false);
 
     useEffect(() => {
@@ -461,6 +467,7 @@ export default function FootprintConsole() {
                     optShowLiquidityWall,
                     optShowPoc,
                     optShowTools,
+                    optView,
                     viewMode,
                     spotTimeframe,
                     spotShowFootprint,
@@ -475,7 +482,7 @@ export default function FootprintConsole() {
         } catch {
             /* ignore storage quota errors */
         }
-    }, [symbol, expiry, right, strike, optTimeframe, optShowFootprint, optShowBigTrades, optShowDelta, optShowLiquidityWall, optShowPoc, optShowTools, viewMode, spotTimeframe, spotShowFootprint, spotShowBigTrades, spotShowDelta, spotShowLiquidityWall, spotShowPoc, spotShowTools, spotView]);
+    }, [symbol, expiry, right, strike, optTimeframe, optShowFootprint, optShowBigTrades, optShowDelta, optShowLiquidityWall, optShowPoc, optShowTools, optView, viewMode, spotTimeframe, spotShowFootprint, spotShowBigTrades, spotShowDelta, spotShowLiquidityWall, spotShowPoc, spotShowTools, spotView]);
 
     const [marketStatus, setMarketStatus] = useState({ isOpen: false });
     const [spotQuote, setSpotQuote] = useState(null);
@@ -1034,8 +1041,8 @@ export default function FootprintConsole() {
     const spotUp = Number(spotChange || 0) >= 0;
 
     const isMobile = viewportMode === "mobile";
-    const optHasTables = optShowFootprint || optShowBigTrades;
-    const spotHasTables = spotView !== "aichart" && (spotShowFootprint || spotShowBigTrades);
+    const optHasTables = optView === "chart" && (optShowFootprint || optShowBigTrades);
+    const spotHasTables = spotView === "footprint" && (spotShowFootprint || spotShowBigTrades);
     const optChartHeight = optShowFootprint
         ? (isMobile ? 320 : viewportMode === "tablet" ? 380 : 410)
         : optHasTables
@@ -1143,10 +1150,13 @@ export default function FootprintConsole() {
                                     >
                                         <button
                                             type="button"
-                                            onClick={() => setOptShowFootprint(false)}
-                                            aria-pressed={!optShowFootprint}
+                                            onClick={() => {
+                                                setOptView("chart");
+                                                setOptShowFootprint(false);
+                                            }}
+                                            aria-pressed={optView === "chart" && !optShowFootprint}
                                             className={`inline-flex h-full items-center rounded-md px-2.5 text-label font-bold transition cursor-pointer whitespace-nowrap ${
-                                                !optShowFootprint
+                                                optView === "chart" && !optShowFootprint
                                                     ? "bg-brand text-white shadow-xs"
                                                     : "text-fg-muted hover:text-fg"
                                             }`}
@@ -1155,16 +1165,32 @@ export default function FootprintConsole() {
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => setOptShowFootprint(true)}
-                                            aria-pressed={optShowFootprint}
+                                            onClick={() => {
+                                                setOptView("chart");
+                                                setOptShowFootprint(true);
+                                            }}
+                                            aria-pressed={optView === "chart" && optShowFootprint}
                                             className={`inline-flex h-full items-center gap-1 rounded-md px-2.5 text-label font-bold transition cursor-pointer whitespace-nowrap ${
-                                                optShowFootprint
+                                                optView === "chart" && optShowFootprint
                                                     ? "bg-brand-soft text-brand-text ring-1 ring-brand-border"
                                                     : "text-fg-muted hover:text-fg"
                                             }`}
                                         >
                                             <FiLayers size={11} />
                                             <span>Footprint</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOptView("tv")}
+                                            aria-pressed={optView === "tv"}
+                                            title="Full AI Chart (TradingView Drawing Tools & Indicators)"
+                                            className={`inline-flex h-full items-center rounded-md px-2.5 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                                optView === "tv"
+                                                    ? "bg-sky-600 text-white shadow-xs"
+                                                    : "text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            AI Chart
                                         </button>
                                     </div>
 
@@ -1260,8 +1286,24 @@ export default function FootprintConsole() {
                             </div>
                         </div>
 
-                        {/* Option Premium Footprint Chart */}
-                        {optLoading && !optionFootprint.bars.length ? (
+                        {/* Option Premium Chart (TradingView / Footprint / Normal Candles) */}
+                        {optView === "tv" ? (
+                            <div className="flex h-[460px] sm:h-[520px] lg:h-[560px] w-full flex-col overflow-hidden rounded-xl border border-line bg-surface">
+                                {expiry && strike != null ? (
+                                    <TradingViewChart
+                                        key={`${optionTicker(symbol, expiry, strike, right)}_${activeOptTfObj.tvRes}_${isDark ? "dark" : "light"}`}
+                                        symbol={optionTicker(symbol, expiry, strike, right)}
+                                        interval={activeOptTfObj.tvRes}
+                                        height="100%"
+                                        contextKey="footprint-opt-tv"
+                                    />
+                                ) : (
+                                    <div className="flex h-full items-center justify-center text-xs text-fg-muted">
+                                        Loading contract…
+                                    </div>
+                                )}
+                            </div>
+                        ) : optLoading && !optionFootprint.bars.length ? (
                             <div className="flex h-[380px] items-center justify-center rounded-xl border border-line bg-surface-muted/40 text-xs text-fg-muted animate-pulse">
                                 Loading option premium footprint…
                             </div>
@@ -1308,14 +1350,16 @@ export default function FootprintConsole() {
                         )}
 
                         {/* Bottom Left: Footprint Details + Big Trades */}
-                        <OrderFlowTables
-                            activeBar={activeBar}
-                            bigTrades={optionFootprint.bigTrades}
-                            showFootprint={optShowFootprint}
-                            showBigTrades={optShowBigTrades}
-                            isDaily={optTimeframe === "D"}
-                            isSpot={false}
-                        />
+                        {optView === "chart" && (
+                            <OrderFlowTables
+                                activeBar={activeBar}
+                                bigTrades={optionFootprint.bigTrades}
+                                showFootprint={optShowFootprint}
+                                showBigTrades={optShowBigTrades}
+                                isDaily={optTimeframe === "D"}
+                                isSpot={false}
+                            />
+                        )}
                     </section>
                 )}
 
@@ -1350,26 +1394,32 @@ export default function FootprintConsole() {
                             )}
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex flex-wrap shrink-0 items-center justify-end gap-1.5">
                             <div className="inline-flex h-8 items-center rounded-lg border border-line bg-surface-raised p-0.5">
                                 {[
                                     { key: "candles", label: "Candles" },
                                     { key: "footprint", label: "Footprint" },
-                                    { key: "aichart", label: "AI Chart" },
+                                    { key: "aichart", label: "Order Flow" },
+                                    { key: "tv", label: "AI Chart" },
                                 ].map((v) => {
                                     const active =
-                                        v.key === "aichart"
-                                            ? spotView === "aichart"
-                                            : v.key === "footprint"
-                                              ? spotView === "footprint" && spotShowFootprint
-                                              : spotView === "footprint" && !spotShowFootprint;
+                                        v.key === "tv"
+                                            ? spotView === "tv"
+                                            : v.key === "aichart"
+                                              ? spotView === "aichart"
+                                              : v.key === "footprint"
+                                                ? spotView === "footprint" && spotShowFootprint
+                                                : spotView === "footprint" && !spotShowFootprint;
                                     return (
                                         <button
                                             key={v.key}
                                             type="button"
                                             aria-pressed={active}
+                                            title={v.key === "tv" ? "Full AI Chart (TradingView Drawing Tools & Indicators)" : undefined}
                                             onClick={() => {
-                                                if (v.key === "aichart") {
+                                                if (v.key === "tv") {
+                                                    setSpotView("tv");
+                                                } else if (v.key === "aichart") {
                                                     setSpotView("aichart");
                                                 } else if (v.key === "footprint") {
                                                     setSpotView("footprint");
@@ -1381,7 +1431,9 @@ export default function FootprintConsole() {
                                             }}
                                             className={`rounded-md px-2 py-1 text-micro font-bold transition cursor-pointer whitespace-nowrap ${
                                                 active
-                                                    ? "bg-brand text-white shadow-xs"
+                                                    ? v.key === "tv"
+                                                        ? "bg-sky-600 text-white shadow-xs"
+                                                        : "bg-brand text-white shadow-xs"
                                                     : "text-fg-muted hover:text-fg"
                                             }`}
                                         >
@@ -1390,6 +1442,19 @@ export default function FootprintConsole() {
                                     );
                                 })}
                             </div>
+
+                            <select
+                                aria-label="Spot timeframe"
+                                value={spotTimeframe}
+                                onChange={(e) => setSpotTimeframe(e.target.value)}
+                                className="h-8 rounded-lg border border-line bg-surface-raised px-2 text-label font-bold text-fg focus:border-brand focus:outline-none cursor-pointer"
+                            >
+                                {TIMEFRAMES.map((tf) => (
+                                    <option key={tf.key} value={tf.key}>
+                                        {tf.label}
+                                    </option>
+                                ))}
+                            </select>
 
                             <button
                                 type="button"
@@ -1405,20 +1470,7 @@ export default function FootprintConsole() {
 
                     {/* Controls + Live Cash Flow KPI Chips */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                            <select
-                                aria-label="Spot timeframe"
-                                value={spotTimeframe}
-                                onChange={(e) => setSpotTimeframe(e.target.value)}
-                                className="h-7 rounded-lg border border-line bg-surface-raised px-2 text-label font-bold text-fg focus:border-brand focus:outline-none cursor-pointer"
-                            >
-                                {TIMEFRAMES.map((tf) => (
-                                    <option key={tf.key} value={tf.key}>
-                                        {tf.label}
-                                    </option>
-                                ))}
-                            </select>
-
+                        <div className="flex flex-wrap items-center gap-1.5">
                             {spotView === "footprint" && (
                                 <>
                                     <button
@@ -1544,7 +1596,21 @@ export default function FootprintConsole() {
                             spotExpanded ? "shrink-0" : "flex-1 overflow-hidden"
                         }`}
                     >
-                        {spotView === "aichart" ? (
+                        {spotView === "tv" ? (
+                            <div
+                                className={`flex w-full flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface ${
+                                    spotExpanded ? "h-[calc(100dvh-190px)] min-h-[460px]" : "h-[460px] sm:h-[500px] lg:h-[540px]"
+                                }`}
+                            >
+                                <TradingViewChart
+                                    key={`${symbol}_${activeSpotTfObj.tvRes}_${isDark ? "dark" : "light"}`}
+                                    symbol={symbol}
+                                    interval={activeSpotTfObj.tvRes}
+                                    height="100%"
+                                    contextKey="footprint-spot-tv"
+                                />
+                            </div>
+                        ) : spotView === "aichart" ? (
                             <div
                                 className={`flex w-full flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface ${
                                     spotExpanded ? "h-[calc(100dvh-210px)] min-h-[420px]" : "h-[420px] sm:h-[480px] lg:h-[540px]"
@@ -1605,7 +1671,7 @@ export default function FootprintConsole() {
                     </div>
 
                     {/* Bottom Right: Same Footprint Details + Big Trades tables as Left Option Chart */}
-                    {spotView !== "aichart" && (
+                    {spotView === "footprint" && (
                         <OrderFlowTables
                             activeBar={activeSpotBar}
                             bigTrades={spotFootprint.bigTrades}
