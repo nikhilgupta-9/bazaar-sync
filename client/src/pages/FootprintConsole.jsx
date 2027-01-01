@@ -409,7 +409,7 @@ export default function FootprintConsole() {
     const [chainRows, setChainRows] = useState([]);
     const [chainAtmStrike, setChainAtmStrike] = useState(null);
     const [chainLoading, setChainLoading] = useState(true);
-    const [chainPopupOpen, setChainPopupOpen] = useState(false);
+    const [chainPopupOpen, setChainPopupOpen] = useState(true); // Auto-open left-anchored Option Chain popup on load
     const [optLiveLtp, setOptLiveLtp] = useState(null);
     const [strikes, setStrikes] = useState([]);
     const [strike, setStrike] = useState(() => {
@@ -417,29 +417,27 @@ export default function FootprintConsole() {
         return initialPrefs.strike != null && Number.isFinite(Number(initialPrefs.strike)) ? Number(initialPrefs.strike) : null;
     });
     const [optTimeframe, setOptTimeframe] = useState(() => initialPrefs.optTimeframe || "5m");
-    const [optShowFootprint, setOptShowFootprint] = useState(() => {
-        if (paramView === "footprint") return true;
-        return typeof initialPrefs.optShowFootprint === "boolean" ? initialPrefs.optShowFootprint : false;
-    });
+    // Left side defaults to Option Candles chart with POC enabled (unless ?view=footprint)
+    const [optShowFootprint, setOptShowFootprint] = useState(paramView === "footprint");
     const [optShowBigTrades, setOptShowBigTrades] = useState(() => (typeof initialPrefs.optShowBigTrades === "boolean" ? initialPrefs.optShowBigTrades : false));
     const [optShowDelta, setOptShowDelta] = useState(() => (typeof initialPrefs.optShowDelta === "boolean" ? initialPrefs.optShowDelta : false));
     const [optShowLiquidityWall, setOptShowLiquidityWall] = useState(() => (typeof initialPrefs.optShowLiquidityWall === "boolean" ? initialPrefs.optShowLiquidityWall : false));
-    const [optShowPoc, setOptShowPoc] = useState(() => (typeof initialPrefs.optShowPoc === "boolean" ? initialPrefs.optShowPoc : true));
-    const [optView, setOptView] = useState("chain"); // "chain" (default) | "chart" | "tv"
+    const [optShowPoc, setOptShowPoc] = useState(true);
+    const [optView, setOptView] = useState("chart"); // "chart" (default LTP Candles + POC) | "chain" | "tv"
     const [selectedBarIdx, setSelectedBarIdx] = useState(-1);
 
     // Right Spot Console state — interlinked to Left Option's underlying symbol
     const [spotSymbol, setSpotSymbol] = useState(() => paramSymbol || String(initialPrefs.symbol || "NIFTY").toUpperCase());
     const [spotChainRows, setSpotChainRows] = useState([]);
     const [spotTimeframe, setSpotTimeframe] = useState(() => initialPrefs.spotTimeframe || "5m");
-    const [spotShowFootprint, setSpotShowFootprint] = useState(() => (typeof initialPrefs.spotShowFootprint === "boolean" ? initialPrefs.spotShowFootprint : false));
+    // Right side defaults to Footprint chart open
+    const [spotShowFootprint, setSpotShowFootprint] = useState(true);
     const [spotShowBigTrades, setSpotShowBigTrades] = useState(() => (typeof initialPrefs.spotShowBigTrades === "boolean" ? initialPrefs.spotShowBigTrades : false));
     const [spotShowDelta, setSpotShowDelta] = useState(() => (typeof initialPrefs.spotShowDelta === "boolean" ? initialPrefs.spotShowDelta : false));
     const [spotShowLiquidityWall, setSpotShowLiquidityWall] = useState(() => (typeof initialPrefs.spotShowLiquidityWall === "boolean" ? initialPrefs.spotShowLiquidityWall : false));
     const [spotShowPoc, setSpotShowPoc] = useState(() => (typeof initialPrefs.spotShowPoc === "boolean" ? initialPrefs.spotShowPoc : true));
     const [spotSelectedBarIdx, setSpotSelectedBarIdx] = useState(-1);
-    // Right card defaults to Candles (Spot/Cash or clicked Option strike)
-    const [spotView, setSpotView] = useState("footprint"); // "footprint" | "tv" | "chain"
+    const [spotView, setSpotView] = useState("footprint"); // "footprint" (default) | "tv" | "chain"
     const [rightShowsOption, setRightShowsOption] = useState(false);
     const [spotExpanded, setSpotExpanded] = useState(false);
 
@@ -1119,10 +1117,13 @@ export default function FootprintConsole() {
             }
             if (nextRight === "CE" || nextRight === "PE") setRight(nextRight);
             if (nextStrike != null && Number.isFinite(Number(nextStrike))) setStrike(Number(nextStrike));
-            // Keep Option Chain visible on Left, show clicked strike's Candles on Right!
+            // Load clicked strike on Left Candles (+ POC) & Right Footprint, close popup cleanly
+            setOptView("chart");
+            setOptShowFootprint(false);
+            setOptShowPoc(true);
             setRightShowsOption(true);
             setSpotView("footprint");
-            setSpotShowFootprint(false);
+            setSpotShowFootprint(true);
             setOptLiveLtp(null);
             setOptPoints([]);
             setSelectedBarIdx(-1);
@@ -1784,7 +1785,7 @@ export default function FootprintConsole() {
                 </span>
             </footer>
 
-            {/* Same-page Option Chain Popup — click any CE/PE LTP or Strike to load directly on Left Chart */}
+            {/* Same-page Left-Anchored Option Chain Popup — auto-opens on load */}
             <OptionChainPopup
                 open={chainPopupOpen}
                 symbol={symbol}
@@ -1792,6 +1793,7 @@ export default function FootprintConsole() {
                 onSelectContract={handleSelectContractFromChain}
                 activeStrike={strike}
                 activeRight={right}
+                anchor="left"
             />
         </div>
     );

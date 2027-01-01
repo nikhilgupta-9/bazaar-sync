@@ -38,7 +38,7 @@ function fmtCompact(v) {
 
 // Dhan-style same-page Option Chain popup overlay for the TradingView & Footprint charts.
 // Uses real live backend APIs (fetchOptionChain / fetchCryptoOptionChain) — never fabricates values.
-export default function OptionChainPopup({ open, symbol = "NIFTY", onClose, onSelectContract = null, activeStrike = null, activeRight = "CE" }) {
+export default function OptionChainPopup({ open, symbol = "NIFTY", onClose, onSelectContract = null, activeStrike = null, activeRight = "CE", anchor = "center" }) {
     const { isDark } = useTheme();
     const parsed = useMemo(() => parseSymbol(symbol), [symbol]);
     const fullPageUrl = useMemo(() => getOptionChainUrl(symbol), [symbol]);
@@ -136,7 +136,11 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose, onSe
 
     return (
         <div
-            className="font-tv fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-4 bg-black/55 backdrop-blur-[1px]"
+            className={`font-tv fixed inset-0 z-[999] flex ${
+                anchor === "left"
+                    ? "items-end sm:items-stretch justify-start sm:p-2.5 bg-black/40"
+                    : "items-end sm:items-center justify-center sm:p-4 bg-black/55 backdrop-blur-[1px]"
+            }`}
             onMouseDown={(e) => {
                 if (e.target === e.currentTarget) onClose?.();
             }}
@@ -148,7 +152,9 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose, onSe
                 className={`tv-popup flex flex-col overflow-hidden w-full transition-all border shadow-2xl ${
                     expanded
                         ? "h-[100dvh] sm:h-[94dvh] max-w-[1440px] sm:rounded-lg"
-                        : "h-[88dvh] sm:h-[82dvh] sm:max-w-[1040px] rounded-t-xl sm:rounded-lg"
+                        : anchor === "left"
+                          ? "h-[92dvh] sm:h-full sm:max-w-[820px] sm:w-[min(820px,62vw)] rounded-t-2xl sm:rounded-xl"
+                          : "h-[90dvh] sm:h-[82dvh] sm:max-w-[1040px] rounded-t-2xl sm:rounded-lg"
                 }`}
                 style={{
                     backgroundColor: "var(--tv-tb-bg)",
@@ -157,62 +163,75 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose, onSe
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
             >
-                {/* Dhan-style Top Bar */}
+                {/* Dhan-style Top Bar — pinned close button always visible on mobile & desktop */}
                 <div
-                    className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 shrink-0"
+                    className="flex flex-col gap-2 border-b px-3 py-2 shrink-0"
                     style={{ borderColor: "var(--tv-tb-divider)", backgroundColor: "var(--tv-tb-popup-bg)" }}
                 >
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span
-                            className="inline-flex h-6 items-center rounded-[5px] px-2 text-xs font-extrabold tracking-wide text-white shrink-0"
-                            style={{ background: "linear-gradient(135deg, #7c3aed, #2979ff)" }}
-                        >
-                            OC
-                        </span>
-                        <span className="text-sm font-bold whitespace-nowrap">{parsed.symbol} Option Chain</span>
-
-                        {spot != null && (
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
                             <span
-                                className="inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-xs font-bold tabular-nums whitespace-nowrap"
-                                style={{
-                                    backgroundColor: isUp ? "rgba(0, 200, 83, 0.16)" : "rgba(255, 23, 68, 0.16)",
-                                    color: isUp ? (isDark ? "#69f0ae" : "#00702e") : isDark ? "#ff8a80" : "#c51162",
-                                }}
+                                className="inline-flex h-6 items-center rounded-[5px] px-2 text-xs font-extrabold tracking-wide text-white shrink-0"
+                                style={{ background: "linear-gradient(135deg, #7c3aed, #2979ff)" }}
                             >
-                                <span>
-                                    {currencyPrefix}
-                                    {fmtNum(spot, parsed.market === "crypto" ? 0 : 2)}
-                                </span>
-                                {spotChgPct != null && (
+                                OC
+                            </span>
+                            <span className="text-sm font-bold whitespace-nowrap">{parsed.symbol} Option Chain</span>
+
+                            {spot != null && (
+                                <span
+                                    className="inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-xs font-bold tabular-nums whitespace-nowrap"
+                                    style={{
+                                        backgroundColor: isUp ? "rgba(0, 200, 83, 0.16)" : "rgba(255, 23, 68, 0.16)",
+                                        color: isUp ? (isDark ? "#69f0ae" : "#00702e") : isDark ? "#ff8a80" : "#c51162",
+                                    }}
+                                >
                                     <span>
-                                        ({isUp ? "+" : ""}
-                                        {spotChgPct.toFixed(2)}%)
+                                        {currencyPrefix}
+                                        {fmtNum(spot, parsed.market === "crypto" ? 0 : 2)}
                                     </span>
-                                )}
-                            </span>
-                        )}
+                                    {spotChgPct != null && (
+                                        <span>
+                                            ({isUp ? "+" : ""}
+                                            {spotChgPct.toFixed(2)}%)
+                                        </span>
+                                    )}
+                                </span>
+                            )}
 
-                        {data?.pcr != null && (
-                            <span
-                                className="hidden sm:inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-micro font-semibold tabular-nums"
-                                style={{ borderColor: "var(--tv-tb-divider)" }}
-                            >
-                                <span style={{ color: "var(--tv-tb-text-muted)" }}>PCR</span>
-                                <span style={{ color: data.pcr >= 1 ? "#00c853" : "#ff1744" }}>{Number(data.pcr).toFixed(2)}</span>
-                            </span>
-                        )}
-                        {data?.maxPainStrike != null && (
-                            <span
-                                className="hidden md:inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-micro font-semibold tabular-nums"
-                                style={{ borderColor: "var(--tv-tb-divider)" }}
-                            >
-                                <span style={{ color: "var(--tv-tb-text-muted)" }}>Max Pain</span>
-                                <span style={{ color: "#ffb300" }}>{data.maxPainStrike}</span>
-                            </span>
-                        )}
+                            {data?.pcr != null && (
+                                <span
+                                    className="hidden sm:inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-micro font-semibold tabular-nums"
+                                    style={{ borderColor: "var(--tv-tb-divider)" }}
+                                >
+                                    <span style={{ color: "var(--tv-tb-text-muted)" }}>PCR</span>
+                                    <span style={{ color: data.pcr >= 1 ? "#00c853" : "#ff1744" }}>{Number(data.pcr).toFixed(2)}</span>
+                                </span>
+                            )}
+                            {data?.maxPainStrike != null && (
+                                <span
+                                    className="hidden md:inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-micro font-semibold tabular-nums"
+                                    style={{ borderColor: "var(--tv-tb-divider)" }}
+                                >
+                                    <span style={{ color: "var(--tv-tb-text-muted)" }}>Max Pain</span>
+                                    <span style={{ color: "#ffb300" }}>{data.maxPainStrike}</span>
+                                </span>
+                            )}
+                        </div>
+
+                        {/* Always-pinned top-right Close (×) button on mobile & desktop */}
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            title="Close (Esc)"
+                            aria-label="Close Option Chain"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/45 bg-rose-500/15 text-rose-500 hover:bg-rose-600 hover:text-white transition cursor-pointer"
+                        >
+                            <FiX size={18} strokeWidth={2.5} />
+                        </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 shrink-0">
                         {expiries.length > 0 && (
                             <select
                                 value={expiry}
@@ -238,7 +257,7 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose, onSe
                         )}
 
                         <div
-                            className="hidden sm:flex items-center rounded-[4px] border p-0.5 text-micro"
+                            className="flex items-center rounded-[4px] border p-0.5 text-micro"
                             style={{ borderColor: "var(--tv-tb-divider)" }}
                         >
                             {[
@@ -259,43 +278,36 @@ export default function OptionChainPopup({ open, symbol = "NIFTY", onClose, onSe
                             ))}
                         </div>
 
-                        <button
-                            type="button"
-                            onClick={() => load(expiry, true)}
-                            title="Refresh Option Chain"
-                            aria-label="Refresh Option Chain"
-                            className="tv-btn h-7 w-7"
-                        >
-                            <FiRefreshCw size={13} className={loading ? "animate-spin" : ""} />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setExpanded((v) => !v)}
-                            title={expanded ? "Compact Popup" : "Expand Popup"}
-                            aria-label={expanded ? "Compact Popup" : "Expand Popup"}
-                            className="tv-btn hidden sm:inline-flex h-7 w-7"
-                        >
-                            {expanded ? <FiMinimize2 size={13} /> : <FiMaximize2 size={13} />}
-                        </button>
-                        <a
-                            href={fullPageUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Open Full Option Chain Page"
-                            aria-label="Open Full Option Chain Page"
-                            className="tv-btn h-7 w-7"
-                        >
-                            <FiExternalLink size={13} />
-                        </a>
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            title="Close (Esc)"
-                            aria-label="Close Option Chain"
-                            className="tv-btn h-7 w-7"
-                        >
-                            <FiX size={16} />
-                        </button>
+                        <div className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={() => load(expiry, true)}
+                                title="Refresh Option Chain"
+                                aria-label="Refresh Option Chain"
+                                className="tv-btn h-7 w-7"
+                            >
+                                <FiRefreshCw size={13} className={loading ? "animate-spin" : ""} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setExpanded((v) => !v)}
+                                title={expanded ? "Compact Popup" : "Expand Popup"}
+                                aria-label={expanded ? "Compact Popup" : "Expand Popup"}
+                                className="tv-btn hidden sm:inline-flex h-7 w-7"
+                            >
+                                {expanded ? <FiMinimize2 size={13} /> : <FiMaximize2 size={13} />}
+                            </button>
+                            <a
+                                href={fullPageUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Open Full Option Chain Page"
+                                aria-label="Open Full Option Chain Page"
+                                className="tv-btn h-7 w-7"
+                            >
+                                <FiExternalLink size={13} />
+                            </a>
+                        </div>
                     </div>
                 </div>
 
