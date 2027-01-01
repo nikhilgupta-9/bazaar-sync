@@ -1117,13 +1117,10 @@ export default function FootprintConsole() {
             }
             if (nextRight === "CE" || nextRight === "PE") setRight(nextRight);
             if (nextStrike != null && Number.isFinite(Number(nextStrike))) setStrike(Number(nextStrike));
-            // Load clicked strike on Left Candles (+ POC) & Right Footprint, close popup cleanly
+            // Update ONLY the Left Options Chart (CE/PE + strike + expiry) — keep Right Spot/Cash Footprint untouched
             setOptView("chart");
             setOptShowFootprint(false);
             setOptShowPoc(true);
-            setRightShowsOption(true);
-            setSpotView("footprint");
-            setSpotShowFootprint(true);
             setOptLiveLtp(null);
             setOptPoints([]);
             setSelectedBarIdx(-1);
@@ -1785,7 +1782,7 @@ export default function FootprintConsole() {
                 </span>
             </footer>
 
-            {/* Same-page Left-Anchored Option Chain Popup — auto-opens on load */}
+            {/* Same-page Centered Option Chain Popup — auto-opens on load */}
             <OptionChainPopup
                 open={chainPopupOpen}
                 symbol={symbol}
@@ -1793,7 +1790,7 @@ export default function FootprintConsole() {
                 onSelectContract={handleSelectContractFromChain}
                 activeStrike={strike}
                 activeRight={right}
-                anchor="left"
+                anchor="center"
             />
         </div>
     );

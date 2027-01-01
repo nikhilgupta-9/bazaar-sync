@@ -42,11 +42,12 @@ function App() {
         location.pathname.startsWith("/equity-data/sector-rotation/chart");
     const isChartPage = location.pathname.startsWith("/historical-chart") || isDedicatedChartWindow;
     const isStrategyBuilderPage = location.pathname.startsWith("/strategy-builder");
+    const isFootprintPage = location.pathname.startsWith("/footprint-console");
     // Option Chain now shows the Footer (2026-11-10 request) — it used to be
     // hidden here along with the other full-height tool pages, but Option
     // Chain now has real content below the table (OptionChainContent) that a
     // footer makes sense to close out.
-    const hideFooter = isChartPage || isStrategyBuilderPage;
+    const hideFooter = isChartPage || isStrategyBuilderPage || isFootprintPage;
 
     return (
         <div className="flex min-h-dvh flex-col bg-page text-fg transition-colors">
