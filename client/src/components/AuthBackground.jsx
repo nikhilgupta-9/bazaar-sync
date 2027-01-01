@@ -112,10 +112,13 @@ function buildCandles(levels, { amplitude, baseY, wickMax, bodyMinWidthRatio, bo
     return candles;
 }
 
-function CandleBand({ candles, red, redBright, green, greenBright, opacity, duration, glow, showVolume = false }) {
+function CandleBand({ candles, red, redBright, green, greenBright, opacity, duration, showVolume = false }) {
     return (
-        <g style={{ animation: `authBandFlow ${duration}s linear infinite` }} filter={glow ? "url(#authGlow)" : undefined}>
-            {[0, 1].map((tile) => (
+        <g
+            className="auth-band-flow"
+            style={{ animation: `authBandFlow ${duration}s linear infinite` }}
+        >
+            {[0, 1, 2].map((tile) => (
                 <g key={tile} transform={`translate(${tile * W},0)`}>
                     {candles.map((c, i) => {
                         const fill = c.up ? "url(#bullGrad)" : "url(#bearGrad)";
@@ -292,24 +295,15 @@ export default function AuthBackground() {
             />
 
             <style>{`
-                @keyframes authBandFlow {
-                    from { transform: translateX(-${W}px); }
-                    to { transform: translateX(0px); }
-                }
-                @keyframes authOscFlow {
-                    from { transform: translateX(-${W}px); }
-                    to { transform: translateX(0px); }
-                }
                 @keyframes authParticleRise {
-                    0% { transform: translate(0, 0); opacity: 0; }
+                    0% { transform: translate3d(0, 0, 0); opacity: 0; }
                     15% { opacity: 0.7; }
                     85% { opacity: 0.5; }
-                    100% { transform: translate(var(--drift, 0px), -105vh); opacity: 0; }
+                    100% { transform: translate3d(var(--drift, 0px), -105vh, 0); opacity: 0; }
                 }
                 @media (prefers-reduced-motion: reduce) {
-                    .auth-bg-root * {
-                        animation: none !important;
-                        transition: none !important;
+                    .auth-bg-root .auth-band-flow {
+                        animation-duration: 96s !important;
                     }
                 }
             `}</style>
@@ -360,16 +354,16 @@ export default function AuthBackground() {
                     </filter>
                 </defs>
 
-                {/* Back Candlestick Band (Deep Parallax) */}
-                <CandleBand candles={backCandles} red={p.red} redBright={p.redBright} green={p.green} greenBright={p.greenBright} opacity={0.35} duration={42} />
+                {/* Back Candlestick Band (Deep Parallax — GPU-composited, zero CPU blur) */}
+                <CandleBand candles={backCandles} red={p.red} redBright={p.redBright} green={p.green} greenBright={p.greenBright} opacity={0.35} duration={46} />
 
-                {/* Front Candlestick Band + Volume Bars (Crisp & Glowing) */}
-                <CandleBand candles={frontCandles} red={p.red} redBright={p.redBright} green={p.green} greenBright={p.greenBright} opacity={0.85} duration={26} glow showVolume />
+                {/* Front Candlestick Band + Volume Bars (Crisp 60fps) */}
+                <CandleBand candles={frontCandles} red={p.red} redBright={p.redBright} green={p.green} greenBright={p.greenBright} opacity={0.85} duration={28} showVolume />
 
-                {/* Trend / Oscillator Stream */}
-                <g style={{ animation: "authOscFlow 32s linear infinite" }} opacity="0.65">
-                    {[0, 1].map((tile) => (
-                        <path key={tile} d={oscillatorPath} transform={`translate(${tile * W},0)`} fill="none" stroke={p.indicator} strokeWidth="1.8" filter="url(#authTextGlow)" />
+                {/* Trend / Oscillator Stream (3 tiles for seamless ultrawide coverage) */}
+                <g className="auth-band-flow" style={{ animation: "authBandFlow 34s linear infinite" }} opacity="0.65">
+                    {[0, 1, 2].map((tile) => (
+                        <path key={tile} d={oscillatorPath} transform={`translate(${tile * W},0)`} fill="none" stroke={p.indicator} strokeWidth="1.8" />
                     ))}
                 </g>
 

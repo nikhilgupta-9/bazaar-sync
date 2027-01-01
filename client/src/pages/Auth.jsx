@@ -79,6 +79,11 @@ export default function Auth() {
     const { login, register, loginWithGoogle, sessionRevokedError, setSessionRevokedError } = useAuth();
     const { isDark } = useTheme();
     const navigate = useNavigate();
+    const redirectTo =
+        typeof location.state?.from === "string" && location.state.from.startsWith("/")
+            ? location.state.from
+            : "/option-chain";
+
     const googleBtnRef = useRef(null);
     const gisInitializedRef = useRef(false);
     const loginWithGoogleRef = useRef(loginWithGoogle);
@@ -94,11 +99,6 @@ export default function Auth() {
         navigateRef.current = navigate;
         redirectToRef.current = redirectTo;
     }, [loginWithGoogle, navigate, redirectTo]);
-
-    const redirectTo =
-        typeof location.state?.from === "string" && location.state.from.startsWith("/")
-            ? location.state.from
-            : "/option-chain";
 
     // Sync mode when query param changes externally (e.g. TopNav link)
     useEffect(() => {

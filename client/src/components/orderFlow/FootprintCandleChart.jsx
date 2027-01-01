@@ -1,8 +1,8 @@
 // components/orderFlow/FootprintCandleChart.jsx — AI Chart (VolumeLens Clean) & Heatmap
 // Bid x Ask Footprint + Candlestick Chart with amber POC pointer, aligned per-candle
 // Bar Flow summary, and explicit NUMERIC per-candle Delta bars.
-import { useMemo, useRef, useEffect } from "react";
-import { fmtCompact, fmtIstTime, fmtPriceVal, fmtSignedCompact } from "../../utils/footprintCalc";
+import { useMemo, useRef, useEffect, useState, useCallback } from "react";
+import { computeVolumeProfile, fmtCompact, fmtIstTime, fmtPriceVal, fmtSignedCompact } from "../../utils/footprintCalc";
 import DeltaInfoTable from "./DeltaInfoTable";
 
 function fitCellsToHeight(cells, maxRows) {
@@ -30,6 +30,7 @@ export default function FootprintCandleChart({
     showFootprint = true,
     showBigTrades = false,
     showLiquidityWall = false,
+    showPocProfile = true,
     liquidityWalls = [],
     bigTradeMult = 1.35,
     viewMode = "clean", // "clean" (AI Chart VolumeLens style) | "heatmap" (filled Bid|Ask blocks)
@@ -40,15 +41,43 @@ export default function FootprintCandleChart({
     deltaTitle = "Delta Indicator",
     showCandleFootprint = true,
     showDelta = true,
-    chartHeight = 320,
+    chartHeight = 360,
     hasRealVolume = true,
 }) {
     const scrollRef = useRef(null);
     const deltaScrollRef = useRef(null);
     const syncingScrollRef = useRef(false);
     const isClean = viewMode === "clean";
+    const [visibleBounds, setVisibleBounds] = useState(null); // { start, end } indices
+
+    const minColPx = showFootprint
+        ? isSpot
+            ? 88
+            : 92
+        : showCandleFootprint
+          ? 64
+          : showBigTrades
+            ? isSpot
+                ? 28
+                : 30
+            : isSpot
+              ? 20
+              : 22;
+
+    const updateVisibleBounds = useCallback(() => {
+        const el = scrollRef.current;
+        if (!el || !bars.length) return;
+        const totalW = Math.max(el.scrollWidth, bars.length * minColPx, 1);
+        const colW = totalW / bars.length;
+        const start = Math.max(0, Math.floor(el.scrollLeft / colW));
+        const end = Math.min(bars.length - 1, Math.ceil((el.scrollLeft + el.clientWidth) / colW));
+        setVisibleBounds((prev) =>
+            prev && prev.start === start && prev.end === end ? prev : { start, end }
+        );
+    }, [bars.length, minColPx]);
 
     const syncHorizontalScroll = (source, target) => {
+        if (source === scrollRef.current) updateVisibleBounds();
         if (syncingScrollRef.current || !source || !target) return;
         syncingScrollRef.current = true;
         target.scrollLeft = source.scrollLeft;
@@ -63,12 +92,31 @@ export default function FootprintCandleChart({
         const raf = requestAnimationFrame(() => {
             if (el) el.scrollLeft = el.scrollWidth;
             if (del) del.scrollLeft = del.scrollWidth;
+            updateVisibleBounds();
         });
         return () => cancelAnimationFrame(raf);
-    }, [bars.length, showFootprint, showBigTrades, showDelta, viewMode]);
+    }, [bars.length, showFootprint, showBigTrades, showDelta, viewMode, updateVisibleBounds]);
+
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (!el) return undefined;
+        const ro = new ResizeObserver(() => updateVisibleBounds());
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [updateVisibleBounds]);
+
+    // Scale Y-axis strictly to CURRENTLY VISIBLE bars so Footprint candles stay tall & crisp!
+    const visibleBars = useMemo(() => {
+        if (!bars.length) return [];
+        if (visibleBounds && visibleBounds.end >= visibleBounds.start) {
+            return bars.slice(visibleBounds.start, visibleBounds.end + 1);
+        }
+        return bars.slice(-14);
+    }, [bars, visibleBounds]);
 
     const { priceMin, priceMax, ticks, avgBarVol, avgCellVol, maxCellVol } = useMemo(() => {
-        if (!bars.length) {
+        const scaleBars = visibleBars.length ? visibleBars : bars;
+        if (!scaleBars.length) {
             return {
                 priceMin: 0,
                 priceMax: 100,
@@ -84,7 +132,7 @@ export default function FootprintCandleChart({
         let cellVolSum = 0;
         let cellCount = 0;
         let mcv = 1;
-        for (const b of bars) {
+        for (const b of scaleBars) {
             if (b.low < lo) lo = b.low;
             if (b.high > hi) hi = b.high;
             barVolSum += Number(b.totalVol) || 0;
@@ -96,7 +144,7 @@ export default function FootprintCandleChart({
             }
         }
         const rawSpan = Math.max(0.5, hi - lo);
-        const pad = rawSpan * 0.12;
+        const pad = rawSpan * 0.16;
         const pMin = Math.max(0, lo - pad);
         const pMax = hi + pad;
         const span = Math.max(0.5, pMax - pMin);
@@ -105,11 +153,16 @@ export default function FootprintCandleChart({
             priceMin: pMin,
             priceMax: pMax,
             ticks: tk,
-            avgBarVol: barVolSum / Math.max(1, bars.length),
+            avgBarVol: barVolSum / Math.max(1, scaleBars.length),
             avgCellVol: cellCount ? cellVolSum / cellCount : 1,
             maxCellVol: mcv,
         };
-    }, [bars]);
+    }, [visibleBars, bars]);
+
+    const volumeProfile = useMemo(
+        () => (showPocProfile ? computeVolumeProfile(visibleBars.length ? visibleBars : bars, 32) : null),
+        [showPocProfile, visibleBars, bars]
+    );
 
     const lastBar = bars.length ? bars[bars.length - 1] : null;
     const priceSpan = Math.max(0.01, priceMax - priceMin);
@@ -133,33 +186,89 @@ export default function FootprintCandleChart({
     const ltpTopPct = lastBar ? pctOf(lastBar.close) : 50;
     const ltpBull = lastBar ? lastBar.isBull : true;
 
-    const minColPx = showFootprint
-        ? isSpot
-            ? 78
-            : 80
-        : showCandleFootprint
-          ? 64
-          : showBigTrades
-            ? isSpot
-                ? 28
-                : 30
-            : isSpot
-              ? 20
-              : 22;
     const minGridW = bars.length * minColPx;
     const labelStep = showFootprint || minColPx >= 48 ? 1 : Math.max(1, Math.ceil(54 / minColPx));
 
     return (
         <div className="flex w-full min-w-0 flex-1 flex-col gap-2.5">
             {/* MAIN PRICE CHART CARD (no Delta overlaid on the candles) */}
-            <div className="flex w-full min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-surface-muted/30">
+            <div className="relative flex w-full min-w-0 flex-1 overflow-hidden rounded-xl border border-line bg-surface-muted/30">
+                {/* Right-edge Session Volume Profile + dPOC / VAH / VAL / HI overlay (matches reference) */}
+                {showPocProfile && volumeProfile && volumeProfile.bins.length > 0 && (
+                    <div
+                        style={{ height: `${chartHeight}px` }}
+                        className="pointer-events-none absolute left-0 right-[72px] top-0 z-[15] overflow-hidden"
+                    >
+                        {/* HI line */}
+                        <div
+                            style={{ top: `${pctOf(volumeProfile.sessionHigh)}%` }}
+                            className="absolute inset-x-0 border-t border-dotted border-slate-400/50"
+                        >
+                            <span className="absolute right-[72px] -top-3.5 rounded bg-surface/85 px-1 font-mono text-[9px] font-semibold text-fg-muted whitespace-nowrap">
+                                HI {fmtPriceVal(volumeProfile.sessionHigh, isSpot)}
+                            </span>
+                        </div>
+                        {/* VAH line */}
+                        <div
+                            style={{ top: `${pctOf(volumeProfile.vahPrice)}%` }}
+                            className="absolute inset-x-0 border-t border-dotted border-amber-500/45"
+                        >
+                            <span className="absolute right-[72px] -top-3.5 rounded bg-surface/85 px-1 font-mono text-[9px] font-semibold text-amber-500/90 whitespace-nowrap">
+                                VAH {fmtPriceVal(volumeProfile.vahPrice, isSpot)}
+                            </span>
+                        </div>
+                        {/* VAL line */}
+                        <div
+                            style={{ top: `${pctOf(volumeProfile.valPrice)}%` }}
+                            className="absolute inset-x-0 border-t border-dotted border-amber-500/45"
+                        >
+                            <span className="absolute right-[72px] top-0.5 rounded bg-surface/85 px-1 font-mono text-[9px] font-semibold text-amber-500/90 whitespace-nowrap">
+                                VAL {fmtPriceVal(volumeProfile.valPrice, isSpot)}
+                            </span>
+                        </div>
+                        {/* dPOC dashed amber line */}
+                        <div
+                            style={{ top: `${pctOf(volumeProfile.pocPrice)}%` }}
+                            className="absolute inset-x-0 border-t border-dashed border-amber-400"
+                        >
+                            <span className="absolute right-[72px] -top-4 rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-[1px] font-mono text-[9px] font-bold text-amber-600 dark:text-amber-300 whitespace-nowrap shadow-xs">
+                                dPOC {fmtPriceVal(volumeProfile.pocPrice, isSpot)}
+                            </span>
+                        </div>
+                        {/* Right-edge Buy/Sell Volume Profile Histogram */}
+                        {volumeProfile.bins.map((bin, bi) => {
+                            const yPct = pctOf(bin.price);
+                            if (yPct < 0 || yPct > 100) return null;
+                            const totalW = Math.max(2, (bin.total / Math.max(1, volumeProfile.maxBin)) * 64);
+                            const buyShare = bin.total > 0 ? bin.buy / bin.total : 0.5;
+                            const buyW = totalW * buyShare;
+                            const sellW = totalW - buyW;
+                            const rowH = Math.max(3, Math.floor((chartHeight / volumeProfile.bins.length) * 0.72));
+                            return (
+                                <div
+                                    key={`vp-${bi}`}
+                                    style={{ top: `${yPct}%`, height: `${rowH}px`, width: `${totalW}px` }}
+                                    className={`absolute right-0 -translate-y-1/2 flex overflow-hidden rounded-l-[1px] ${
+                                        bin.isPoc ? "ring-1 ring-amber-400" : ""
+                                    }`}
+                                >
+                                    <div style={{ width: `${sellW}px` }} className="h-full bg-rose-500/75" />
+                                    <div style={{ width: `${buyW}px` }} className="h-full bg-emerald-500/80" />
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
                 {/* Main plot stretching evenly across desktop width */}
                 <div
                     ref={scrollRef}
                     onScroll={() => syncHorizontalScroll(scrollRef.current, deltaScrollRef.current)}
                     className="min-w-0 flex-1 overflow-x-auto thin-scrollbar"
                 >
-                    <div style={{ minWidth: `${minGridW}px` }} className="flex w-full flex-col">
+                    <div
+                        style={{ minWidth: `${minGridW}px` }}
+                        className={`flex w-full flex-col ${showPocProfile ? "pr-[68px]" : ""}`}
+                    >
                         {/* 1. PRICE PLOT AREA */}
                         <div className="relative w-full" style={{ height: `${chartHeight}px` }}>
                             {/* Horizontal grid lines */}
@@ -202,15 +311,15 @@ export default function FootprintCandleChart({
                                         <div
                                             key={`lw-${w.side}-${w.price}`}
                                             style={{ top: `${topPctWall}%`, height: `${bandH}px` }}
-                                            className={`pointer-events-none absolute inset-x-0 z-[5] -translate-y-1/2 flex items-center justify-end pr-2 border-y ${
+                                            className={`pointer-events-none absolute inset-x-0 z-[5] -translate-y-1/2 flex items-center justify-start pl-2 border-y ${
                                                 isRes
-                                                    ? "border-rose-500/45 bg-rose-500/14"
-                                                    : "border-emerald-500/45 bg-emerald-500/14"
+                                                    ? "border-rose-500/40 bg-rose-500/10"
+                                                    : "border-emerald-500/40 bg-emerald-500/10"
                                             }`}
                                         >
                                             <span
-                                                className={`rounded px-1.5 py-[1px] font-mono text-[9px] font-bold leading-none whitespace-nowrap shadow-xs ${
-                                                    isRes ? "bg-rose-600/85 text-white" : "bg-emerald-600/85 text-white"
+                                                className={`rounded px-1.5 py-[1px] font-mono text-[8.5px] font-bold leading-none whitespace-nowrap opacity-85 ${
+                                                    isRes ? "bg-rose-600/80 text-white" : "bg-emerald-600/80 text-white"
                                                 }`}
                                             >
                                                 {w.label}

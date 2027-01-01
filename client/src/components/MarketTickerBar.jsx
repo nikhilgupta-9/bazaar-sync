@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FiBarChart2 } from "react-icons/fi";
 import { subscribeLiveTicks } from "../services/liveSocket";
@@ -26,7 +26,7 @@ const EMPTY_INDICES = [
 const LIVE_SOCKET_SYMBOLS = ["NIFTY", "BANKNIFTY", "FINNIFTY"];
 const REST_REFRESH_MS = 15000;
 
-function TickerItem({ idx, onOpenChart }) {
+const TickerItem = memo(function TickerItem({ idx, onOpenChart }) {
     const hasChange = idx.change != null;
     const isPositive = hasChange && idx.change >= 0;
     const chartUrl = `/historical-chart?symbol=${encodeURIComponent(idx.symbol)}`;
@@ -56,12 +56,11 @@ function TickerItem({ idx, onOpenChart }) {
             </button>
         </div>
     );
-}
+});
 
 export default function MarketTickerBar() {
     const navigate = useNavigate();
     const [indices, setIndices] = useState(EMPTY_INDICES);
-    const [paused, setPaused] = useState(false);
 
     // REST is the source of truth here — getIndexQuotes (server side)
     // computes change/changePercent off the real previous close for every
@@ -127,47 +126,25 @@ export default function MarketTickerBar() {
         };
     }, []);
 
-    // Duplicated once so the CSS marquee (translateX 0 -> -50%) loops
-    // seamlessly with no visible jump/gap at the loop point.
-    const marqueeItems = [...indices, ...indices];
+    // Repeat each half twice (4 full copies total) so even 2K/4K/ultrawide screens
+    // stay 100% filled with zero gap and an exact 0 -> -50% GPU-composited seamless loop.
+    const halfTrack = [...indices, ...indices];
 
     return (
-        <div
-            className="relative z-[60] bg-gray-900 text-gray-100 text-xs py-1.5 border-b border-gray-800 select-none overflow-hidden"
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
-            onTouchStart={() => setPaused(true)}
-            onTouchEnd={() => setPaused(false)}
-        >
-            <div
-                className="market-ticker-track flex items-center gap-2 w-max"
-                style={{ animationPlayState: paused ? "paused" : "running" }}
-            >
-                {marqueeItems.map((idx, i) => (
-                    <TickerItem key={`${idx.symbol}-${i}`} idx={idx} onOpenChart={(url) => navigate(url)} />
+        <div className="market-ticker-bar relative z-[60] bg-gray-900 text-gray-100 text-xs py-1.5 border-b border-gray-800 select-none overflow-hidden">
+            <div className="market-ticker-track">
+                {[0, 1].map((half) => (
+                    <div key={half} className="flex shrink-0 items-center gap-2 pr-2" aria-hidden={half === 1}>
+                        {halfTrack.map((idx, i) => (
+                            <TickerItem
+                                key={`${half}-${idx.symbol}-${i}`}
+                                idx={idx}
+                                onOpenChart={(url) => navigate(url)}
+                            />
+                        ))}
+                    </div>
                 ))}
             </div>
-            <style>{`
-                @keyframes market-ticker-scroll {
-                    from { transform: translateX(0); }
-                    to { transform: translateX(-50%); }
-                }
-                .market-ticker-track {
-                    animation: market-ticker-scroll 48s linear infinite;
-                    will-change: transform;
-                }
-                .market-ticker-track:hover,
-                .market-ticker-track:active,
-                .market-ticker-track:focus-within {
-                    animation-play-state: paused;
-                }
-                @media (prefers-reduced-motion: reduce) {
-                    .market-ticker-track {
-                        animation: none;
-                        overflow-x: auto;
-                    }
-                }
-            `}</style>
         </div>
     );
 }

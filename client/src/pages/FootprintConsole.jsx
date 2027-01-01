@@ -243,7 +243,7 @@ function formatClockIst(dateObj) {
     return `${hh}:${mm}:${ss} IST  ${dd} ${mon} ${ist.getUTCFullYear()}`;
 }
 
-const FOOTPRINT_PREFS_KEY = "bs_options_footprint_prefs_v5";
+const FOOTPRINT_PREFS_KEY = "bs_options_footprint_prefs_v6";
 
 function OrderFlowTables({ activeBar, bigTrades, showFootprint, showBigTrades, isDaily, isSpot, stacked = false }) {
     if (!showFootprint && !showBigTrades) return null;
@@ -428,6 +428,8 @@ export default function FootprintConsole() {
     const [optShowBigTrades, setOptShowBigTrades] = useState(() => (typeof initialPrefs.optShowBigTrades === "boolean" ? initialPrefs.optShowBigTrades : false));
     const [optShowDelta, setOptShowDelta] = useState(() => (typeof initialPrefs.optShowDelta === "boolean" ? initialPrefs.optShowDelta : false));
     const [optShowLiquidityWall, setOptShowLiquidityWall] = useState(() => (typeof initialPrefs.optShowLiquidityWall === "boolean" ? initialPrefs.optShowLiquidityWall : false));
+    const [optShowPoc, setOptShowPoc] = useState(() => (typeof initialPrefs.optShowPoc === "boolean" ? initialPrefs.optShowPoc : true));
+    const [optShowTools, setOptShowTools] = useState(() => (typeof initialPrefs.optShowTools === "boolean" ? initialPrefs.optShowTools : false));
     const [viewMode, setViewMode] = useState(() => (initialPrefs.viewMode === "heatmap" ? "heatmap" : "clean")); // "clean" (AI Chart style) | "heatmap"
     const [selectedBarIdx, setSelectedBarIdx] = useState(-1);
 
@@ -437,6 +439,8 @@ export default function FootprintConsole() {
     const [spotShowBigTrades, setSpotShowBigTrades] = useState(() => (typeof initialPrefs.spotShowBigTrades === "boolean" ? initialPrefs.spotShowBigTrades : false));
     const [spotShowDelta, setSpotShowDelta] = useState(() => (typeof initialPrefs.spotShowDelta === "boolean" ? initialPrefs.spotShowDelta : false));
     const [spotShowLiquidityWall, setSpotShowLiquidityWall] = useState(() => (typeof initialPrefs.spotShowLiquidityWall === "boolean" ? initialPrefs.spotShowLiquidityWall : false));
+    const [spotShowPoc, setSpotShowPoc] = useState(() => (typeof initialPrefs.spotShowPoc === "boolean" ? initialPrefs.spotShowPoc : true));
+    const [spotShowTools, setSpotShowTools] = useState(() => (typeof initialPrefs.spotShowTools === "boolean" ? initialPrefs.spotShowTools : false));
     const [spotSelectedBarIdx, setSpotSelectedBarIdx] = useState(-1);
     const [spotView, setSpotView] = useState(() => (initialPrefs.spotView === "aichart" ? "aichart" : "footprint")); // "footprint" | "aichart"
     const [spotExpanded, setSpotExpanded] = useState(false);
@@ -455,19 +459,23 @@ export default function FootprintConsole() {
                     optShowBigTrades,
                     optShowDelta,
                     optShowLiquidityWall,
+                    optShowPoc,
+                    optShowTools,
                     viewMode,
                     spotTimeframe,
                     spotShowFootprint,
                     spotShowBigTrades,
                     spotShowDelta,
                     spotShowLiquidityWall,
+                    spotShowPoc,
+                    spotShowTools,
                     spotView,
                 })
             );
         } catch {
             /* ignore storage quota errors */
         }
-    }, [symbol, expiry, right, strike, optTimeframe, optShowFootprint, optShowBigTrades, optShowDelta, optShowLiquidityWall, viewMode, spotTimeframe, spotShowFootprint, spotShowBigTrades, spotShowDelta, spotShowLiquidityWall, spotView]);
+    }, [symbol, expiry, right, strike, optTimeframe, optShowFootprint, optShowBigTrades, optShowDelta, optShowLiquidityWall, optShowPoc, optShowTools, viewMode, spotTimeframe, spotShowFootprint, spotShowBigTrades, spotShowDelta, spotShowLiquidityWall, spotShowPoc, spotShowTools, spotView]);
 
     const [marketStatus, setMarketStatus] = useState({ isOpen: false });
     const [spotQuote, setSpotQuote] = useState(null);
@@ -496,6 +504,9 @@ export default function FootprintConsole() {
         if (window.innerWidth < 1024) return "tablet";
         return "desktop";
     });
+    const [viewportHeight, setViewportHeight] = useState(() =>
+        typeof window === "undefined" ? 800 : window.innerHeight
+    );
     const prevOptCumVolRef = useRef(null);
     useEffect(() => {
         prevOptCumVolRef.current = null;
@@ -503,6 +514,7 @@ export default function FootprintConsole() {
 
     useEffect(() => {
         const onResize = () => {
+            setViewportHeight(window.innerHeight);
             if (window.innerWidth < 640) setViewportMode("mobile");
             else if (window.innerWidth < 1024) setViewportMode("tablet");
             else setViewportMode("desktop");
@@ -510,6 +522,21 @@ export default function FootprintConsole() {
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
     }, []);
+
+    // Allow exiting fullscreen Spot console with Escape key & lock background scroll
+    useEffect(() => {
+        if (!spotExpanded) return undefined;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        const onKey = (e) => {
+            if (e.key === "Escape") setSpotExpanded(false);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => {
+            document.body.style.overflow = prevOverflow;
+            window.removeEventListener("keydown", onKey);
+        };
+    }, [spotExpanded]);
 
     const activeMeta = useMemo(
         () => getInstrumentMeta(symbol, indicesList),
@@ -1009,14 +1036,21 @@ export default function FootprintConsole() {
     const isMobile = viewportMode === "mobile";
     const optHasTables = optShowFootprint || optShowBigTrades;
     const spotHasTables = spotView !== "aichart" && (spotShowFootprint || spotShowBigTrades);
-    const optChartHeight = optHasTables
-        ? (isMobile ? 260 : viewportMode === "tablet" ? 295 : 318)
-        : (isMobile ? 320 : viewportMode === "tablet" ? 390 : 458);
+    const optChartHeight = optShowFootprint
+        ? (isMobile ? 320 : viewportMode === "tablet" ? 380 : 410)
+        : optHasTables
+          ? (isMobile ? 260 : viewportMode === "tablet" ? 295 : 340)
+          : (isMobile ? 320 : viewportMode === "tablet" ? 390 : 458);
     const spotChartHeight = spotExpanded
-        ? (spotHasTables ? (isMobile ? 290 : 380) : (isMobile ? 340 : 460))
-        : spotHasTables
-          ? (isMobile ? 260 : viewportMode === "tablet" ? 295 : 318)
-          : (isMobile ? 310 : viewportMode === "tablet" ? 370 : 458);
+        ? Math.max(
+              isMobile ? 320 : 420,
+              viewportHeight - (spotHasTables ? (isMobile ? 360 : 340) : spotShowDelta ? (isMobile ? 340 : 320) : isMobile ? 220 : 210)
+          )
+        : spotShowFootprint
+          ? (isMobile ? 320 : viewportMode === "tablet" ? 380 : 410)
+          : spotHasTables
+            ? (isMobile ? 260 : viewportMode === "tablet" ? 295 : 340)
+            : (isMobile ? 310 : viewportMode === "tablet" ? 370 : 458);
 
     return (
         <div className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-2.5 sm:gap-3 px-2 py-2 sm:px-4 sm:py-3 overflow-x-clip">
@@ -1175,6 +1209,36 @@ export default function FootprintConsole() {
                                         <span className={`h-2 w-2 rounded-xs ${optShowLiquidityWall ? "bg-fuchsia-400" : "bg-fg-subtle"}`} />
                                         <span>Liquidity Wall</span>
                                     </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setOptShowPoc((v) => !v)}
+                                        aria-pressed={optShowPoc}
+                                        className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                            optShowPoc
+                                                ? "border-amber-500/60 bg-amber-500/18 text-amber-600 dark:text-amber-300"
+                                                : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        <span className={`h-2 w-2 rounded-full ${optShowPoc ? "bg-amber-400" : "bg-fg-subtle"}`} />
+                                        <span>POC</span>
+                                    </button>
+
+                                    {!optShowFootprint && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setOptShowTools((v) => !v)}
+                                            aria-pressed={optShowTools}
+                                            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                                optShowTools
+                                                    ? "border-cyan-500/60 bg-cyan-500/18 text-cyan-600 dark:text-cyan-300"
+                                                    : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            <span className="font-mono text-xs leading-none">╱</span>
+                                            <span>Tools</span>
+                                        </button>
+                                    )}
                                 </div>
 
                                 <div className="inline-flex max-w-full overflow-x-auto scrollbar-none items-center rounded-lg border border-line bg-surface-raised p-0.5">
@@ -1219,6 +1283,7 @@ export default function FootprintConsole() {
                                 showCandleFootprint={optShowFootprint}
                                 showDelta={optShowDelta}
                                 showLiquidityWall={optShowLiquidityWall}
+                                showPocProfile={optShowPoc}
                                 liquidityWalls={optLiquidityWalls}
                                 chartHeight={optChartHeight}
                                 hasRealVolume={optionFootprint.hasRealVolume}
@@ -1229,6 +1294,8 @@ export default function FootprintConsole() {
                                 showBigTrades={optShowBigTrades}
                                 showDelta={optShowDelta}
                                 showLiquidityWall={optShowLiquidityWall}
+                                showPocProfile={optShowPoc}
+                                showTools={optShowTools}
                                 liquidityWalls={optLiquidityWalls}
                                 isDaily={optTimeframe === "D"}
                                 isSpot={false}
@@ -1253,7 +1320,13 @@ export default function FootprintConsole() {
                 )}
 
                 {/* RIGHT: UPGRADED SPOT / CASH FOOTPRINT CONSOLE (KPI Strip + AI Chart Canvas Toggle + Stats) */}
-                <section className="bs-card flex min-w-0 flex-col gap-2.5 p-3">
+                <section
+                    className={
+                        spotExpanded
+                            ? "fixed inset-0 z-[9999] flex h-dvh w-screen flex-col gap-2.5 overflow-y-auto bg-surface p-3 sm:p-4"
+                            : "bs-card flex min-w-0 flex-col gap-2.5 p-3"
+                    }
+                >
                     {/* Header + View Switcher + Expand */}
                     <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -1389,6 +1462,36 @@ export default function FootprintConsole() {
                                         <span className={`h-2 w-2 rounded-xs ${spotShowLiquidityWall ? "bg-fuchsia-400" : "bg-fg-subtle"}`} />
                                         <span>Liquidity Wall</span>
                                     </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setSpotShowPoc((v) => !v)}
+                                        aria-pressed={spotShowPoc}
+                                        className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                            spotShowPoc
+                                                ? "border-amber-500/60 bg-amber-500/18 text-amber-600 dark:text-amber-300"
+                                                : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                        }`}
+                                    >
+                                        <span className={`h-2 w-2 rounded-full ${spotShowPoc ? "bg-amber-400" : "bg-fg-subtle"}`} />
+                                        <span>POC</span>
+                                    </button>
+
+                                    {!spotShowFootprint && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSpotShowTools((v) => !v)}
+                                            aria-pressed={spotShowTools}
+                                            className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-label font-bold transition cursor-pointer whitespace-nowrap ${
+                                                spotShowTools
+                                                    ? "border-cyan-500/60 bg-cyan-500/18 text-cyan-600 dark:text-cyan-300"
+                                                    : "border-line bg-surface-raised text-fg-muted hover:text-fg"
+                                            }`}
+                                        >
+                                            <span className="font-mono text-xs leading-none">╱</span>
+                                            <span>Tools</span>
+                                        </button>
+                                    )}
                                 </>
                             )}
 
@@ -1436,9 +1539,17 @@ export default function FootprintConsole() {
                     </div>
 
                     {/* Right Main Chart Body: Footprint + Numeric Delta OR Live AI Chart Canvas */}
-                    <div className="flex min-h-[300px] sm:min-h-[360px] lg:min-h-[440px] flex-1 flex-col overflow-hidden">
+                    <div
+                        className={`flex min-h-[300px] sm:min-h-[360px] lg:min-h-[440px] flex-col ${
+                            spotExpanded ? "shrink-0" : "flex-1 overflow-hidden"
+                        }`}
+                    >
                         {spotView === "aichart" ? (
-                            <div className="flex h-[420px] sm:h-[480px] lg:h-[540px] w-full flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface">
+                            <div
+                                className={`flex w-full flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface ${
+                                    spotExpanded ? "h-[calc(100dvh-210px)] min-h-[420px]" : "h-[420px] sm:h-[480px] lg:h-[540px]"
+                                }`}
+                            >
                                 <OrderFlowFootprintChart
                                     symbol={symbol}
                                     resolution={activeSpotTfObj.tvRes}
@@ -1468,6 +1579,7 @@ export default function FootprintConsole() {
                                 showCandleFootprint={spotShowFootprint}
                                 showDelta={spotShowDelta}
                                 showLiquidityWall={spotShowLiquidityWall}
+                                showPocProfile={spotShowPoc}
                                 liquidityWalls={spotLiquidityWalls}
                                 chartHeight={spotChartHeight}
                                 hasRealVolume={spotFootprint.hasRealVolume}
@@ -1478,6 +1590,8 @@ export default function FootprintConsole() {
                                 showBigTrades={spotShowBigTrades}
                                 showDelta={spotShowDelta}
                                 showLiquidityWall={spotShowLiquidityWall}
+                                showPocProfile={spotShowPoc}
+                                showTools={spotShowTools}
                                 liquidityWalls={spotLiquidityWalls}
                                 isDaily={spotTimeframe === "D"}
                                 isSpot={true}

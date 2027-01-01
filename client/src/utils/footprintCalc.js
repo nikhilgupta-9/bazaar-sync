@@ -259,3 +259,87 @@ export function buildFootprintData(rawBars = [], { levels = 6, imbalanceRatio = 
         hasRealVolume,
     };
 }
+
+/**
+ * Computes a VolumeLens-style Session Volume Profile across the given bars:
+ * horizontal buy (green) + sell (red) bins, dPOC, VAH (70%), VAL (70%), and HI.
+ * Uses the same footprintCalc convention: bidVol = buy, askVol = sell.
+ */
+export function computeVolumeProfile(bars = [], rows = 36) {
+    if (!Array.isArray(bars) || bars.length === 0) {
+        return { bins: [], pocPrice: 0, vahPrice: 0, valPrice: 0, sessionHigh: 0, maxBin: 1, lo: 0, hi: 1 };
+    }
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const b of bars) {
+        if (b.low < lo) lo = b.low;
+        if (b.high > hi) hi = b.high;
+    }
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+        const p = Number(bars[bars.length - 1]?.close || 0);
+        return { bins: [], pocPrice: p, vahPrice: p, valPrice: p, sessionHigh: p, maxBin: 1, lo: p, hi: p + 1 };
+    }
+    const step = (hi - lo) / rows;
+    const bins = Array.from({ length: rows }, (_, i) => ({
+        price: lo + (i + 0.5) * step,
+        buy: 0,
+        sell: 0,
+        total: 0,
+    }));
+    for (const b of bars) {
+        const cells = b.cells || [];
+        if (cells.length > 0) {
+            for (const c of cells) {
+                const idx = Math.max(0, Math.min(rows - 1, Math.floor((c.price - lo) / step)));
+                bins[idx].buy += Number(c.bidVol) || 0;
+                bins[idx].sell += Number(c.askVol) || 0;
+                bins[idx].total += Number(c.totalVol) || 0;
+            }
+        } else {
+            const idx = Math.max(0, Math.min(rows - 1, Math.floor((b.close - lo) / step)));
+            const v = Number(b.totalVol) || 0;
+            if (b.isBull) bins[idx].buy += v;
+            else bins[idx].sell += v;
+            bins[idx].total += v;
+        }
+    }
+
+    let pocIdx = 0;
+    let totalVol = 0;
+    let maxBin = 1;
+    for (let i = 0; i < bins.length; i++) {
+        totalVol += bins[i].total;
+        if (bins[i].total > bins[pocIdx].total) pocIdx = i;
+        if (bins[i].total > maxBin) maxBin = bins[i].total;
+    }
+
+    // Expand from POC to capture 70% Value Area (VAH / VAL)
+    let loIdx = pocIdx;
+    let hiIdx = pocIdx;
+    let acc = bins[pocIdx].total;
+    const target = totalVol * 0.7;
+    while (acc < target && (loIdx > 0 || hiIdx < bins.length - 1)) {
+        const left = loIdx > 0 ? bins[loIdx - 1].total : -1;
+        const right = hiIdx < bins.length - 1 ? bins[hiIdx + 1].total : -1;
+        if (right >= left && hiIdx < bins.length - 1) {
+            hiIdx += 1;
+            acc += bins[hiIdx].total;
+        } else if (loIdx > 0) {
+            loIdx -= 1;
+            acc += bins[loIdx].total;
+        } else {
+            break;
+        }
+    }
+
+    return {
+        bins: bins.map((bin, idx) => ({ ...bin, isPoc: idx === pocIdx })),
+        pocPrice: bins[pocIdx].price,
+        vahPrice: lo + (hiIdx + 1) * step,
+        valPrice: lo + loIdx * step,
+        sessionHigh: hi,
+        maxBin,
+        lo,
+        hi,
+    };
+}

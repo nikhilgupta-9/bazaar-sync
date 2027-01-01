@@ -151,3 +151,48 @@
     font-size: 0.8125rem;
   }
 }
+
+/* Navbar market ticker marquee — GPU-composited, gap-free seamless loop on 1080p/2K/4K */
+@keyframes market-ticker-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.market-ticker-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
+  animation: market-ticker-scroll 56s linear infinite;
+}
+
+.market-ticker-bar:hover .market-ticker-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-ticker-track {
+    animation-duration: 110s;
+  }
+}
+
+/* Login page candlestick backdrop marquee — GPU-composited smooth flow across ultrawide screens */
+@keyframes authBandFlow {
+  0% {
+    transform: translate3d(-1600px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.auth-band-flow {
+  will-change: transform;
+  backface-visibility: hidden;
+  transform: translate3d(-1600px, 0, 0);
+}
