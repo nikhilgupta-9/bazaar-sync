@@ -110,6 +110,77 @@ describe("single short put (sell PE)", () => {
     });
 });
 
+describe("reverse testing (flipping BUY <-> SELL)", () => {
+    const flipAll = (legs) => legs.map((l) => ({ ...l, action: otherAction(l.action) }));
+
+    it("single CE BUY -> SELL negates payoff at every price, swaps Max Profit/Loss, and negates Greeks", () => {
+        const longCe = [leg({ action: "buy", type: "CE", strike: 25200, premium: 126.5, qty: 1, lotSize: 65, delta: 0.503, gamma: 0.001309, theta: -16.569, vega: 10.829 })];
+        const shortCe = flipAll(longCe);
+
+        for (const p of [24500, 25000, 25200, 25326.5, 25600, 26000]) {
+            expect(totalPayoffAtPrice(shortCe, p)).toBeCloseTo(-totalPayoffAtPrice(longCe, p), 5);
+        }
+
+        const cLong = computePayoffCurve(longCe, { minPrice: 24000, maxPrice: 26500, steps: 100 });
+        const cShort = computePayoffCurve(shortCe, { minPrice: 24000, maxPrice: 26500, steps: 100 });
+        const mmLong = computeMaxProfitLoss(longCe, cLong);
+        const mmShort = computeMaxProfitLoss(shortCe, cShort);
+        expect(mmLong.maxProfit).toBe("Unlimited");
+        expect(mmShort.maxLoss).toBe("Unlimited");
+        expect(mmShort.maxProfit).toBeCloseTo(-mmLong.maxLoss, 2);
+
+        const gLong = computeNetGreeks(longCe);
+        const gShort = computeNetGreeks(shortCe);
+        expect(gShort.delta).toBeCloseTo(-gLong.delta, 5);
+        expect(gShort.gamma).toBeCloseTo(-gLong.gamma, 6);
+        expect(gShort.theta).toBeCloseTo(-gLong.theta, 5);
+        expect(gShort.vega).toBeCloseTo(-gLong.vega, 5);
+    });
+
+    it("reversing a Short Iron Condor produces exact opposite P&L and Greeks (Long Iron Condor)", () => {
+        const shortIc = [
+            leg({ action: "buy", type: "CE", strike: 25350, premium: 50, qty: 1, lotSize: 65, delta: 0.3, theta: -8 }),
+            leg({ action: "sell", type: "CE", strike: 25250, premium: 90, qty: 1, lotSize: 65, delta: 0.45, theta: -12 }),
+            leg({ action: "sell", type: "PE", strike: 25150, premium: 85, qty: 1, lotSize: 65, delta: -0.45, theta: -12 }),
+            leg({ action: "buy", type: "PE", strike: 25050, premium: 52, qty: 1, lotSize: 65, delta: -0.3, theta: -8 }),
+        ];
+        const longIc = flipAll(shortIc);
+
+        for (const p of [24900, 25050, 25150, 25200, 25250, 25350, 25500]) {
+            expect(totalPayoffAtPrice(longIc, p)).toBeCloseTo(-totalPayoffAtPrice(shortIc, p), 4);
+        }
+
+        const cShort = computePayoffCurve(shortIc, { minPrice: 24500, maxPrice: 26000, steps: 120 });
+        const cLong = computePayoffCurve(longIc, { minPrice: 24500, maxPrice: 26000, steps: 120 });
+        const mmShort = computeMaxProfitLoss(shortIc, cShort);
+        const mmLong = computeMaxProfitLoss(longIc, cLong);
+        expect(mmLong.maxProfit).toBeCloseTo(-mmShort.maxLoss, 2);
+        expect(mmLong.maxLoss).toBeCloseTo(-mmShort.maxProfit, 2);
+
+        const gShort = computeNetGreeks(shortIc);
+        const gLong = computeNetGreeks(longIc);
+        expect(gLong.delta).toBeCloseTo(-gShort.delta, 5);
+        expect(gLong.theta).toBeCloseTo(-gShort.theta, 5);
+    });
+
+    it("scaling lots 1x -> 2x doubles P&L and Greeks exactly", () => {
+        const oneLot = [
+            leg({ action: "sell", type: "CE", strike: 25200, premium: 126.5, qty: 1, lotSize: 65, delta: 0.5, theta: -16, gamma: 0.001, vega: 10 }),
+            leg({ action: "sell", type: "PE", strike: 25200, premium: 117.65, qty: 1, lotSize: 65, delta: -0.5, theta: -13, gamma: 0.001, vega: 10 }),
+        ];
+        const twoLots = oneLot.map((l) => ({ ...l, qty: 2 }));
+
+        expect(totalPayoffAtPrice(twoLots, 25200)).toBeCloseTo(2 * totalPayoffAtPrice(oneLot, 25200), 4);
+        expect(totalPayoffAtPrice(twoLots, 25600)).toBeCloseTo(2 * totalPayoffAtPrice(oneLot, 25600), 4);
+
+        const g1 = computeNetGreeks(oneLot);
+        const g2 = computeNetGreeks(twoLots);
+        expect(g2.theta).toBeCloseTo(2 * g1.theta, 4);
+        expect(g2.gamma).toBeCloseTo(2 * g1.gamma, 6);
+        expect(g2.vega).toBeCloseTo(2 * g1.vega, 4);
+    });
+});
+
 describe("2-leg spread with mixed sides (bull call spread: buy 100CE, sell 120CE)", () => {
     const legs = [
         leg({ action: "buy", type: "CE", strike: 100, premium: 8, qty: 1, lotSize: 1 }),

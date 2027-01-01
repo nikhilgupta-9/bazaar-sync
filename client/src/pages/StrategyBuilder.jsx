@@ -1,4 +1,3 @@
-import React from "react";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useOptionChain, contractStaleness } from "../hooks/useOptionChain";
 import { useSpanMargin, spanSourceLabel } from "../hooks/useSpanMargin";
@@ -11,7 +10,7 @@ import LotsInput, { MAX_LOTS } from "../components/strategy/LotsInput";
 import { fetchOptionChain, fetchSymbolList } from "../services/optionChainApi";
 import { formatPrice, formatPercent } from "../utils/format";
 import {
-    computePayoffCurve, computeBreakevens, computeMaxProfitLoss, computeRiskRewardRatio, computeNetGreeks,
+    computePayoffCurve, computeBreakevens, computeMaxProfitLoss, computeNetGreeks,
     addMarkToMarketCurve, computeExpectedMove, computePOP, computeMarginDetails, evaluationExpiryOf, legMultiplier, otherAction,
 } from "../utils/payoff";
 import { yearsToExpiry, daysUntilExpiry, bsPrice } from "../utils/blackScholes";
@@ -21,14 +20,13 @@ import StrategyTradingViewChart from "../components/StrategyTradingViewChart";
 import PresetStrategies from "../components/PresetStrategies";
 import SaveButton from "../components/SaveButton";
 import SavedStrategiesModal from "../components/SavedStrategiesModal";
-import PaperExecuteModal from "../components/strategy/PaperExecuteModal";
 import OiBar from "../components/OiBar";
 import ContractChartModal from "../components/ContractChartModal";
 import { SymbolLogo, getSymbolMeta, MCX_SYMBOLS } from "../utils/symbolIcons";
 import { saveStrategy } from "../services/strategiesApi";
-import { useTheme } from "../context/ThemeContext";
-import { FiSettings, FiTrash2, FiRefreshCw, FiClock, FiTrendingUp, FiFolder, FiZap, FiGrid, FiBarChart2, FiDollarSign, FiEyeOff, FiEye, FiTarget, FiChevronDown, FiX, FiDroplet, FiBriefcase } from "react-icons/fi";
+import { FiSettings, FiTrash2, FiRefreshCw, FiClock, FiTrendingUp, FiFolder, FiGrid, FiBarChart2, FiDollarSign, FiEyeOff, FiEye, FiTarget, FiChevronDown, FiX, FiDroplet, FiBriefcase, FiRepeat } from "react-icons/fi";
 import { Link } from "react-router-dom";
+import "../styles/strategyBuilder.css";
 
 
 function formatDelta(value) {
@@ -223,26 +221,9 @@ function legFromRow(row, right, action, expiry, lotSize) {
     };
 }
 
-function Stat({ label, value, tone, hint }) {
-    return (
-        <div title={hint} className="border-b border-line/70 pb-2 last:border-0 last:pb-0">
-            <div className="text-xs font-medium text-gray-400 dark:text-gray-400 uppercase tracking-wider">{label}</div>
-            <div className={`text-sm font-bold tabular-nums mt-0.5 ${tone === "positive" ? "text-emerald-600 dark:text-emerald-400" : tone === "negative" ? "text-rose-600 dark:text-rose-400" : "text-fg"}`}>
-                {value}
-            </div>
-        </div>
-    );
-}
-
 // Reliable hover tooltip for icon-only buttons (Positions table toolbar
 // icons — Buy/Sell flip, lots +/-, roll strike, chart, SL/TG, reset LTP,
-// mute, delete). The native `title` attribute these buttons already carry
-// is kept as an accessibility fallback, but it's the OS/browser's own
-// tooltip — timing, delay, and whether it shows at all varies across
-// browsers and can be suppressed by a hover transform shifting the element
-// under the cursor. This renders an explicit small black label (stockmojo-
-// style) that always appears on hover, independent of native behavior
-// (2026-11-09).
+// mute, delete). The native `title` attribute is kept as an accessibility fallback.
 function IconTip({ label, children }) {
     return (
         <span className="relative inline-flex group/tip">
@@ -282,7 +263,7 @@ function OptionChainSkeleton({ columns }) {
                     {Array.from({ length: 14 }).map((_, i) => {
                         const isAtm = i === 6 || i === 7;
                         return (
-                            <tr key={i} className={isAtm ? "bg-emerald-50/40 dark:bg-emerald-950/20" : ""}>
+                            <tr key={i} className={`sb-skel-row ${isAtm ? "bg-emerald-50/40 dark:bg-emerald-950/20" : ""}`}>
                                 {columns.callDelta && (
                                     <td className="px-1.5 py-2 text-center">
                                         <div className="h-3 w-7 bg-gray-200 dark:bg-gray-800 rounded-[5px] mx-auto" />
@@ -293,7 +274,7 @@ function OptionChainSkeleton({ columns }) {
                                 </td>
                                 {columns.oi && (
                                     <td className="px-1.5 py-2">
-                                        <div className="h-2.5 bg-gray-200 dark:bg-gray-800 rounded-[5px] ml-auto" style={{ width: `${30 + (i * 9) % 60}%` }} />
+                                        <div className="sb-skel-bar sb-skel-ce bg-gray-200 dark:bg-gray-800 ml-auto" />
                                     </td>
                                 )}
                                 <td className="py-2 text-center border-x border-line bg-gray-50/50 dark:bg-surface-muted/80">
@@ -301,7 +282,7 @@ function OptionChainSkeleton({ columns }) {
                                 </td>
                                 {columns.oi && (
                                     <td className="px-1.5 py-2">
-                                        <div className="h-2.5 bg-gray-200 dark:bg-gray-800 rounded-[5px]" style={{ width: `${35 + ((14 - i) * 8) % 55}%` }} />
+                                        <div className="sb-skel-bar sb-skel-pe bg-gray-200 dark:bg-gray-800" />
                                     </td>
                                 )}
                                 <td className="px-1.5 py-2 text-left">
@@ -338,7 +319,8 @@ const STRIKE_RANGES = [
 ];
 
 export default function StrategyBuilder() {
-    const { symbol, setSymbol, data, loading, error, load, marketStatus, isLive, dataLoadedAt, staleNow } = useOptionChain(loadSavedSymbol());
+    const [initialSymbol] = useState(() => loadSavedSymbol());
+    const { symbol, setSymbol, data, loading, error, load, marketStatus, isLive, dataLoadedAt, staleNow } = useOptionChain(initialSymbol);
 
     useEffect(() => {
         try {
@@ -361,7 +343,7 @@ export default function StrategyBuilder() {
         [isLive, marketStatus.isOpen, marketStatus.feedConnected, dataLoadedAt, staleNow],
     );
 
-    const [legs, setLegs] = useState(() => loadSavedLegs("NIFTY")); // useOptionChain defaults to NIFTY
+    const [legs, setLegs] = useState(() => loadSavedLegs(initialSymbol));
     // Persist legs per symbol on every change (see SB_LEGS_KEY_PREFIX).
     useEffect(() => {
         saveLegs(symbol, legs);
@@ -392,40 +374,11 @@ export default function StrategyBuilder() {
     const [showAtmDistance, setShowAtmDistance] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [expiryDropdownOpen, setExpiryDropdownOpen] = useState(false);
-    // Positions/Greeks card's own "Display Settings" popover — separate from
-    // the option chain's settingsOpen above (that gear was being reused here
-    // by mistake, so clicking it toggled the chain's popover instead of
-    // showing anything near this button).
-    const [positionsSettingsOpen, setPositionsSettingsOpen] = useState(false);
-    const [positionsSettingsOpenUp, setPositionsSettingsOpenUp] = useState(false);
-    const positionsSettingsBtnRef = useRef(null);
-    const DEFAULT_POSITIONS_DISPLAY = { fullPnl: false, delta: false, realisedUnrealised: false, oneLotGreeks: false, dateTime: false, oneClickDelete: false };
-    const [positionsDisplay, setPositionsDisplay] = useState(DEFAULT_POSITIONS_DISPLAY);
-    const togglePositionsDisplay = (key) => setPositionsDisplay((prev) => ({ ...prev, [key]: !prev[key] }));
     const [savedOpen, setSavedOpen] = useState(false);
-    const [paperExecuteOpen, setPaperExecuteOpen] = useState(false);
     const [hideChain, setHideChain] = useState(false);
     const [mobileView, setMobileView] = useState("all"); // 'all' | 'chain' | 'payoff' | 'positions' | 'presets'
     const [strikeAsc, setStrikeAsc] = useState(true);
     const [strikesAroundAtm, setStrikesAroundAtm] = useState(30);
-    const containerRef = useRef(null);
-    const [isFullscreen, setIsFullscreen] = useState(false);
-
-    useEffect(() => {
-        function onFsChange() {
-            setIsFullscreen(!!document.fullscreenElement);
-        }
-        document.addEventListener("fullscreenchange", onFsChange);
-        return () => document.removeEventListener("fullscreenchange", onFsChange);
-    }, []);
-
-    function toggleFullscreen() {
-        if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
-        } else {
-            containerRef.current?.requestFullscreen?.().catch(() => {});
-        }
-    }
 
     const atmRowRef = useRef(null);
     const chainScrollRef = useRef(null);
@@ -523,6 +476,8 @@ export default function StrategyBuilder() {
     }
 
     function addLeg(row, right, action) {
+        const side = right === "CE" ? row?.ce : row?.pe;
+        if (!side || side.ltp == null || !Number.isFinite(Number(side.ltp))) return;
         setLegs((prev) => {
             if (prev.length >= 6) return prev;
             return [...prev, legFromRow(row, right, action, data?.selectedExpiry, data?.lotSize)];
@@ -579,13 +534,41 @@ export default function StrategyBuilder() {
         setLegs((prev) => prev.filter((l) => l.id !== id));
     }
 
-    // Flips a leg's side in place (Buy <-> Sell) — the Positions table's B/S
-    // chip and the chain row's hover B/S buttons both add legs, but only the
-    // Positions table chip flips an EXISTING leg without deleting/re-adding
-    // it. SL/TG (if set) are left untouched on flip — they're a % threshold
-    // on premium, not something that needs to reset/invert with the side.
+    // Flips or sets a leg's side ('buy' <-> 'sell'). Because SL/TG are stored
+    // as absolute option prices, stale thresholds from the opposite side must
+    // be cleared so they never immediately trigger on the reversed leg.
+    function setLegAction(id, nextAction) {
+        setLegs((prev) =>
+            prev.map((l) =>
+                l.id === id && l.action !== nextAction
+                    ? { ...l, action: nextAction, slPrice: null, tgPrice: null, slPercent: null, tgPercent: null }
+                    : l
+            )
+        );
+    }
+
     function toggleLegSide(id) {
-        setLegs((prev) => prev.map((l) => (l.id === id ? { ...l, action: otherAction(l.action) } : l)));
+        setLegs((prev) =>
+            prev.map((l) =>
+                l.id === id
+                    ? { ...l, action: otherAction(l.action), slPrice: null, tgPrice: null, slPercent: null, tgPercent: null }
+                    : l
+            )
+        );
+    }
+
+    function reverseAllLegs() {
+        setLegs((prev) =>
+            prev.map((l) => ({
+                ...l,
+                action: otherAction(l.action),
+                slPrice: null,
+                tgPrice: null,
+                slPercent: null,
+                tgPercent: null,
+            }))
+        );
+        setSquareOffAlert(null);
     }
 
     function updateQty(id, qty) {
@@ -617,6 +600,12 @@ export default function StrategyBuilder() {
 
     function resetLegs() {
         setLegs([]);
+        setOverallSlTg({ sl: "", tg: "" });
+        setSquareOffAlert(null);
+        setWhatIfSpotPct(0);
+        setWhatIfDaysForward(0);
+        setWhatIfIvShift(0);
+        setPayoffSettingsOpen(false);
     }
 
     // --- Positions table: active/include-in-calc, bulk lots, expiry/strike rolling, SL/TG ---
@@ -676,7 +665,7 @@ export default function StrategyBuilder() {
     }
     const commonLots = legs.length && legs.every((l) => l.qty === legs[0].qty) ? legs[0].qty : null;
     const activeLegs = useMemo(() => legs.filter((l) => l.active !== false), [legs]);
-    const totalLots = activeLegs.reduce((sum, l) => sum + l.qty, 0);
+    const totalQty = useMemo(() => activeLegs.reduce((sum, l) => sum + legMultiplier(l), 0), [activeLegs]);
 
     // Looks up the rows for whichever expiry a leg actually belongs to —
     // reuses the already-loaded chain if it's the same expiry being viewed,
@@ -712,7 +701,7 @@ export default function StrategyBuilder() {
         const row = rows.find((r) => r.strike === leg.strike);
         const side = row && (leg.type === "CE" ? row.ce : row.pe);
         if (!side || side.ltp == null) return; // strike doesn't trade at that expiry — leave leg unchanged
-        updateLeg(id, { expiry: newExpiry, premium: side.ltp, ltpOverride: null, iv: side.iv, delta: side.delta, gamma: side.gamma, theta: side.theta, vega: side.vega });
+        updateLeg(id, { expiry: newExpiry, premium: side.ltp, ltpOverride: null, slPrice: null, tgPrice: null, slPercent: null, tgPercent: null, iv: side.iv, delta: side.delta, gamma: side.gamma, theta: side.theta, vega: side.vega });
     }
 
     async function rollLegStrike(id, direction) {
@@ -725,7 +714,7 @@ export default function StrategyBuilder() {
         const nextRow = sorted[idx + direction];
         const side = nextRow && (leg.type === "CE" ? nextRow.ce : nextRow.pe);
         if (!side || side.ltp == null) return; // no adjacent strike in that direction
-        updateLeg(id, { strike: nextRow.strike, premium: side.ltp, ltpOverride: null, iv: side.iv, delta: side.delta, gamma: side.gamma, theta: side.theta, vega: side.vega });
+        updateLeg(id, { strike: nextRow.strike, premium: side.ltp, ltpOverride: null, slPrice: null, tgPrice: null, slPercent: null, tgPercent: null, iv: side.iv, delta: side.delta, gamma: side.gamma, theta: side.theta, vega: side.vega });
     }
 
     // Re-bases the entry price to the current LTP (zeroes out this leg's
@@ -893,7 +882,7 @@ export default function StrategyBuilder() {
             requestAnimationFrame(() => scrollToAtm("instant"));
         });
         return () => cancelAnimationFrame(raf);
-    }, [data?.symbol, data?.selectedExpiry, symbol, effectiveAtmStrike]);
+    }, [data?.symbol, data?.selectedExpiry, data?.rows?.length, symbol, effectiveAtmStrike]);
 
     const enabledColumnCount = Object.values(columns).filter(Boolean).length;
     const totalColumnCount = Object.keys(columns).length;
@@ -1051,9 +1040,9 @@ export default function StrategyBuilder() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [legs, rowByStrike]);
 
-    const { curve, breakevens, maxProfit, maxLoss, netGreeks, pop, expectedMove, estMargin, fundsRequired, marginBenefit, isHedged, riskReward, yearsRemaining } = useMemo(() => {
+    const { curve, breakevens, maxProfit, maxLoss, netGreeks, pop, expectedMove, estMargin, fundsRequired, marginBenefit } = useMemo(() => {
         if (!activeLegs.length || !data || !data.spotPrice) {
-            return { curve: [], breakevens: [], maxProfit: null, maxLoss: null, netGreeks: null, pop: null, expectedMove: null, estMargin: null, fundsRequired: null, marginBenefit: 0, isHedged: false, riskReward: null, yearsRemaining: 0 };
+            return { curve: [], breakevens: [], maxProfit: null, maxLoss: null, netGreeks: null, pop: null, expectedMove: null, estMargin: null, fundsRequired: null, marginBenefit: 0 };
         }
 
         try {
@@ -1066,7 +1055,6 @@ export default function StrategyBuilder() {
             let curveData = computePayoffCurve(activeLegs, { minPrice, maxPrice, steps: 150 }) || [];
             const breakEvs = computeBreakevens(curveData) || [];
             const { maxProfit: mxProf, maxLoss: mxLoss } = computeMaxProfitLoss(activeLegs, curveData);
-            const rReward = computeRiskRewardRatio(mxProf, mxLoss);
             const netGrks = computeNetGreeks(activeLegs);
 
             // For a single-expiry strategy this is just data.selectedExpiry; for
@@ -1099,15 +1087,13 @@ export default function StrategyBuilder() {
                 estMargin: marginDetails.estMargin,
                 fundsRequired: marginDetails.fundsRequired,
                 marginBenefit: marginDetails.marginBenefit,
-                isHedged: marginDetails.isHedged,
-                riskReward: rReward,
-                yearsRemaining: yearsRem,
             };
         } catch (err) {
             console.error(err);
-            return { curve: [], breakevens: [], maxProfit: null, maxLoss: null, netGreeks: null, pop: null, expectedMove: null, estMargin: null, fundsRequired: null, marginBenefit: 0, isHedged: false, riskReward: null, yearsRemaining: 0 };
+            return { curve: [], breakevens: [], maxProfit: null, maxLoss: null, netGreeks: null, pop: null, expectedMove: null, estMargin: null, fundsRequired: null, marginBenefit: 0 };
         }
-    }, [activeLegs, data, symbol, dataLoadedAt, span]);
+    }, [activeLegs, data, symbol, dataLoadedAt, staleNow, span]);
+    const marginBase = estMargin > 0 ? estMargin : fundsRequired;
 
     // "Payoff setting" what-if readout — reprices every leg via Black-Scholes
     // at the simulated spot/date/IV instead of the real ones, using each
@@ -1148,25 +1134,18 @@ export default function StrategyBuilder() {
     const daysToExpiry = data?.selectedExpiry ? Math.max(1, daysUntilExpiry(data.selectedExpiry)) : 30;
 
     return (
-        <div
-            ref={containerRef}
-            className={`w-full max-w-[1920px] mx-auto px-2 sm:px-3 lg:px-4 pt-1.5 pb-3 text-fg transition-colors flex-1 flex flex-col overflow-x-clip ${
-                isFullscreen
-                    ? "fixed inset-0 z-50 bg-page overflow-y-auto p-2 sm:p-3"
-                    : "bg-page min-h-screen"
-            }`}
-        >
-            {/* Minimal & Compact Top Control Bar — a 3-column grid on sm+ so
-                Save/Saved/Reset sit centered between the symbol picker and
-                the clock (stockmojo layout), independent of how wide either
-                side is; stacks to plain full-width rows on mobile. */}
-            <div className="mb-2 flex flex-col sm:grid sm:grid-cols-[1fr_auto_1fr] items-stretch sm:items-center gap-1.5 sm:gap-2">
+        <div className="sb-page transition-colors">
+            {/* Top Control Bar */}
+            <div className="sb-topbar">
                 {/* Left: Symbol Picker + Expiry */}
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 justify-self-start">
-                    {/* Unified Symbol Pill Container (StockMojo style) */}
+                <div className="sb-topbar-left">
+                    {/* Unified Symbol Pill Container */}
                     <div className="flex items-center h-8 rounded-[5px] border border-line bg-surface px-1.5 shadow-xs relative">
-                        <span className="w-5 h-5 rounded-full bg-gray-800 text-white flex items-center justify-center text-micro font-bold mr-1.5 shadow-xs shrink-0">
-                            {data?.lotSize || 50}
+                        <span
+                            title={data?.lotSize ? `Lot size: ${data.lotSize}` : "Loading lot size"}
+                            className="w-5 h-5 rounded-full bg-gray-800 text-white flex items-center justify-center text-micro font-bold mr-1.5 shadow-xs shrink-0"
+                        >
+                            {data?.lotSize ?? "—"}
                         </span>
                         <button
                             onClick={() => {
@@ -1213,7 +1192,7 @@ export default function StrategyBuilder() {
                         {pickerOpen && (
                             <>
                                 <div className="fixed inset-0 z-40" onClick={() => setPickerOpen(false)} />
-                                <div className="absolute left-0 top-full z-50 mt-1 w-[min(24rem,calc(100vw-1rem))] max-h-96 overflow-y-auto rounded-[5px] border border-line bg-surface shadow-2xl text-xs text-fg">
+                                <div className="sb-symbol-popover rounded-[5px] border border-line bg-surface shadow-2xl text-xs text-fg">
                                     <div className="sticky top-0 z-20 border-b border-line bg-surface p-2">
                                         <input
                                             autoFocus
@@ -1296,8 +1275,8 @@ export default function StrategyBuilder() {
 
                 </div>
 
-                {/* Center: Save + Saved (kept together as one tight group) + Reset/New — stockmojo centers this trio between the symbol picker and the clock */}
-                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 justify-self-center">
+                {/* Center: Save + Saved + Reset/New */}
+                <div className="sb-topbar-center">
                     <div className="flex items-center gap-1">
                         {/* Save Button (StockMojo Green Pill) */}
                         <SaveButton
@@ -1327,8 +1306,8 @@ export default function StrategyBuilder() {
                     </button>
                 </div>
 
-                {/* Right: Clock, feed status & Full Screen (SPOT / VIX / FUT live in the chain panel) */}
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 justify-between sm:justify-end sm:justify-self-end">
+                {/* Right: Clock & feed status */}
+                <div className="sb-topbar-right">
                     <div className="flex items-center gap-1.5 h-8 rounded-[5px] border border-line bg-surface px-2.5 text-xs font-semibold text-fg shadow-xs">
                         <FiClock className="text-gray-400" size={13} />
                         <span className="tabular-nums font-mono text-label">
@@ -1354,16 +1333,15 @@ export default function StrategyBuilder() {
                 </div>
             </div>
 
-            {(
-            <div>
+            <div className="w-full min-w-0">
                 {/* Mobile View Segmented Controller (< lg) */}
-                <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2 mb-2 scrollbar-none">
+                <div className="sb-mobile-tabs">
                     {[
-                        ["all", "All View"],
-                        ["chain", "⛓ Option Chain"],
-                        ["payoff", "📈 Payoff & Stats"],
-                        ["positions", `📋 Positions (${legs.length})`],
-                        ["presets", "⚡ Ready-Made"],
+                        ["all", "All"],
+                        ["chain", "Chain"],
+                        ["payoff", "Payoff"],
+                        ["positions", `Positions (${legs.length})`],
+                        ["presets", "Ready-Made"],
                     ].map(([key, label]) => (
                         <button
                             key={key}
@@ -1373,7 +1351,7 @@ export default function StrategyBuilder() {
                                 if (key === "positions") setTab("positions");
                                 if (key === "payoff") setChartTab("payoff");
                             }}
-                            className={`shrink-0 rounded-[5px] px-3 py-1.5 text-xs font-bold transition-all ${
+                            className={`sb-touch-btn shrink-0 rounded-[5px] px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                                 mobileView === key
                                     ? "bg-emerald-600 text-white shadow-xs"
                                     : "bg-surface border border-line text-fg-muted hover:bg-surface-hover"
@@ -1384,10 +1362,10 @@ export default function StrategyBuilder() {
                     ))}
                 </div>
 
-                <div className="flex flex-col lg:flex-row gap-2 items-start">
+                <div className="sb-workspace">
                 {/* Left Column: Option Chain Window */}
                 {!hideChain && (
-                <div className={`w-full lg:w-[480px] xl:w-[540px] shrink-0 flex flex-col ${mobileView !== "all" && mobileView !== "chain" ? "hidden lg:flex" : ""}`}>
+                <div className={`sb-chain-col ${mobileView !== "all" && mobileView !== "chain" ? "hidden lg:flex" : ""}`}>
                     {/* Compact Option Chain Control Bar (StockMojo style) — no
                         overflow-hidden here: it was clipping the Settings and
                         expiry "More ▾" popovers below (they're absolutely
@@ -1455,7 +1433,7 @@ export default function StrategyBuilder() {
 
                                                 {/* Futures Dropdown Popover — right-aligned on desktop so it stays inside the option chain panel */}
                                                 {futureDropdownOpen && (
-                                                    <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-auto sm:top-full mt-1.5 sm:mt-0 sm:pt-1.5 z-50 sm:w-80">
+                                                    <div className="sb-futures-popover">
                                                     <div className="rounded-[5px] border border-line bg-surface shadow-xl p-2.5">
                                                         <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-line/70">
                                                             <span className="text-micro font-bold uppercase tracking-wider text-fg-subtle">
@@ -1515,7 +1493,7 @@ export default function StrategyBuilder() {
                                                                                         {formatPrice(fut.price)}
                                                                                     </span>
                                                                                     <button
-                                                                                        onClick={() => futLeg.action === "buy" ? removeLeg(futLeg.id) : updateLeg(futLeg.id, { action: "buy" })}
+                                                                                        onClick={() => futLeg.action === "buy" ? removeLeg(futLeg.id) : setLegAction(futLeg.id, "buy")}
                                                                                         title={futLeg.action === "buy" ? "Click to remove this leg" : "Switch to Buy"}
                                                                                         className={`rounded-[4px] px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer ${
                                                                                             futLeg.action === "buy"
@@ -1526,7 +1504,7 @@ export default function StrategyBuilder() {
                                                                                         B
                                                                                     </button>
                                                                                     <button
-                                                                                        onClick={() => futLeg.action === "sell" ? removeLeg(futLeg.id) : updateLeg(futLeg.id, { action: "sell" })}
+                                                                                        onClick={() => futLeg.action === "sell" ? removeLeg(futLeg.id) : setLegAction(futLeg.id, "sell")}
                                                                                         title={futLeg.action === "sell" ? "Click to remove this leg" : "Switch to Sell"}
                                                                                         className={`rounded-[4px] px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer ${
                                                                                             futLeg.action === "sell"
@@ -1814,7 +1792,7 @@ export default function StrategyBuilder() {
 
                     {data && data.rows && (
                         <div className="relative">
-                        <div ref={chainScrollRef} className="max-h-[calc(100vh-145px)] overflow-x-auto overflow-y-auto rounded-[5px] border border-line bg-surface shadow-sm custom-scrollbar">
+                        <div ref={chainScrollRef} className="sb-chain-scroll">
                             <table className="w-full min-w-[420px] border-collapse text-xs">
                                 <thead className="sticky top-0 bg-gray-50 dark:bg-surface-muted border-b border-line z-10 shadow-[0_1px_0_0_rgba(229,231,235,1)] dark:shadow-[0_1px_0_0_rgba(255,255,255,0.05)]">
                                     <tr>
@@ -1878,12 +1856,9 @@ export default function StrategyBuilder() {
                                             <tr
                                                 key={row.strike}
                                                 ref={isAtm ? atmRowRef : null}
-                                                style={
-                                                    isAtm
-                                                        ? { boxShadow: "inset 0 1.5px 0 0 var(--atm-line-color), inset 0 -1.5px 0 0 var(--atm-line-color)" }
-                                                        : undefined
-                                                }
-                                                className={`group/row transition-colors border-b border-gray-100/70 dark:border-white/5 [--atm-line-color:theme(colors.emerald.600)] dark:[--atm-line-color:theme(colors.emerald.400)] ${
+                                                className={`group/row transition-colors border-b border-gray-100/70 dark:border-white/5 ${
+                                                    isAtm ? "sb-atm-row" : ""
+                                                } ${
                                                     hasActiveLeg
                                                         ? "bg-blue-50 dark:bg-blue-950/40 font-semibold"
                                                         : isAtm
@@ -1914,7 +1889,7 @@ export default function StrategyBuilder() {
                                                                 </span>
                                                                 <div className="flex items-center gap-0.5 ml-1">
                                                                     <button
-                                                                        onClick={() => ceLeg.action === "buy" ? removeLeg(ceLeg.id) : updateLeg(ceLeg.id, { action: "buy" })}
+                                                                        onClick={() => ceLeg.action === "buy" ? removeLeg(ceLeg.id) : setLegAction(ceLeg.id, "buy")}
                                                                         title={ceLeg.action === "buy" ? "Click to remove this leg" : "Switch to Buy"}
                                                                         className={`rounded-[5px] px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer ${
                                                                             ceLeg.action === "buy"
@@ -1925,7 +1900,7 @@ export default function StrategyBuilder() {
                                                                         B
                                                                     </button>
                                                                     <button
-                                                                        onClick={() => ceLeg.action === "sell" ? removeLeg(ceLeg.id) : updateLeg(ceLeg.id, { action: "sell" })}
+                                                                        onClick={() => ceLeg.action === "sell" ? removeLeg(ceLeg.id) : setLegAction(ceLeg.id, "sell")}
                                                                         title={ceLeg.action === "sell" ? "Click to remove this leg" : "Switch to Sell"}
                                                                         className={`rounded-[5px] px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer ${
                                                                             ceLeg.action === "sell"
@@ -1953,11 +1928,11 @@ export default function StrategyBuilder() {
                                                                     {ceNet > 0 ? `+${ceNet}` : ceNet}
                                                                 </span>
                                                             )}
-                                                            <span className="text-fg group-hover/row:invisible whitespace-nowrap inline-flex items-center justify-end gap-0.5">
+                                                            <span className="sb-chain-ltp text-fg whitespace-nowrap inline-flex items-center justify-end gap-0.5">
                                                                 {formatPrice(row.ce?.ltp)}
                                                                 <StaleBadge stale={ceStale.priceStale} ageMs={ceAge} />
                                                             </span>
-                                                            <div className="invisible group-hover/row:visible absolute inset-0 flex items-center justify-center gap-1 bg-surface-muted">
+                                                            <div className="sb-chain-actions">
                                                                 <button onClick={() => addLeg(row, "CE", "buy")} className="rounded-[5px] border border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer">B</button>
                                                                 <button onClick={() => addLeg(row, "CE", "sell")} className="rounded-[5px] border border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer">S</button>
                                                                 <button onClick={() => setChartModal({ strike: row.strike, right: "CE" })} className="rounded-[5px] border border-line px-1 py-0.5 text-micro leading-none text-fg-muted hover:bg-surface-hover cursor-pointer" title="View contract chart">📈</button>
@@ -1977,9 +1952,7 @@ export default function StrategyBuilder() {
                                                     strike cell a simple bordered box at every row, ATM included,
                                                     so only the background wash changes, nothing else. */}
                                                 <td className={`py-1.5 text-center font-bold text-fg border-x border-line text-sm tabular-nums ${
-                                                    hasActiveLeg
-                                                        ? "bg-gray-50/40 dark:bg-surface-muted/80"
-                                                        : isAtm
+                                                    isAtm && !hasActiveLeg
                                                         ? "bg-emerald-50 dark:bg-emerald-500/15"
                                                         : "bg-gray-50/40 dark:bg-surface-muted/80"
                                                 }`}>
@@ -2015,7 +1988,7 @@ export default function StrategyBuilder() {
                                                             <div className="flex items-center gap-1">
                                                                 <div className="flex items-center gap-0.5 mr-1">
                                                                     <button
-                                                                        onClick={() => peLeg.action === "buy" ? removeLeg(peLeg.id) : updateLeg(peLeg.id, { action: "buy" })}
+                                                                        onClick={() => peLeg.action === "buy" ? removeLeg(peLeg.id) : setLegAction(peLeg.id, "buy")}
                                                                         title={peLeg.action === "buy" ? "Click to remove this leg" : "Switch to Buy"}
                                                                         className={`rounded-[5px] px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer ${
                                                                             peLeg.action === "buy"
@@ -2026,7 +1999,7 @@ export default function StrategyBuilder() {
                                                                         B
                                                                     </button>
                                                                     <button
-                                                                        onClick={() => peLeg.action === "sell" ? removeLeg(peLeg.id) : updateLeg(peLeg.id, { action: "sell" })}
+                                                                        onClick={() => peLeg.action === "sell" ? removeLeg(peLeg.id) : setLegAction(peLeg.id, "sell")}
                                                                         title={peLeg.action === "sell" ? "Click to remove this leg" : "Switch to Sell"}
                                                                         className={`rounded-[5px] px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer ${
                                                                             peLeg.action === "sell"
@@ -2060,11 +2033,11 @@ export default function StrategyBuilder() {
                                                                     {peNet > 0 ? `+${peNet}` : peNet}
                                                                 </span>
                                                             )}
-                                                            <span className="text-fg group-hover/row:invisible whitespace-nowrap inline-flex items-center gap-0.5">
+                                                            <span className="sb-chain-ltp text-fg whitespace-nowrap inline-flex items-center gap-0.5">
                                                                 {formatPrice(row.pe?.ltp)}
                                                                 <StaleBadge stale={peStale.priceStale} ageMs={peAge} />
                                                             </span>
-                                                            <div className="invisible group-hover/row:visible absolute inset-0 flex items-center justify-center gap-1 bg-surface-muted">
+                                                            <div className="sb-chain-actions sb-chain-actions-put">
                                                                 <button onClick={() => addLeg(row, "PE", "buy")} className="rounded-[5px] border border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer">B</button>
                                                                 <button onClick={() => addLeg(row, "PE", "sell")} className="rounded-[5px] border border-rose-600 dark:border-rose-500 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white px-1.5 py-0.5 text-micro font-extrabold transition-colors cursor-pointer">S</button>
                                                                 <button onClick={() => setChartModal({ strike: row.strike, right: "PE" })} className="rounded-[5px] border border-line px-1 py-0.5 text-micro leading-none text-fg-muted hover:bg-surface-hover cursor-pointer" title="View contract chart">📈</button>
@@ -2112,7 +2085,7 @@ export default function StrategyBuilder() {
             )}
 
             {/* Right Column: Analytics, Chart, Profiles */}
-            <div className={`flex-1 min-w-0 flex flex-col ${mobileView !== "all" && mobileView !== "payoff" && mobileView !== "positions" && mobileView !== "presets" ? "hidden lg:flex" : ""}`}>
+            <div className={`sb-right-col ${mobileView !== "all" && mobileView !== "payoff" && mobileView !== "positions" && mobileView !== "presets" ? "hidden lg:flex" : ""}`}>
                 {savedOpen && (
                     <SavedStrategiesModal
                         onClose={() => setSavedOpen(false)}
@@ -2142,9 +2115,9 @@ export default function StrategyBuilder() {
                     <>
                         {/* Unified Strategy Analysis & Chart Card */}
                         <div className={`relative z-0 isolate scroll-mt-[68px] mb-3 rounded-[5px] border border-line bg-surface shadow-sm overflow-hidden flex flex-col transition-colors ${mobileView === "positions" || mobileView === "presets" ? "hidden lg:flex" : "flex"}`}>
-                            {/* Card Top Tab Bar (StockMojo style) */}
-                            <div className="flex items-center justify-between gap-1 border-b border-line bg-gray-50/50 dark:bg-surface-muted/50 px-3 py-1.5">
-                                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                            {/* Card Top Tab Bar */}
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-line bg-gray-50/50 dark:bg-surface-muted/50 px-2.5 sm:px-3 py-1.5">
+                                <div className="sb-scroll-row flex items-center gap-1 min-w-0">
                                     {[
                                         { key: "payoff", label: "Payoff", showLogo: false },
                                         { key: "strategy", label: "Strategy Chart", showLogo: false },
@@ -2168,8 +2141,9 @@ export default function StrategyBuilder() {
                                 {chartTab === "payoff" && (
                                     <button
                                         type="button"
+                                        aria-pressed={payoffSettingsOpen}
                                         onClick={() => setPayoffSettingsOpen((v) => !v)}
-                                        className={`flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-label font-semibold transition-all shadow-2xs ${
+                                        className={`sb-touch-btn flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-label font-semibold transition-all shadow-2xs ${
                                             payoffSettingsOpen
                                                 ? "border-blue-500 bg-blue-50/80 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 ring-1 ring-blue-500/20"
                                                 : "border-line bg-surface text-fg-muted hover:border-gray-300 dark:hover:border-white/20"
@@ -2178,8 +2152,7 @@ export default function StrategyBuilder() {
                                     >
                                         <span>Payoff setting</span>
                                         <span
-                                            role="switch"
-                                            aria-checked={payoffSettingsOpen}
+                                            aria-hidden="true"
                                             className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ease-in-out ${
                                                 payoffSettingsOpen ? "bg-[#1677ff] dark:bg-blue-500" : "bg-gray-300 dark:bg-gray-600"
                                             }`}
@@ -2229,15 +2202,13 @@ export default function StrategyBuilder() {
                                 </div>
                             )}
 
-                            {/* Card Body: Side-By-Side Layout (StockMojo style) */}
+                            {/* Card Body: Responsive metrics grid on mobile/tablet, side-by-side on md+ */}
                             {chartTab === "payoff" ? (
-                                <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-line bg-surface">
-                                    {/* Left Column: 6 Summary Metrics Stacked Vertically — kept narrow so the
-                                        payoff chart (the thing people actually look at) gets most of the width,
-                                        matching stockmojo's proportions. */}
-                                    <div className="w-full md:w-[172px] lg:w-[180px] shrink-0 p-2.5 space-y-2.5 bg-surface text-xs">
+                                <div className="sb-payoff-body">
+                                    {/* Summary Metrics Panel */}
+                                    <div className="sb-payoff-metrics">
                                         {/* Box 1: P&L */}
-                                        <div className="pb-2.5 border-b border-line">
+                                        <div className="sb-metric-cell">
                                             <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">P&L</div>
                                             <div className={`w-full text-center py-1 px-2 rounded-[5px] text-xs font-bold tabular-nums ${
                                                 totalLivePnl != null && totalLivePnl < 0
@@ -2246,12 +2217,12 @@ export default function StrategyBuilder() {
                                             }`}>
                                                 {totalLivePnl == null || Math.round(totalLivePnl) === 0
                                                     ? "0 (0.00%)"
-                                                    : `${totalLivePnl > 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")} (${(estMargin > 0 ? estMargin : fundsRequired) > 0 ? ((totalLivePnl / (estMargin > 0 ? estMargin : fundsRequired)) * 100).toFixed(2) : "0.00"}%)`}
+                                                    : `${totalLivePnl > 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")} (${marginBase > 0 ? ((totalLivePnl / marginBase) * 100).toFixed(2) : "0.00"}%)`}
                                             </div>
                                         </div>
 
                                         {/* Box 2: Est. Margin / Funds Required */}
-                                        <div className="pb-2.5 border-b border-line">
+                                        <div className="sb-metric-cell">
                                             <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-0.5">
                                                 {estMargin === 0 && fundsRequired > 0 ? "Funds Needed" : "Est. Margin"}
                                             </div>
@@ -2264,10 +2235,9 @@ export default function StrategyBuilder() {
                                                 }
                                             >
                                                 {(() => {
-                                                    const shown = estMargin > 0 ? estMargin : fundsRequired;
-                                                    if (shown == null) return "—";
-                                                    if (shown === 0) return "Not required";
-                                                    return shown >= 100000 ? `${(shown / 100000).toFixed(2)}L` : formatPrice(shown);
+                                                    if (marginBase == null) return "—";
+                                                    if (marginBase === 0) return "Not required";
+                                                    return marginBase >= 100000 ? `${(marginBase / 100000).toFixed(2)}L` : formatPrice(marginBase);
                                                 })()}
                                             </div>
                                             {estMargin > 0 && fundsRequired > estMargin + 1 && (
@@ -2283,7 +2253,7 @@ export default function StrategyBuilder() {
                                         </div>
 
                                         {/* Box 3: POP & Reward : Risk */}
-                                        <div className="pb-2.5 border-b border-line flex items-start justify-between gap-2">
+                                        <div className="sb-metric-cell flex items-start justify-between gap-2">
                                             <div>
                                                 <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">POP</div>
                                                 <div className="text-sm font-bold text-fg tabular-nums">
@@ -2307,15 +2277,15 @@ export default function StrategyBuilder() {
                                         </div>
 
                                         {/* Box 4: Max Profit */}
-                                        <div className="pb-2.5 border-b border-line">
+                                        <div className="sb-metric-cell">
                                             <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">Max Profit</div>
                                             <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                                 {maxProfit == null ? "—" : typeof maxProfit === "number" ? (
                                                     <>
                                                         {maxProfit >= 0 ? "+" : ""}{Math.round(maxProfit).toLocaleString("en-IN")}
-                                                        {(estMargin > 0 ? estMargin : fundsRequired) > 0 && (
+                                                        {marginBase > 0 && (
                                                             <span className="text-label font-normal text-emerald-600/80 dark:text-emerald-400/80 ml-1">
-                                                                ({((maxProfit / (estMargin > 0 ? estMargin : fundsRequired)) * 100).toFixed(2)}%)
+                                                                ({((maxProfit / marginBase) * 100).toFixed(2)}%)
                                                             </span>
                                                         )}
                                                     </>
@@ -2326,15 +2296,15 @@ export default function StrategyBuilder() {
                                         </div>
 
                                         {/* Box 5: Max Loss */}
-                                        <div className="pb-2.5 border-b border-line">
+                                        <div className="sb-metric-cell">
                                             <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">Max Loss</div>
                                             <div className="text-sm font-bold text-rose-600 dark:text-rose-400 tabular-nums">
                                                 {maxLoss == null ? "—" : typeof maxLoss === "number" ? (
                                                     <>
                                                         {formatPrice(maxLoss)}
-                                                        {(estMargin > 0 ? estMargin : fundsRequired) > 0 && (
+                                                        {marginBase > 0 && (
                                                             <span className="text-label font-normal text-rose-600/80 dark:text-rose-400/80 ml-1">
-                                                                ({((Math.abs(maxLoss) / (estMargin > 0 ? estMargin : fundsRequired)) * 100).toFixed(2)}%)
+                                                                ({((Math.abs(maxLoss) / marginBase) * 100).toFixed(2)}%)
                                                             </span>
                                                         )}
                                                     </>
@@ -2345,7 +2315,7 @@ export default function StrategyBuilder() {
                                         </div>
 
                                         {/* Box 6: Breakevens */}
-                                        <div>
+                                        <div className="sb-metric-cell">
                                             <div className="text-label font-semibold uppercase tracking-wider text-fg-muted mb-1">Breakevens</div>
                                             <div className="text-xs font-bold text-gray-800 dark:text-gray-200 space-y-0.5">
                                                 {breakevens && breakevens.length > 0 ? (
@@ -2369,9 +2339,7 @@ export default function StrategyBuilder() {
                                         </div>
                                     </div>
 
-                                    {/* Right Payoff Chart Area — no fixed pixel height here; PayoffChart's own
-                                        responsive height classes (h-[270px]/330px/370px) take over instead so
-                                        the chart scales down properly on phones. */}
+                                    {/* Right Payoff Chart Area */}
                                     <div className="flex-1 min-w-0 p-2 sm:p-3 flex flex-col justify-center">
                                         <PayoffChart
                                             curve={curve}
@@ -2379,7 +2347,6 @@ export default function StrategyBuilder() {
                                             breakevens={breakevens}
                                             expectedMove={expectedMove}
                                             oiData={data?.rows || []}
-                                            yearsRemaining={yearsRemaining}
                                             strikeGap={strikeGap}
                                         />
                                     </div>
@@ -2447,78 +2414,26 @@ export default function StrategyBuilder() {
                                         Greeks
                                     </button>
                                 </div>
-                                <div className="flex items-center gap-0.5">
+                                <div className="flex items-center gap-1">
                                     {legs.length > 0 && (
                                         <button
+                                            type="button"
                                             onClick={resetLegs}
-                                            className="text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 cursor-pointer"
+                                            className="sb-touch-btn flex items-center justify-center rounded-[5px] text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 p-1.5 cursor-pointer transition"
                                             title="Remove all positions"
+                                            aria-label="Remove all positions"
                                         >
                                             <FiTrash2 size={14} />
                                         </button>
                                     )}
-                                    <div className="relative">
-                                        <button
-                                            ref={positionsSettingsBtnRef}
-                                            onClick={() => {
-                                                // Flip the popover above the button when there isn't ~340px of
-                                                // room below it in the viewport — otherwise it would render
-                                                // partly off-screen / cut off by the page bottom.
-                                                const rect = positionsSettingsBtnRef.current?.getBoundingClientRect();
-                                                const POPOVER_EST_HEIGHT = 340;
-                                                setPositionsSettingsOpenUp(!!rect && window.innerHeight - rect.bottom < POPOVER_EST_HEIGHT && rect.top > POPOVER_EST_HEIGHT);
-                                                setPositionsSettingsOpen((v) => !v);
-                                            }}
-                                            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1 cursor-pointer"
-                                            title="Display Settings"
-                                        >
-                                            <FiSettings size={15} />
-                                        </button>
-
-                                    {positionsSettingsOpen && (
-                                        <>
-                                            <div className="fixed inset-0 z-40" onClick={() => setPositionsSettingsOpen(false)} />
-                                            <div className={`absolute right-0 z-50 w-64 rounded-[5px] border border-line bg-surface text-fg p-3 shadow-xl text-xs ${positionsSettingsOpenUp ? "bottom-full mb-1" : "top-full mt-1"}`}>
-                                                <div className="mb-2.5 font-bold text-sm text-fg">Display Settings</div>
-                                                {[
-                                                    ["fullPnl", "Full P&L"],
-                                                    ["delta", "Delta"],
-                                                    ["realisedUnrealised", "Realised/Unrealised"],
-                                                    ["oneLotGreeks", "1 Lot Greeks"],
-                                                    ["dateTime", "Date & Time"],
-                                                    ["oneClickDelete", "One Click Delete"],
-                                                ].map(([key, label]) => (
-                                                    <label key={key} className="flex items-center justify-between py-1.5 cursor-pointer">
-                                                        <span className="text-fg-muted font-medium">{label}</span>
-                                                        <span
-                                                            role="switch"
-                                                            aria-checked={positionsDisplay[key]}
-                                                            onClick={() => togglePositionsDisplay(key)}
-                                                            className={`relative inline-block h-5 w-9 rounded-full transition-colors cursor-pointer ${positionsDisplay[key] ? "bg-blue-600 dark:bg-blue-500" : "bg-gray-300 dark:bg-gray-700"}`}
-                                                        >
-                                                            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${positionsDisplay[key] ? "translate-x-4.5" : "translate-x-0.5"}`} />
-                                                        </span>
-                                                    </label>
-                                                ))}
-                                                <button
-                                                    onClick={() => setPositionsDisplay(DEFAULT_POSITIONS_DISPLAY)}
-                                                    className="mt-2 flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                                >
-                                                    <FiRefreshCw size={11} />
-                                                    <span>Reset</span>
-                                                </button>
-                                            </div>
-                                        </>
-                                    )}
-                                    </div>
                                 </div>
                             </div>
 
                             {tab === "positions" && (
                                 <>
-                                    {/* StockMojo Sub-Toolbar Strip */}
-                                    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line bg-gray-50/50 dark:bg-surface-muted/50 px-4 py-2 text-xs">
-                                        <div className="flex items-center gap-3">
+                                    {/* Sub-Toolbar Strip */}
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-gray-50/50 dark:bg-surface-muted/50 px-3 py-2 text-xs">
+                                        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                                             <input
                                                 type="checkbox"
                                                 checked={allLegsActive}
@@ -2527,35 +2442,45 @@ export default function StrategyBuilder() {
                                                 title="Select / Deselect All Legs"
                                             />
                                             <button
+                                                type="button"
                                                 onClick={() => setLegsTopFirst((v) => !v)}
-                                                className="flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-label font-bold text-white bg-blue-600 dark:bg-blue-500 hover:bg-blue-600 transition shadow-xs cursor-pointer"
+                                                className="flex items-center gap-1 rounded-full px-2 py-0.5 text-label font-bold text-white bg-blue-600 dark:bg-blue-500 transition shadow-xs cursor-pointer"
+                                                title="Toggle leg sort order"
                                             >
-                                                <span>Top</span>
-                                                <span className="w-2.5 h-2.5 rounded-full bg-white inline-block" />
+                                                <span>{legsTopFirst ? "Top" : "Bot"}</span>
+                                                <span className="w-2 h-2 rounded-full bg-white inline-block" />
                                             </button>
-                                            <div className="flex items-center gap-1.5 text-fg-muted">
-                                                <span className="font-medium text-label">Multiplier:</span>
+                                            <button
+                                                type="button"
+                                                onClick={reverseAllLegs}
+                                                className="flex items-center gap-1 rounded-[5px] border border-line bg-surface px-2 py-0.5 text-label font-bold text-fg-muted hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition cursor-pointer"
+                                                title="Reverse all legs (Buy ↔ Sell)"
+                                            >
+                                                <FiRepeat size={11} />
+                                                <span>Flip All</span>
+                                            </button>
+                                            <div className="flex items-center gap-1 text-fg-muted">
+                                                <span className="font-medium text-label hidden sm:inline">Multiplier:</span>
                                                 <div className={commonLots ? "flex items-center" : "flex items-center rounded-[5px] border border-line bg-surface-muted overflow-hidden"}>
                                                     {commonLots ? (
                                                         <LotsInput value={commonLots} onChange={setAllLots} title="Lots for every leg" />
                                                     ) : (
-                                                        // Legs have different lot counts — typing one number would
-                                                        // flatten them, so only the relative ± step is offered.
                                                         <>
-                                                            <button onClick={() => bulkAdjustLots(-1)} className="px-1.5 py-0.5 text-gray-500 hover:bg-surface-hover font-bold cursor-pointer" title="−1 lot on every leg">−</button>
+                                                            <button type="button" onClick={() => bulkAdjustLots(-1)} className="px-1.5 py-0.5 text-gray-500 hover:bg-surface-hover font-bold cursor-pointer" title="−1 lot on every leg">−</button>
                                                             <span className="px-1 text-center font-bold text-label text-fg-subtle" title="Legs have different lot counts">mixed</span>
-                                                            <button onClick={() => bulkAdjustLots(1)} className="px-1.5 py-0.5 text-gray-500 hover:bg-surface-hover font-bold cursor-pointer" title="+1 lot on every leg">+</button>
+                                                            <button type="button" onClick={() => bulkAdjustLots(1)} className="px-1.5 py-0.5 text-gray-500 hover:bg-surface-hover font-bold cursor-pointer" title="+1 lot on every leg">+</button>
                                                         </>
                                                     )}
                                                 </div>
                                             </div>
                                             <div className="text-label font-semibold text-fg-muted">
-                                                Qty: <span className="font-bold tabular-nums text-fg">{totalLots * (data?.lotSize || 50)}</span>
+                                                Qty: <span className="font-bold tabular-nums text-fg">{totalQty}</span>
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-1.5 text-xs">
                                             <IconTip label={overallSlTg.sl || overallSlTg.tg ? "Edit overall SL/Target" : "Set SL/Target for the whole strategy"}>
                                                 <button
+                                                    type="button"
                                                     onClick={() => setOverallSlTgOpen(true)}
                                                     className={`p-0.5 rounded-[5px] transition cursor-pointer ${overallSlTg.sl || overallSlTg.tg ? "text-blue-600 dark:text-blue-400" : "text-fg-muted hover:text-blue-600 dark:hover:text-blue-400"}`}
                                                     title="Set an overall Stop Loss / Target for the whole strategy (watched against Total P&L)"
@@ -2565,7 +2490,7 @@ export default function StrategyBuilder() {
                                             </IconTip>
                                             <span className="font-semibold text-fg-muted">Total P&L: </span>
                                             <span className={`font-bold tabular-nums ${totalLivePnl != null && totalLivePnl < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
-                                                {totalLivePnl != null ? `${totalLivePnl >= 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")}(${(estMargin > 0 ? estMargin : fundsRequired) > 0 ? ((totalLivePnl / (estMargin > 0 ? estMargin : fundsRequired)) * 100).toFixed(2) : "0.00"}%)` : "+0(0.00%)"}
+                                                {totalLivePnl != null ? `${totalLivePnl >= 0 ? "+" : ""}${Math.round(totalLivePnl).toLocaleString("en-IN")}(${marginBase > 0 ? ((totalLivePnl / marginBase) * 100).toFixed(2) : "0.00"}%)` : "+0(0.00%)"}
                                             </span>
                                             {(overallSlTg.sl || overallSlTg.tg) && (
                                                 <span className="text-micro text-fg-subtle">
@@ -2575,21 +2500,21 @@ export default function StrategyBuilder() {
                                         </div>
                                     </div>
 
-                                    <div className="w-full overflow-x-auto scrollbar-thin">
-                                        <table className="w-full border-collapse text-xs sm:text-xs">
+                                    <div className="sb-positions-scroll">
+                                        <table className="sb-positions-table">
                                             <thead>
                                                 <tr className="text-gray-400 dark:text-gray-400 bg-surface-muted/60 border-b border-line divide-x divide-line/70 whitespace-nowrap">
-                                                    <th className="px-2 py-2.5 w-8"></th>
-                                                    <th className="px-1.5 py-2.5 w-8"></th>
-                                                    <th className="px-0.5 sm:px-1 py-2.5 text-center font-medium w-12">Lots</th>
-                                                    <th className="px-1.5 sm:px-2 py-2.5 text-left font-medium">Expiry</th>
-                                                    <th className="px-1 sm:px-1.5 py-2.5 text-center font-medium">Strike</th>
-                                                    <th className="px-1.5 sm:px-2 py-2.5 text-center font-medium">Type</th>
-                                                    <th className="px-1.5 sm:px-2 py-2.5 text-right font-medium">Entry</th>
-                                                    <th className="px-1.5 sm:px-2 py-2.5 text-right font-medium">LTP/Exit</th>
-                                                    <th className="px-1.5 sm:px-2 py-2.5 text-right font-medium">P&L</th>
-                                                    <th className="px-1.5 sm:px-2 py-2.5 text-center font-medium">SL/TG</th>
-                                                    <th className="px-2 sm:px-3 py-2.5 text-center font-medium min-w-[100px] sm:min-w-[120px]">Exit</th>
+                                                    <th className="w-7"></th>
+                                                    <th className="w-7"></th>
+                                                    <th className="text-center font-medium w-10">Lots</th>
+                                                    <th className="text-left font-medium">Expiry</th>
+                                                    <th className="text-center font-medium">Strike</th>
+                                                    <th className="text-center font-medium">Type</th>
+                                                    <th className="text-right font-medium">Entry</th>
+                                                    <th className="text-right font-medium">LTP</th>
+                                                    <th className="text-right font-medium">P&L</th>
+                                                    <th className="text-center font-medium">SL/TG</th>
+                                                    <th className="text-center font-medium">Actions</th>
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-line/70 whitespace-nowrap">
@@ -2648,7 +2573,7 @@ export default function StrategyBuilder() {
                                                                             if (Number.isFinite(n) && n >= 1) updateQty(leg.id, Math.min(MAX_LOTS, n));
                                                                         }}
                                                                         title="Lots"
-                                                                        className="w-6 rounded-[5px] border border-line bg-surface-muted px-0.5 py-0.5 text-center tabular-nums text-fg outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                                        className="sb-num-input w-7 rounded-[5px] border border-line bg-surface-muted px-0.5 py-0.5 text-center tabular-nums text-fg outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-bold"
                                                                     />
                                                                     <button
                                                                         onClick={() => updateQty(leg.id, Math.min(MAX_LOTS, leg.qty + 1))}
@@ -2667,7 +2592,7 @@ export default function StrategyBuilder() {
                                                                     aria-label="Leg expiry"
                                                                     className="rounded-[5px] border border-line bg-surface-muted px-2 py-1 text-xs font-semibold text-fg"
                                                                 >
-                                                                    {(data?.expiries && data.expiries.includes(leg.expiry) ? data.expiries : [leg.expiry, ...(data?.expiries || [])]).map((exp) => (
+                                                                    {(data?.expiries && data.expiries.includes(leg.expiry) ? data.expiries : [leg.expiry, ...(data?.expiries || [])]).filter(Boolean).map((exp) => (
                                                                         <option key={exp} value={exp}>{formatExpiryShort(exp)} ({daysUntilExpiry(exp)}d)</option>
                                                                     ))}
                                                                 </ThemeSelect>
@@ -2736,7 +2661,7 @@ export default function StrategyBuilder() {
                                                                     value={leg.premium}
                                                                     onChange={(e) => updateLeg(leg.id, { premium: Math.max(0, Number(e.target.value) || 0) })}
                                                                     title="Entry price — editable"
-                                                                    className="w-24 rounded-[5px] border border-line bg-surface-muted px-1.5 py-1 text-right tabular-nums text-gray-800 dark:text-gray-200 focus:border-blue-600 dark:border-blue-400 outline-none text-xs font-semibold"
+                                                                    className="w-[4.75rem] rounded-[5px] border border-line bg-surface-muted px-1 py-1 text-right tabular-nums text-gray-800 dark:text-gray-200 focus:border-blue-600 dark:border-blue-400 outline-none text-xs font-semibold"
                                                                 />
                                                             </td>
                                                             <td className="px-1.5 sm:px-2 py-1.5 sm:py-2 text-right">
@@ -2747,7 +2672,7 @@ export default function StrategyBuilder() {
                                                                     value={currentLtp ?? ""}
                                                                     onChange={(e) => updateLeg(leg.id, { ltpOverride: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0) })}
                                                                     title="LTP — editable"
-                                                                    className={`w-24 rounded-[5px] border px-1.5 py-1 text-right tabular-nums outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-semibold ${leg.ltpOverride != null ? "border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-fg" : "border-line bg-surface-muted text-fg"}`}
+                                                                    className={`w-[4.75rem] rounded-[5px] border px-1 py-1 text-right tabular-nums outline-none focus:border-blue-600 dark:border-blue-400 text-xs font-semibold ${leg.ltpOverride != null ? "border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-fg" : "border-line bg-surface-muted text-fg"}`}
                                                                 />
                                                             </td>
                                                             <td className={`px-1.5 sm:px-2 py-1.5 sm:py-2 text-right font-bold tabular-nums text-xs ${livePnl != null && livePnl < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
@@ -2785,33 +2710,24 @@ export default function StrategyBuilder() {
                                                                     </IconTip>
                                                                 )}
                                                             </td>
-                                                            <td className="px-2 sm:px-3 py-1.5 sm:py-2 min-w-[120px]">
-                                                                <div className="flex items-center justify-center gap-1.5">
-                                                                    <ThemeSelect
-                                                                        value={leg.qty}
-                                                                        onChange={(e) => updateQty(leg.id, Number(e.target.value))}
-                                                                        className="rounded-[5px] border border-line bg-surface-muted px-1.5 py-0.5 text-xs font-bold text-fg"
-                                                                        title="Exit Lots"
-                                                                        aria-label="Exit lots"
-                                                                    >
-                                                                        {Array.from({ length: Math.max(10, leg.qty) }, (_, i) => i + 1).map((q) => (
-                                                                            <option key={q} value={q}>{q}</option>
-                                                                        ))}
-                                                                    </ThemeSelect>
+                                                            <td className="px-1.5 py-1.5">
+                                                                <div className="flex items-center justify-center gap-1">
                                                                     <IconTip label="Reset entry to LTP">
-                                                                        <button onClick={() => resetLegEntryToLtp(leg.id)} className="p-1 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition cursor-pointer" title="Reset entry to current LTP"><FiRefreshCw size={12} /></button>
+                                                                        <button type="button" onClick={() => resetLegEntryToLtp(leg.id)} className="sb-touch-btn inline-flex items-center justify-center p-1 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition cursor-pointer" title="Reset entry to current LTP" aria-label="Reset entry to LTP"><FiRefreshCw size={12} /></button>
                                                                     </IconTip>
                                                                     <IconTip label={included ? "Mute from payoff chart" : "Unmute — add back"}>
                                                                         <button
+                                                                            type="button"
                                                                             onClick={() => toggleLegActive(leg.id)}
-                                                                            className={`p-1 transition cursor-pointer ${included ? "text-gray-400 hover:text-amber-600 dark:hover:text-amber-400" : "text-amber-600 dark:text-amber-400"}`}
+                                                                            className={`sb-touch-btn inline-flex items-center justify-center p-1 transition cursor-pointer ${included ? "text-gray-400 hover:text-amber-600 dark:hover:text-amber-400" : "text-amber-600 dark:text-amber-400"}`}
                                                                             title={included ? "Mute — remove from payoff chart without deleting (toggle back anytime)" : "Unmute — add back to payoff chart"}
+                                                                            aria-label={included ? "Mute leg" : "Unmute leg"}
                                                                         >
                                                                             {included ? <FiEye size={13} /> : <FiEyeOff size={13} />}
                                                                         </button>
                                                                     </IconTip>
                                                                     <IconTip label="Remove leg">
-                                                                        <button onClick={() => removeLeg(leg.id)} className="p-1 text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 transition cursor-pointer" title="Remove leg"><FiTrash2 size={13} /></button>
+                                                                        <button type="button" onClick={() => removeLeg(leg.id)} className="sb-touch-btn inline-flex items-center justify-center p-1 text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 transition cursor-pointer" title="Remove leg" aria-label="Remove leg"><FiTrash2 size={13} /></button>
                                                                     </IconTip>
                                                                 </div>
                                                             </td>
@@ -2845,43 +2761,30 @@ export default function StrategyBuilder() {
             </div>
             </div>
             </div>
-            )}
 
-            {/* How to Build an Option Strategy — stockmojo.in's builder page
-                ends with this numbered educational guide before its related
-                tools row (confirmed from a real fetch of their page). Numbers
-                reflect our actual product (up to 6 legs, not their 4). */}
-            {!isFullscreen && (
-                <div className="mt-4 rounded-[5px] border border-line bg-surface px-4 py-3.5 shadow-xs">
-                    <h2 className="text-xs font-bold uppercase tracking-wide text-fg-subtle mb-2.5">
-                        How to Build an Option Strategy
-                    </h2>
-                    <p className="text-label text-fg-muted mb-3 leading-relaxed">
-                        The payoff diagram above plots profit/loss across underlying prices at expiry, with max profit/loss zones shaded and breakeven points marked. Est. Margin is an approximation of what a broker would block, based on NSE's SPAN risk file where available.
-                    </p>
-                    <ol className="space-y-1.5 text-label text-fg-muted list-decimal list-inside">
-                        <li>Select a symbol and expiry from the picker above.</li>
-                        <li>Add your first leg — click Buy or Sell on a Call or Put at any strike in the chain.</li>
-                        <li>Build up to 6 legs to construct a multi-leg strategy, or start from a Ready-Made template.</li>
-                        <li>Review the payoff diagram — Max Profit, Max Loss, and Breakevens update live.</li>
-                        <li>Check the Greeks tab for combined Delta, Theta, Vega, and Gamma across every leg.</li>
-                    </ol>
-                </div>
-            )}
+            {/* How to Build an Option Strategy */}
+            <div className="mt-4 rounded-[5px] border border-line bg-surface px-4 py-3.5 shadow-xs">
+                <h2 className="text-xs font-bold uppercase tracking-wide text-fg-subtle mb-2.5">
+                    How to Build an Option Strategy
+                </h2>
+                <p className="text-label text-fg-muted mb-3 leading-relaxed">
+                    The payoff diagram above plots profit/loss across underlying prices at expiry, with max profit/loss zones shaded and breakeven points marked. Est. Margin is an approximation of what a broker would block, based on NSE's SPAN risk file where available.
+                </p>
+                <ol className="space-y-1.5 text-label text-fg-muted list-decimal list-inside">
+                    <li>Select a symbol and expiry from the picker above.</li>
+                    <li>Add your first leg — click Buy or Sell on a Call or Put at any strike in the chain.</li>
+                    <li>Build up to 6 legs to construct a multi-leg strategy, or start from a Ready-Made template.</li>
+                    <li>Review the payoff diagram — Max Profit, Max Loss, and Breakevens update live.</li>
+                    <li>Check the Greeks tab for combined Delta, Theta, Vega, and Gamma across every leg.</li>
+                </ol>
+            </div>
 
-            {/* Related Tools — stockmojo.in's builder page ends with a row of
-                cards linking to adjacent tools (Simulator, Option Chain,
-                Straddle Chart, F&O Lot Size). We don't have a Straddle Chart
-                page anymore (removed Phase 8.1) or an F&O Lot Size tool, so
-                this links to real existing routes instead of copying theirs
-                verbatim — same "never link to what isn't there" rule Home.jsx
-                already follows via data/tools.js. Hidden in fullscreen mode. */}
-            {!isFullscreen && (
-                <div className="mt-4">
-                    <h2 className="text-xs font-bold uppercase tracking-wide text-fg-subtle mb-2">
-                        Related Tools
-                    </h2>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {/* Related Tools */}
+            <div className="mt-4">
+                <h2 className="text-xs font-bold uppercase tracking-wide text-fg-subtle mb-2">
+                    Related Tools
+                </h2>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         {[
                             { to: "/simulator", label: "Simulator", desc: "Minute-by-minute tick replay", Icon: FiClock },
                             { to: "/option-chain", label: "Option Chain", desc: "Live LTP, PCR & Max Pain", Icon: FiGrid },
@@ -2908,7 +2811,6 @@ export default function StrategyBuilder() {
                         ))}
                     </div>
                 </div>
-            )}
 
             {slTgEditId != null && (
                 <PriceSlTgModal
@@ -2995,17 +2897,6 @@ export default function StrategyBuilder() {
                 />
             )}
 
-            {paperExecuteOpen && (
-                <PaperExecuteModal
-                    isOpen={paperExecuteOpen}
-                    onClose={() => setPaperExecuteOpen(false)}
-                    symbol={symbol}
-                    legs={activeLegs}
-                    lotSize={data?.lotSize}
-                    requiredFunds={fundsRequired}
-                    requiredMargin={estMargin}
-                />
-            )}
         </div>
     );
 }

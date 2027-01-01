@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
 import {
     ComposedChart,
     Area,
@@ -31,22 +31,6 @@ function niceStep(rawStep) {
     else if (fraction <= 5) niceFraction = 5;
     else niceFraction = 10;
     return niceFraction * base;
-}
-
-function interpolateAt(curve, price, key) {
-    if (!curve.length || price == null) return null;
-    if (price <= curve[0].price) return curve[0][key];
-    const last = curve[curve.length - 1];
-    if (price >= last.price) return last[key];
-    for (let i = 1; i < curve.length; i++) {
-        if (curve[i].price >= price) {
-            const a = curve[i - 1], b = curve[i];
-            if (a[key] == null || b[key] == null) return null;
-            const t = a.price === b.price ? 0 : (price - a.price) / (b.price - a.price);
-            return a[key] + t * (b[key] - a[key]);
-        }
-    }
-    return null;
 }
 
 function CustomTooltip({ active, payload, label, spotPrice, oiData = [], breakevens = [] }) {
@@ -172,7 +156,7 @@ function OiBarsLayer({ oiData = [], minPrice, maxPrice }) {
     const barWidth = 4.5;
 
     return (
-        <g className="oi-bars-layer" style={{ pointerEvents: "none" }}>
+        <g className="sb-oi-bars-layer">
             {visibleRows.map((r) => {
                 const xPos = getX(r.strike);
                 if (xPos < offset.left - 5 || xPos > offset.left + offset.width + 5) return null;
@@ -226,8 +210,6 @@ export default function PayoffChart({
     spotPrice,
     breakevens = [],
     expectedMove,
-    atmIv,
-    yearsRemaining,
     oiData = [],
     height,
     strikeGap,
@@ -241,11 +223,6 @@ export default function PayoffChart({
         mq.addEventListener("change", onChange);
         return () => mq.removeEventListener("change", onChange);
     }, []);
-
-    const showExpiry = true;
-    const showToday = true;
-    const showOi = true;
-    const showSd = true;
 
     const minPrice = curve?.[0]?.price ?? 0;
     const maxPrice = curve?.[curve.length - 1]?.price ?? 0;
@@ -319,14 +296,12 @@ export default function PayoffChart({
     // Normalized zero offset for linearGradient:
     // In SVG linearGradient (objectBoundingBox), offset is between 0 (top of bounding box) and 1 (bottom of bounding box).
     // The curve bounding box spans [minPnl, maxPnl].
-    let zeroOffset = 0.5;
-    if (maxPnl <= 0) {
-        zeroOffset = 0;
-    } else if (minPnl >= 0) {
-        zeroOffset = 1;
-    } else {
-        zeroOffset = maxPnl / (maxPnl - minPnl);
-    }
+    const zeroOffset =
+        maxPnl <= 0
+            ? 0
+            : minPnl >= 0
+              ? 1
+              : maxPnl / (maxPnl - minPnl);
     const zeroPercentStr = `${(Math.max(0, Math.min(1, zeroOffset)) * 100).toFixed(2)}%`;
 
     const hasToday = curve.some((p) => p.todayPnl != null);
@@ -339,9 +314,9 @@ export default function PayoffChart({
     return (
         <div className="w-full flex flex-col">
             {/* Payoff Chart Canvas */}
-            <div className={`relative w-full ${!height ? "h-[280px] sm:h-[360px] md:h-[400px] lg:h-[420px]" : ""}`} style={height ? { height } : undefined}>
+            <div className={height ? "relative w-full" : "sb-payoff-canvas"} style={height ? { height } : undefined}>
                 <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={curve} margin={{ top: 40, right: 15, left: 0, bottom: 2 }}>
+                    <ComposedChart data={curve} margin={{ top: 36, right: 26, left: 0, bottom: 2 }}>
                         <defs>
                             {/* Area fill gradient: soft green above zero, transparent below zero (ReferenceArea covers loss zone) */}
                             <linearGradient id="payoffAreaGradient" x1="0" y1="0" x2="0" y2="1">
@@ -437,7 +412,7 @@ export default function PayoffChart({
                         {/* Standard Deviation Lines — ±1SD labels sit a bit lower than
                             ±2SD's so the two don't collide when the lines land close
                             together, and both rows clear the Spot label above them. */}
-                        {showSd && expectedMove && (
+                        {expectedMove && (
                             <>
                                 <ReferenceLine yAxisId="pnl" x={expectedMove.minus2sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "-2SD", position: "insideTop", dy: 4, fill: textColor, fontSize: 10, fontWeight: 700, textAnchor: "middle" }} />
                                 <ReferenceLine yAxisId="pnl" x={expectedMove.minus1sd} stroke={axisColor} strokeOpacity={0.6} strokeDasharray="3 3" label={{ value: "-1SD", position: "insideTop", dy: 18, fill: textColor, fontSize: 10, fontWeight: 700, textAnchor: "middle" }} />
@@ -447,28 +422,26 @@ export default function PayoffChart({
                         )}
 
                         {/* Expiry Payoff Curve (Piecewise linear, Green above 0, Red below 0) */}
-                        {showExpiry && (
-                            <Area
-                                yAxisId="pnl"
-                                type="linear"
-                                dataKey="pnl"
-                                baseValue={0}
-                                name="Expiry P&L"
-                                stroke="url(#payoffStrokeGradient)"
-                                strokeWidth={2.2}
-                                fill="url(#payoffAreaGradient)"
-                                dot={false}
-                                isAnimationActive={false}
-                            />
-                        )}
+                        <Area
+                            yAxisId="pnl"
+                            type="linear"
+                            dataKey="pnl"
+                            baseValue={0}
+                            name="Expiry P&L"
+                            stroke="url(#payoffStrokeGradient)"
+                            strokeWidth={2.2}
+                            fill="url(#payoffAreaGradient)"
+                            dot={false}
+                            isAnimationActive={false}
+                        />
 
                         {/* Background Open Interest (Call & Put) Bars */}
-                        {showOi && visibleOiData.length > 0 && (
+                        {visibleOiData.length > 0 && (
                             <OiBarsLayer oiData={visibleOiData} minPrice={minPrice} maxPrice={maxPrice} />
                         )}
 
                         {/* Today Payoff Curve (Dashed blue) */}
-                        {showToday && hasToday && (
+                        {hasToday && (
                             <Line
                                 yAxisId="pnl"
                                 type="monotone"

@@ -5,7 +5,7 @@
 // - Split Workspace: Touch-friendly Live Option Chain (left) + Strategy Payoff & Trading Ledgers (right)
 // - Live MTM Tick Merging + SL/Target bracket automation + Wallet Settlement Ledger
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import ThemeSelect from "../components/ThemeSelect";
 import { useAuth } from "../context/AuthContext";
 import { useSpanMargin, spanSourceLabel } from "../hooks/useSpanMargin";
@@ -269,8 +269,20 @@ export default function PaperTrade() {
         staleNow,
     } = useOptionChain("NIFTY");
 
+    const [searchParams, setSearchParams] = useSearchParams();
     // Market Mode: 'indian' | 'crypto'
-    const [marketMode, setMarketMode] = useState("indian");
+    const [marketMode, setMarketMode] = useState(() =>
+        searchParams.get("market") === "crypto" ? "crypto" : "indian"
+    );
+    const urlMarket = searchParams.get("market");
+    const syncMarketParam = useCallback((nextMode) => {
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            if (nextMode === "crypto") next.set("market", "crypto");
+            else next.delete("market");
+            return next;
+        }, { replace: true });
+    }, [setSearchParams]);
     const [cryptoSymbol, setCryptoSymbol] = useState("BTC");
     const [cryptoChainData, setCryptoChainData] = useState(null);
     const [cryptoError, setCryptoError] = useState(null);
@@ -506,6 +518,17 @@ export default function PaperTrade() {
     const [slTgEditId, setSlTgEditId] = useState(null);
     const [slTgDraft, setSlTgDraft] = useState({ sl: "", tg: "" });
     const [legs, setLegs] = useState([]);
+
+    // Sync marketMode when navbar MarketSwitcher changes ?market=crypto / indian
+    useEffect(() => {
+        if (urlMarket === "crypto" && marketMode !== "crypto") {
+            setMarketMode("crypto");
+            setLegs([]);
+        } else if (urlMarket !== "crypto" && marketMode !== "indian") {
+            setMarketMode("indian");
+            setLegs([]);
+        }
+    }, [urlMarket]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Wallet, Ledger, Open/Closed Positions, Orders
     const [wallet, setWallet] = useState(null);
@@ -1555,7 +1578,7 @@ export default function PaperTrade() {
                         <div className="flex items-center bg-surface-raised p-0.5 rounded-lg border border-line h-9 sm:h-8 shrink-0">
                             <button
                                 type="button"
-                                onClick={() => { if (marketMode !== "indian") { setMarketMode("indian"); setLegs([]); } }}
+                                onClick={() => { if (marketMode !== "indian") { setMarketMode("indian"); setLegs([]); syncMarketParam("indian"); } }}
                                 className={`px-2.5 h-full rounded-md font-bold text-xs transition cursor-pointer flex items-center gap-1.5 ${
                                     !isCrypto ? "bg-emerald-600 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                                 }`}
@@ -1566,7 +1589,7 @@ export default function PaperTrade() {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => { if (marketMode !== "crypto") { setMarketMode("crypto"); setLegs([]); } }}
+                                onClick={() => { if (marketMode !== "crypto") { setMarketMode("crypto"); setLegs([]); syncMarketParam("crypto"); } }}
                                 className={`px-2.5 h-full rounded-md font-bold text-xs transition cursor-pointer flex items-center gap-1.5 ${
                                     isCrypto ? "bg-amber-500 text-white shadow-xs" : "text-fg-muted hover:text-fg"
                                 }`}
@@ -2337,8 +2360,8 @@ export default function PaperTrade() {
                                     const posIsCrypto = pos.market === "crypto";
                                     const rawInr = Number(pos.current_price || pos.entry_price || 0);
                                     const prem = posIsCrypto && usdtInrRate > 0 ? Math.round((rawInr / usdtInrRate) * 100) / 100 : rawInr;
-                                    if (posIsCrypto && marketMode !== "crypto") setMarketMode("crypto");
-                                    if (!posIsCrypto && marketMode !== "indian") setMarketMode("indian");
+                                    if (posIsCrypto && marketMode !== "crypto") { setMarketMode("crypto"); syncMarketParam("crypto"); }
+                                    if (!posIsCrypto && marketMode !== "indian") { setMarketMode("indian"); syncMarketParam("indian"); }
                                     setLegs([{
                                         id: ++legIdCounter,
                                         strike: Number(pos.strike),

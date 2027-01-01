@@ -26,6 +26,7 @@ import {
 import Logo from "./Logo";
 import NotificationBell from "./NotificationBell";
 import MarketTickerBar from "./MarketTickerBar";
+import MarketSwitcher, { isCryptoRoute } from "./MarketSwitcher";
 
 // Cycles Light -> Ocean -> Dark -> Light on each click (single-button UX,
 // same as before — not a 3-way picker). Icon + tooltip always name the
@@ -245,7 +246,7 @@ const links = [
 ];
 
 // Professional dropdown with smooth hover intent, hitbox bridge, and fintech styling
-function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthClass = "w-80" }) {
+function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthClass = "w-80", isCrypto = false }) {
     const [open, setOpen] = useState(false);
     const location = useLocation();
     const paths = Array.isArray(basePaths) && basePaths.length ? basePaths : basePath ? [basePath] : [];
@@ -282,6 +283,17 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
         setOpen(false);
     }, [location.pathname]);
 
+    const activeBtnClass = isCrypto
+        ? "text-amber-600 font-bold bg-amber-50/80 dark:bg-amber-950/40 dark:text-amber-400"
+        : "text-emerald-600 font-bold bg-emerald-50/80 dark:bg-emerald-950/40 dark:text-emerald-400";
+    const activeChevronClass = isCrypto ? "text-amber-500" : "text-emerald-500";
+    const activeItemClass = isCrypto
+        ? "bg-amber-50 text-amber-900 font-bold dark:bg-amber-950/60 dark:text-amber-200 ring-1 ring-amber-500/30"
+        : "bg-emerald-50 text-emerald-900 font-bold dark:bg-emerald-950/60 dark:text-emerald-200 ring-1 ring-emerald-500/30";
+    const iconHoverClass = isCrypto
+        ? "group-hover:bg-amber-100 group-hover:text-amber-700 dark:group-hover:bg-amber-900/60 dark:group-hover:text-amber-300"
+        : "group-hover:bg-emerald-100 group-hover:text-emerald-700 dark:group-hover:bg-emerald-900/60 dark:group-hover:text-emerald-300";
+
     return (
         <div
             className="relative py-1"
@@ -293,7 +305,7 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
                 onClick={handleToggle}
                 className={`group flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-all cursor-pointer ${
                     isActive
-                        ? "text-emerald-600 font-bold bg-emerald-50/80 dark:bg-emerald-950/40 dark:text-emerald-400"
+                        ? activeBtnClass
                         : "text-gray-600 hover:text-gray-900 hover:bg-gray-100/70 dark:text-gray-300 dark:hover:text-white dark:hover:bg-gray-800/60"
                 }`}
                 aria-expanded={open}
@@ -303,7 +315,7 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
                     viewBox="0 0 20 20"
                     fill="currentColor"
                     className={`h-3.5 w-3.5 transition-transform duration-200 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-200 ${
-                        open ? "rotate-180 text-emerald-500" : ""
+                        open ? `rotate-180 ${activeChevronClass}` : ""
                     }`}
                 >
                     <path
@@ -332,13 +344,13 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
                                     const active = link.isActiveMatch ? link.isActiveMatch(location) : linkActive;
                                     return `group flex items-center gap-3 rounded-xl transition-all ${link.icon ? "p-2.5" : "px-3 py-2"} ${
                                         active
-                                            ? "bg-emerald-50 text-emerald-900 font-bold dark:bg-emerald-950/60 dark:text-emerald-200 ring-1 ring-emerald-500/30"
+                                            ? activeItemClass
                                             : "hover:bg-surface-hover text-fg-secondary hover:text-fg"
                                     }`;
                                 }}
                             >
                                 {link.icon && (
-                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-raised text-fg-secondary group-hover:scale-105 group-hover:bg-emerald-100 group-hover:text-emerald-700 dark:group-hover:bg-emerald-900/60 dark:group-hover:text-emerald-300 transition-all">
+                                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-raised text-fg-secondary group-hover:scale-105 ${iconHoverClass} transition-all`}>
                                         <link.icon size={14} />
                                     </span>
                                 )}
@@ -373,15 +385,15 @@ function NavDropdown({ label, basePath, basePaths, isActiveMatch, items, widthCl
     );
 }
 
-function StrategyBuilderMenu() {
-    return <NavDropdown label="Strategy Builder" basePath="/strategy-builder" items={STRATEGY_BUILDER_LINKS} widthClass="w-52" />;
+function StrategyBuilderMenu({ isCrypto }) {
+    return <NavDropdown label="Strategy Builder" basePath="/strategy-builder" items={STRATEGY_BUILDER_LINKS} widthClass="w-52" isCrypto={isCrypto} />;
 }
 
-function SimulatorMenu() {
-    return <NavDropdown label="Option Backtest" basePath="/simulator" items={SIMULATOR_LINKS} widthClass="w-80" />;
+function SimulatorMenu({ isCrypto }) {
+    return <NavDropdown label="Option Backtest" basePath="/simulator" items={SIMULATOR_LINKS} widthClass="w-80" isCrypto={isCrypto} />;
 }
 
-function OptionRadarMenu() {
+function OptionRadarMenu({ isCrypto }) {
     return (
         <NavDropdown
             label="Option Radar"
@@ -393,11 +405,12 @@ function OptionRadarMenu() {
             }
             items={OPTION_RADAR_LINKS}
             widthClass="w-80"
+            isCrypto={isCrypto}
         />
     );
 }
 
-function NewsEventsMenu() {
+function NewsEventsMenu({ isCrypto }) {
     return (
         <NavDropdown
             label="News & Events"
@@ -408,12 +421,13 @@ function NewsEventsMenu() {
             }
             items={NEWS_EVENTS_LINKS}
             widthClass="w-80"
+            isCrypto={isCrypto}
         />
     );
 }
 
-function EquityDataMenu() {
-    return <NavDropdown label="Equity Data" basePath="/equity-data" items={EQUITY_DATA_LINKS} widthClass="w-88" />;
+function EquityDataMenu({ isCrypto }) {
+    return <NavDropdown label="Equity Data" basePath="/equity-data" items={EQUITY_DATA_LINKS} widthClass="w-88" isCrypto={isCrypto} />;
 }
 
 export default function TopNav() {
@@ -422,6 +436,31 @@ export default function TopNav() {
     const topNavLocation = useLocation();
     const [mobileOpen, setMobileOpen] = useState(false);
     const headerRef = useRef(null);
+    const isCrypto = isCryptoRoute(topNavLocation);
+
+    const navLinks = links.map((link) => {
+        if (!isCrypto) return link;
+        if (link.to === "/option-chain/nifty") {
+            return { ...link, to: "/option-chain/crypto/btc", isActiveMatch: (loc) => loc.pathname.startsWith("/option-chain/crypto") };
+        }
+        if (link.to === "/paper-trade") {
+            return { ...link, to: "/paper-trade?market=crypto" };
+        }
+        if (link.to === "/historical-chart") {
+            return { ...link, to: "/historical-chart?market=crypto&symbol=BTC" };
+        }
+        return link;
+    });
+
+    const activeNavTextClass = isCrypto
+        ? "text-amber-600 font-bold dark:text-amber-400"
+        : "text-emerald-600 font-bold dark:text-emerald-400";
+    const activeMobileItemClass = isCrypto
+        ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 ring-1 ring-amber-500/30"
+        : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ring-1 ring-emerald-500/30";
+    const activeMobilePlainClass = isCrypto
+        ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+        : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300";
 
     // stockmojo.in's Strategy Builder header has no ticker bar — keep it
     // everywhere else, hide it just on this route to match that page.
@@ -467,7 +506,14 @@ export default function TopNav() {
     }, [mobileOpen]);
 
     return (
-        <header ref={headerRef} className="sticky top-0 z-[70] border-b border-gray-200 bg-white/95 dark:border-gray-800 dark:bg-gray-900/95 backdrop-blur-md">
+        <header
+            ref={headerRef}
+            className={`sticky top-0 z-[70] border-b bg-white/95 dark:bg-gray-900/95 backdrop-blur-md transition-colors duration-200 ${
+                isCrypto
+                    ? "border-amber-500/35 dark:border-amber-500/30"
+                    : "border-gray-200 dark:border-gray-800"
+            }`}
+        >
             {!hideTicker && <MarketTickerBar />}
             <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:px-6 lg:py-1.5">
                 <NavLink to="/" onClick={() => setMobileOpen(false)} className="shrink-0">
@@ -482,13 +528,13 @@ export default function TopNav() {
                     "Simulator" rendered visibly bigger than "Strategy Builder" ▾
                     sitting right next to it in the same row. */}
                 <nav className="hidden items-center gap-3 2xl:gap-5 whitespace-nowrap text-xs 2xl:text-sm font-semibold text-gray-600 dark:text-gray-300 xl:flex">
-                    {links.map((link) =>
+                    {navLinks.map((link) =>
                         link.dropdown === "strategy-builder" ? (
-                            <StrategyBuilderMenu key="strategy-builder" />
+                            <StrategyBuilderMenu key="strategy-builder" isCrypto={isCrypto} />
                         ) : link.dropdown === "simulator" ? (
-                            <SimulatorMenu key="simulator" />
+                            <SimulatorMenu key="simulator" isCrypto={isCrypto} />
                         ) : link.dropdown === "option-radar" ? (
-                            <OptionRadarMenu key="option-radar" />
+                            <OptionRadarMenu key="option-radar" isCrypto={isCrypto} />
                         ) : (
                             <NavLink
                                 key={link.to}
@@ -496,7 +542,7 @@ export default function TopNav() {
                                 className={({ isActive }) => {
                                     const active = link.isActiveMatch ? link.isActiveMatch(topNavLocation) : isActive;
                                     return active
-                                        ? "text-emerald-600 font-bold dark:text-emerald-400"
+                                        ? activeNavTextClass
                                         : "hover:text-gray-900 dark:hover:text-white";
                                 }}
                             >
@@ -504,11 +550,17 @@ export default function TopNav() {
                             </NavLink>
                         )
                     )}
-                    <EquityDataMenu />
-                    <NewsEventsMenu />
+                    <EquityDataMenu isCrypto={isCrypto} />
+                    <NewsEventsMenu isCrypto={isCrypto} />
                 </nav>
 
-                <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5 2xl:gap-3">
+                    <div className="hidden md:flex items-center">
+                        <MarketSwitcher variant="desktop" />
+                    </div>
+                    <div className="flex md:hidden items-center">
+                        <MarketSwitcher variant="compact" />
+                    </div>
                     <NotificationBell />
                     <ThemeToggle />
                     {loading ? (
@@ -573,7 +625,13 @@ export default function TopNav() {
 
             {mobileOpen && (
                 <nav className="flex flex-col border-t border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 xl:hidden max-h-[calc(100vh-65px)] overflow-y-auto">
-                    {links.map((link) =>
+                    <div className="mb-2 border-b border-gray-100 pb-3 dark:border-gray-800">
+                        <div className="mb-1.5 px-1 text-[0.6875rem] font-black uppercase tracking-wider text-gray-400">
+                            Market Mode
+                        </div>
+                        <MarketSwitcher variant="drawer" onSwitch={() => setMobileOpen(false)} />
+                    </div>
+                    {navLinks.map((link) =>
                         link.dropdown === "strategy-builder" ? (
                             <div key="strategy-builder" className="border-t border-gray-100 py-2 dark:border-gray-800">
                                 <div className="px-2 py-1 text-[0.6875rem] font-black uppercase tracking-wider text-gray-400">Strategy Builder</div>
@@ -588,7 +646,7 @@ export default function TopNav() {
                                                 const active = sub.isActiveMatch ? sub.isActiveMatch(topNavLocation) : isActive;
                                                 return `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
                                                     active
-                                                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ring-1 ring-emerald-500/30"
+                                                        ? activeMobileItemClass
                                                         : "hover:bg-gray-50 text-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
                                                 }`;
                                             }}
@@ -612,7 +670,7 @@ export default function TopNav() {
                                                 const active = sub.isActiveMatch ? sub.isActiveMatch(topNavLocation) : isActive;
                                                 return `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
                                                     active
-                                                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ring-1 ring-emerald-500/30"
+                                                        ? activeMobileItemClass
                                                         : "hover:bg-gray-50 text-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
                                                 }`;
                                             }}
@@ -645,7 +703,7 @@ export default function TopNav() {
                                                 const active = sub.isActiveMatch ? sub.isActiveMatch(topNavLocation) : isActive;
                                                 return `flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold transition ${
                                                     active
-                                                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 ring-1 ring-emerald-500/30"
+                                                        ? activeMobileItemClass
                                                         : "hover:bg-gray-50 text-gray-700 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
                                                 }`;
                                             }}
@@ -674,7 +732,7 @@ export default function TopNav() {
                                     const active = link.isActiveMatch ? link.isActiveMatch(topNavLocation) : isActive;
                                     return `rounded-xl px-3 py-2 text-xs font-bold ${
                                         active
-                                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                            ? activeMobilePlainClass
                                             : "hover:bg-gray-50 text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
                                     }`;
                                 }}

@@ -2,7 +2,7 @@
 // Comprehensive options strategy templates with live chain strike mapping,
 // category filtering, instant search, risk classifications, and 1-click execution.
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import PayoffIcon from "./PayoffIcon";
 
 const CATEGORIES = ["Bullish", "Bearish", "Neutral", "Other"];
@@ -39,7 +39,7 @@ function buildPresets(data) {
             strike: targetStrike,
             premium: Number(side?.ltp ?? 0),
             qty,
-            lotSize: data.lotSize || 50,
+            lotSize: data.lotSize || 1,
             iv: side?.iv != null ? Number(side.iv) : null,
             delta: side?.delta != null ? Number(side.delta) : null,
             gamma: side?.gamma != null ? Number(side.gamma) : null,
@@ -130,10 +130,13 @@ function buildPresets(data) {
                         type: "CE",
                         strike: nearLeg.strike,
                         qty: 1,
-                        lotSize: data.lotSize || 50,
+                        lotSize: data.lotSize || 1,
                         premium: Number(farRow.ce.ltp),
                         iv: farRow.ce.iv != null ? Number(farRow.ce.iv) : null,
                         delta: farRow.ce.delta != null ? Number(farRow.ce.delta) : null,
+                        gamma: farRow.ce.gamma != null ? Number(farRow.ce.gamma) : null,
+                        theta: farRow.ce.theta != null ? Number(farRow.ce.theta) : null,
+                        vega: farRow.ce.vega != null ? Number(farRow.ce.vega) : null,
                         expiry: farExpiry,
                     };
                     return [nearLeg, farLeg];
@@ -258,10 +261,13 @@ function buildPresets(data) {
                         type: "PE",
                         strike: nearLeg.strike,
                         qty: 1,
-                        lotSize: data.lotSize || 50,
+                        lotSize: data.lotSize || 1,
                         premium: Number(farRow.pe.ltp),
                         iv: farRow.pe.iv != null ? Number(farRow.pe.iv) : null,
                         delta: farRow.pe.delta != null ? Number(farRow.pe.delta) : null,
+                        gamma: farRow.pe.gamma != null ? Number(farRow.pe.gamma) : null,
+                        theta: farRow.pe.theta != null ? Number(farRow.pe.theta) : null,
+                        vega: farRow.pe.vega != null ? Number(farRow.pe.vega) : null,
                         expiry: farExpiry,
                     };
                     return [nearLeg, farLeg];
@@ -515,10 +521,6 @@ export default function PresetStrategies({ data, onApply, fetchExpiryRows, bare 
     }, [presets, selectedCategory]);
 
     async function handleApply(p) {
-        if (p.legs && p.legs.length) {
-            onApply(p.legs);
-            return;
-        }
         if (p.buildLegs) {
             setLoadingPreset(p.name);
             try {
@@ -529,16 +531,14 @@ export default function PresetStrategies({ data, onApply, fetchExpiryRows, bare 
             } finally {
                 setLoadingPreset(null);
             }
+            return;
+        }
+        if (p.legs && p.legs.length) {
+            onApply(p.legs);
         }
     }
 
-    // 4 cards per row, matching stockmojo — always 4, not container/viewport
-    // gated: the @lg container-query threshold never reliably fired inside
-    // the ~480-540px side panel `bare` renders in, so cards were stuck at 2
-    // or 3 per row there (2026-12-13 request: always one row of 4).
-    const gridCols = bare
-        ? "grid grid-cols-4 content-start gap-2 sm:gap-3 flex-1 overflow-y-auto"
-        : "grid grid-cols-4 gap-2 sm:gap-3";
+    const gridCols = bare ? "sb-presets-grid flex-1 overflow-y-auto" : "sb-presets-grid";
 
     // Flat, theme-token surface — no gradient mesh/glassmorphism, matching
     // the rest of the app's bg-surface/border-line/text-fg design system.

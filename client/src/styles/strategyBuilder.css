@@ -1,0 +1,500 @@
+/* ==========================================================================
+   Strategy Builder Stylesheet (separated from JSX logic)
+   Used by: StrategyBuilder.jsx, PayoffChart.jsx, PresetStrategies.jsx
+   Uses design tokens from theme.css (--bs-*, Tailwind dark mode via .dark)
+   ========================================================================== */
+
+/* Outer page container */
+.sb-page {
+  width: 100%;
+  max-width: 1920px;
+  margin-inline: auto;
+  padding: 0.375rem 0.5rem 0.75rem;
+  min-height: 100vh;
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+  background-color: var(--bs-page);
+  color: var(--bs-fg);
+}
+
+@media (min-width: 640px) {
+  .sb-page {
+    padding-inline: 0.75rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .sb-page {
+    padding-inline: 1rem;
+  }
+}
+
+/* Main two-column workspace.
+   CRITICAL: align-items MUST be stretch in column mode so the right panel
+   constrains to 100% viewport width on mobile & tablet instead of expanding
+   to the table's max-content width and clipping off-screen. */
+.sb-workspace {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .sb-workspace {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+}
+
+.sb-chain-col {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 1024px) {
+  .sb-chain-col {
+    width: 460px;
+    flex-shrink: 0;
+  }
+}
+
+@media (min-width: 1280px) {
+  .sb-chain-col {
+    width: 520px;
+  }
+}
+
+.sb-right-col {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 1024px) {
+  .sb-right-col {
+    flex: 1 1 0%;
+    width: auto;
+  }
+}
+
+/* Top control bar: stacks cleanly on mobile/tablet, 3-col centered on lg+ */
+.sb-topbar {
+  margin-bottom: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .sb-topbar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 0.5rem;
+  }
+}
+
+.sb-topbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.sb-topbar-center {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.375rem;
+}
+
+@media (min-width: 768px) {
+  .sb-topbar-center {
+    justify-content: center;
+    justify-self: center;
+  }
+}
+
+.sb-topbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+}
+
+@media (min-width: 768px) {
+  .sb-topbar-right {
+    justify-content: flex-end;
+    justify-self: end;
+  }
+}
+
+/* Mobile view switcher strip */
+.sb-mobile-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sb-mobile-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .sb-mobile-tabs {
+    display: none;
+  }
+}
+
+/* Option chain scroll container */
+.sb-chain-scroll {
+  max-height: 58vh;
+  overflow-x: auto;
+  overflow-y: auto;
+  border-radius: 5px;
+  border: 1px solid var(--bs-line);
+  background-color: var(--bs-surface);
+  box-shadow: var(--bs-shadow-xs);
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.45) transparent;
+}
+
+@media (min-width: 1024px) {
+  .sb-chain-scroll {
+    max-height: calc(100vh - 145px);
+  }
+}
+
+/* ATM row inset top & bottom line (reliable across border-collapse tables) */
+.sb-atm-row {
+  box-shadow:
+    inset 0 1.5px 0 0 #059669,
+    inset 0 -1.5px 0 0 #059669;
+}
+
+.dark .sb-atm-row {
+  box-shadow:
+    inset 0 1.5px 0 0 #34d399,
+    inset 0 -1.5px 0 0 #34d399;
+}
+
+/* Option chain row action buttons (B / S / Chart):
+   - On pointer/hover devices: clean hover reveal
+   - On touch devices (mobile/tablet): always visible below LTP so users can tap directly */
+.sb-chain-actions {
+  visibility: hidden;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  background-color: var(--bs-surface-muted);
+}
+
+.group\/row:hover .sb-chain-actions,
+.group\/row:focus-within .sb-chain-actions {
+  visibility: visible;
+}
+
+.group\/row:hover .sb-chain-ltp,
+.group\/row:focus-within .sb-chain-ltp {
+  visibility: hidden;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .sb-chain-actions {
+    visibility: visible;
+    position: static;
+    inset: auto;
+    margin-top: 0.25rem;
+    background-color: transparent;
+    justify-content: flex-end;
+  }
+
+  .sb-chain-actions-put {
+    justify-content: flex-start;
+  }
+
+  .group\/row:hover .sb-chain-ltp,
+  .group\/row:focus-within .sb-chain-ltp {
+    visibility: visible;
+  }
+}
+
+/* Option chain skeleton bar widths (replaces inline style widths) */
+.sb-skel-bar {
+  height: 0.625rem;
+  border-radius: 5px;
+}
+
+.sb-skel-row:nth-child(5n + 1) .sb-skel-ce { width: 35%; }
+.sb-skel-row:nth-child(5n + 2) .sb-skel-ce { width: 55%; }
+.sb-skel-row:nth-child(5n + 3) .sb-skel-ce { width: 78%; }
+.sb-skel-row:nth-child(5n + 4) .sb-skel-ce { width: 46%; }
+.sb-skel-row:nth-child(5n + 5) .sb-skel-ce { width: 68%; }
+
+.sb-skel-row:nth-child(5n + 1) .sb-skel-pe { width: 72%; }
+.sb-skel-row:nth-child(5n + 2) .sb-skel-pe { width: 42%; }
+.sb-skel-row:nth-child(5n + 3) .sb-skel-pe { width: 64%; }
+.sb-skel-row:nth-child(5n + 4) .sb-skel-pe { width: 84%; }
+.sb-skel-row:nth-child(5n + 5) .sb-skel-pe { width: 50%; }
+
+/* Payoff card metrics panel:
+   - Mobile (< 640px): compact 2-column grid
+   - Tablet (640px–767px): 3-column grid
+   - md+: narrow vertical left sidebar */
+.sb-payoff-body {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  background-color: var(--bs-surface);
+}
+
+@media (min-width: 768px) {
+  .sb-payoff-body {
+    flex-direction: row;
+  }
+}
+
+.sb-payoff-metrics {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem 0.75rem;
+  padding: 0.625rem;
+  background-color: var(--bs-surface);
+  border-bottom: 1px solid var(--bs-line);
+  font-size: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .sb-payoff-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .sb-payoff-metrics {
+    width: 172px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    border-bottom: 0;
+    border-right: 1px solid var(--bs-line);
+  }
+}
+
+@media (min-width: 1024px) {
+  .sb-payoff-metrics {
+    width: 180px;
+  }
+}
+
+.sb-metric-cell {
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .sb-metric-cell {
+    padding-bottom: 0.625rem;
+    border-bottom: 1px solid var(--bs-line);
+  }
+
+  .sb-metric-cell:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+}
+
+/* Payoff chart canvas container */
+.sb-payoff-canvas {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 260px;
+}
+
+@media (min-width: 640px) {
+  .sb-payoff-canvas {
+    height: 340px;
+  }
+}
+
+@media (min-width: 768px) {
+  .sb-payoff-canvas {
+    height: 390px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .sb-payoff-canvas {
+    height: 420px;
+  }
+}
+
+.sb-oi-bars-layer {
+  pointer-events: none;
+}
+
+/* Positions card & table horizontal scrolling wrapper */
+.sb-positions-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.45) transparent;
+}
+
+.sb-positions-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+
+.sb-positions-table th,
+.sb-positions-table td {
+  padding: 0.375rem 0.25rem;
+}
+
+@media (min-width: 1280px) {
+  .sb-positions-table th,
+  .sb-positions-table td {
+    padding: 0.4rem 0.3rem;
+  }
+}
+
+/* Ensure numeric inputs in positions table hide native spinners cleanly */
+.sb-num-input {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.sb-num-input::-webkit-outer-spin-button,
+.sb-num-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Ready-Made Strategies responsive grid (2 cols phone -> 3 cols tablet -> 4 cols xl) */
+.sb-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .sb-presets-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  .sb-presets-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Comfortably sized touch targets on mobile & tablet */
+@media (max-width: 1023px) {
+  .sb-touch-btn {
+    min-height: 32px;
+    min-width: 32px;
+  }
+}
+
+/* Hide scrollbars cleanly for horizontal pill tab rows */
+.sb-scroll-row {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sb-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+
+/* TradingView container height */
+.sb-tv-wrap {
+  width: 100%;
+  min-width: 0;
+  height: 320px;
+}
+
+@media (min-width: 768px) {
+  .sb-tv-wrap {
+    height: 380px;
+  }
+}
+
+/* Futures dropdown positioning on narrow viewports */
+.sb-futures-popover {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  top: 7.5rem;
+  z-index: 50;
+}
+
+@media (min-width: 640px) {
+  .sb-futures-popover {
+    position: absolute;
+    left: auto;
+    right: 0;
+    top: 100%;
+    width: 20rem;
+    padding-top: 0.375rem;
+  }
+}
+
+/* Symbol picker popover positioning on narrow viewports */
+.sb-symbol-popover {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  top: 7.5rem;
+  z-index: 50;
+  max-height: 68vh;
+  overflow-y: auto;
+}
+
+@media (min-width: 640px) {
+  .sb-symbol-popover {
+    position: absolute;
+    left: 0;
+    right: auto;
+    top: 100%;
+    margin-top: 0.25rem;
+    width: 24rem;
+    max-width: calc(100vw - 1.5rem);
+    max-height: 24rem;
+  }
+}

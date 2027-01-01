@@ -416,9 +416,19 @@ export function createBazaarDatafeed(options = {}) {
         getBars(symbolInfo, resolution, periodParams, onResult, onError) {
             const { from, to } = periodParams;
             const strat = strategyOf(symbolInfo.ticker || symbolInfo.name);
+            const tickerKey = `${getCryptoPair(symbolInfo.ticker || symbolInfo.name) || symbolInfo.ticker || symbolInfo.name}|${resolution}`;
             if (strat) {
                 strategyBars(strat, resolution, from, to)
-                    .then((r) => onResult(r.bars, r.bars.length ? { noData: false } : { noData: true, nextTime: r.nextTime }))
+                    .then((r) => {
+                        if (r.bars.length) {
+                            const newestBar = r.bars[r.bars.length - 1];
+                            if (newestBar.time >= (lastBarTimes.get(tickerKey) || 0)) {
+                                lastBarTimes.set(tickerKey, newestBar.time);
+                                lastBarCache.set(tickerKey, { ...newestBar });
+                            }
+                        }
+                        onResult(r.bars, r.bars.length ? { noData: false } : { noData: true, nextTime: r.nextTime });
+                    })
                     .catch((err) => onError(err.message || "strategy getBars failed"));
                 return;
             }
