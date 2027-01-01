@@ -1,19 +1,11 @@
 // components/orderFlow/NormalCandleChart.jsx — Real TradingView-style normal candlestick chart
 // powered by lightweight-charts v5, with optional AI-Chart glowing Big Trades bubbles overlay
-// and a separate synchronized Delta histogram panel below the price chart.
+// and a separate synchronized Delta info table below the price chart.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createChart, CandlestickSeries } from "lightweight-charts";
 import { useTheme } from "../../context/ThemeContext";
 import { computeVolumeProfile, fmtCompact, fmtIstTime, fmtPriceVal, fmtSignedCompact } from "../../utils/footprintCalc";
 import DeltaInfoTable from "./DeltaInfoTable";
-
-const DRAWING_TOOLS = [
-    { key: "pointer", label: "Cursor / Pan", icon: "↖" },
-    { key: "trendline", label: "Trendline (2 clicks)", icon: "╱" },
-    { key: "ray", label: "Ray (2 clicks)", icon: "↗" },
-    { key: "hline", label: "Horizontal Line (1 click)", icon: "─" },
-    { key: "measure", label: "Measure Pts / % (2 clicks)", icon: "↕" },
-];
 
 const IST_OFFSET_SEC = 19800; // lightweight-charts displays UTC ticks; shift intraday by +5:30 to show IST
 
@@ -77,7 +69,6 @@ export default function NormalCandleChart({
     showDelta = false,
     showLiquidityWall = false,
     showPocProfile = true,
-    showTools = false,
     liquidityWalls = [],
     bigTradeMult = 1.35,
     isDaily = false,
@@ -103,24 +94,6 @@ export default function NormalCandleChart({
     const [wallNodes, setWallNodes] = useState([]);
     const [deltaCols, setDeltaCols] = useState([]);
     const [profileOverlay, setProfileOverlay] = useState(null);
-    const [activeTool, setActiveTool] = useState("pointer");
-    const [drawings, setDrawings] = useState([]); // [{ id, type, p1: {time, price}, p2?: {time, price} }]
-    const [pendingPt, setPendingPt] = useState(null);
-    const [projectedDrawings, setProjectedDrawings] = useState([]);
-    const [overlaySize, setOverlaySize] = useState({ w: 0, h: 0 });
-
-    const activeToolRef = useRef(activeTool);
-    const pendingPtRef = useRef(pendingPt);
-    const drawingsRef = useRef(drawings);
-    useEffect(() => {
-        activeToolRef.current = activeTool;
-    }, [activeTool]);
-    useEffect(() => {
-        pendingPtRef.current = pendingPt;
-    }, [pendingPt]);
-    useEffect(() => {
-        drawingsRef.current = drawings;
-    }, [drawings]);
 
     const wallsRef = useRef(liquidityWalls);
     useEffect(() => {
@@ -174,65 +147,15 @@ export default function NormalCandleChart({
                 setWallNodes([]);
                 setDeltaCols([]);
                 setProfileOverlay(null);
-                setProjectedDrawings([]);
                 return;
             }
             const rect = layer.getBoundingClientRect();
             const width = rect.width;
             const height = rect.height;
             if (width <= 0 || height <= 0) return;
-            setOverlaySize((prev) =>
-                prev.w === Math.round(width) && prev.h === Math.round(height)
-                    ? prev
-                    : { w: Math.round(width), h: Math.round(height) }
-            );
 
             const ts = chart.timeScale();
             const rightAxisGuard = Math.max(60, width - (showPocProfile ? 132 : 66));
-
-            // Project user drawing tools onto live SVG layer
-            if (drawingsRef.current.length > 0 || pendingPtRef.current) {
-                const proj = [];
-                for (const d of drawingsRef.current) {
-                    const y1 = series.priceToCoordinate(d.p1.price);
-                    if (d.type === "hline") {
-                        if (y1 != null) proj.push({ id: d.id, type: "hline", y1, price: d.p1.price });
-                        continue;
-                    }
-                    const x1 = ts.timeToCoordinate(d.p1.time);
-                    const x2 = d.p2 ? ts.timeToCoordinate(d.p2.time) : null;
-                    const y2 = d.p2 ? series.priceToCoordinate(d.p2.price) : null;
-                    if (x1 == null || y1 == null || x2 == null || y2 == null) continue;
-                    if (d.type === "ray") {
-                        const dx = x2 - x1;
-                        const dy = y2 - y1;
-                        let ex = width - 66;
-                        let ey = y2;
-                        if (Math.abs(dx) > 0.5) {
-                            const targetX = dx > 0 ? width - 66 : 0;
-                            ey = y1 + ((targetX - x1) * dy) / dx;
-                            ex = targetX;
-                        }
-                        proj.push({ id: d.id, type: "ray", x1, y1, x2: ex, y2: ey });
-                    } else if (d.type === "measure") {
-                        const diff = d.p2.price - d.p1.price;
-                        const pct = d.p1.price ? (diff / d.p1.price) * 100 : 0;
-                        proj.push({ id: d.id, type: "measure", x1, y1, x2, y2, diff, pct });
-                    } else {
-                        proj.push({ id: d.id, type: "trendline", x1, y1, x2, y2 });
-                    }
-                }
-                if (pendingPtRef.current) {
-                    const px = ts.timeToCoordinate(pendingPtRef.current.time);
-                    const py = series.priceToCoordinate(pendingPtRef.current.price);
-                    if (px != null && py != null) {
-                        proj.push({ id: "pending", type: "pending", x1: px, y1: py });
-                    }
-                }
-                setProjectedDrawings(proj);
-            } else {
-                setProjectedDrawings([]);
-            }
 
             // Session Volume Profile + dPOC / VAH / VAL / HI projected onto visible range
             if (showPocProfile && barsRef.current.length > 0) {
@@ -463,31 +386,8 @@ export default function NormalCandleChart({
         };
 
         const handleClick = (param) => {
-            if (!param?.time || !param?.point) return;
+            if (!param?.time || !onSelectBarRef.current) return;
             const t = typeof param.time === "number" ? param.time : Number(param.time);
-            const tool = activeToolRef.current;
-            if (tool !== "pointer") {
-                const price = series.coordinateToPrice(param.point.y);
-                if (price != null && Number.isFinite(price)) {
-                    const pt = { time: t, price };
-                    if (tool === "hline") {
-                        setDrawings((prev) => [...prev, { id: `h-${Date.now()}`, type: "hline", p1: pt }]);
-                        setPendingPt(null);
-                    } else if (!pendingPtRef.current) {
-                        setPendingPt(pt);
-                    } else {
-                        const first = pendingPtRef.current;
-                        setDrawings((prev) => [
-                            ...prev,
-                            { id: `${tool}-${Date.now()}`, type: tool, p1: first, p2: pt },
-                        ]);
-                        setPendingPt(null);
-                    }
-                    requestAnimationFrame(() => projectOverlaysRef.current());
-                }
-                return;
-            }
-            if (!onSelectBarRef.current) return;
             const idx = barsRef.current.findIndex((b) => b.time + (isDaily ? 0 : IST_OFFSET_SEC) === t);
             if (idx >= 0) onSelectBarRef.current(idx);
         };
@@ -548,6 +448,7 @@ export default function NormalCandleChart({
 
         if (!chartBars.length) {
             series.setData([]);
+            fittedCountRef.current = 0;
             setBubbleNodes([]);
             setCandleDeltaNodes([]);
             return;
@@ -576,7 +477,7 @@ export default function NormalCandleChart({
         fittedCountRef.current = chartBars.length;
 
         requestAnimationFrame(() => projectOverlaysRef.current());
-    }, [chartBars, isDark, showBigTrades, showDelta, showLiquidityWall, showPocProfile, liquidityWalls, drawings, pendingPt]);
+    }, [chartBars, isDark, showBigTrades, showDelta, showLiquidityWall, showPocProfile, liquidityWalls]);
 
     // Keep hoveredBar mapped neatly when data refreshes
     const displayBar = useMemo(() => {
@@ -638,155 +539,8 @@ export default function NormalCandleChart({
 
                 <div ref={mainContainerRef} style={{ height: `${chartHeight}px` }} className="w-full" />
 
-                {/* Floating Drawing Tools Palette (shown only when Tools toggle is ON) */}
-                {showTools && (
-                    <div className="pointer-events-auto absolute left-2 top-11 z-30 flex flex-col gap-1 rounded-xl border border-line bg-surface/95 p-1 shadow-lg backdrop-blur-md">
-                        {DRAWING_TOOLS.map((tool) => {
-                            const active = activeTool === tool.key;
-                            return (
-                                <button
-                                    key={tool.key}
-                                    type="button"
-                                    title={tool.label}
-                                    aria-label={tool.label}
-                                    aria-pressed={active}
-                                    onClick={() => {
-                                        setActiveTool(tool.key);
-                                        setPendingPt(null);
-                                    }}
-                                    className={`flex h-7 w-7 items-center justify-center rounded-lg font-mono text-xs font-bold transition cursor-pointer ${
-                                        active
-                                            ? "bg-brand text-white shadow-xs"
-                                            : "text-fg-muted hover:bg-surface-hover hover:text-fg"
-                                    }`}
-                                >
-                                    {tool.icon}
-                                </button>
-                            );
-                        })}
-                        <div className="my-0.5 h-px bg-line" />
-                        <button
-                            type="button"
-                            title="Undo last drawing"
-                            aria-label="Undo last drawing"
-                            disabled={!drawings.length && !pendingPt}
-                            onClick={() => {
-                                if (pendingPt) setPendingPt(null);
-                                else setDrawings((prev) => prev.slice(0, -1));
-                            }}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg font-mono text-xs font-bold text-fg-muted transition hover:bg-surface-hover hover:text-fg disabled:opacity-35 cursor-pointer"
-                        >
-                            ↶
-                        </button>
-                        <button
-                            type="button"
-                            title="Clear all drawings"
-                            aria-label="Clear all drawings"
-                            disabled={!drawings.length && !pendingPt}
-                            onClick={() => {
-                                setPendingPt(null);
-                                setDrawings([]);
-                            }}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg font-mono text-xs font-bold text-rose-500 transition hover:bg-rose-500/15 disabled:opacity-35 cursor-pointer"
-                        >
-                            ✕
-                        </button>
-                    </div>
-                )}
-
-                {showTools && activeTool !== "pointer" && (
-                    <div className="pointer-events-none absolute left-12 top-11 z-20 rounded-md border border-brand-border bg-brand-soft/90 px-2 py-0.5 text-[10px] font-bold text-brand-text backdrop-blur-sm">
-                        {activeTool === "hline"
-                            ? "Click chart to place horizontal line"
-                            : pendingPt
-                              ? "Click 2nd point to complete"
-                              : `Click 1st point (${activeTool})`}
-                    </div>
-                )}
-
-                {/* Always-mounted overlay projection layer (drawings + POC + Liquidity Walls + Big Trades + Delta) */}
+                {/* Always-mounted overlay projection layer (POC + Liquidity Walls + Big Trades + Delta) */}
                 <div ref={bubbleLayerRef} className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-                        {/* Projected User Drawings SVG Layer */}
-                        {projectedDrawings.length > 0 && overlaySize.w > 0 && (
-                            <svg
-                                width={overlaySize.w}
-                                height={overlaySize.h}
-                                className="absolute inset-0 z-[18]"
-                            >
-                                {projectedDrawings.map((d) => {
-                                    if (d.type === "pending") {
-                                        return <circle key={d.id} cx={d.x1} cy={d.y1} r={4} fill="#38bdf8" stroke="#fff" strokeWidth={1.5} />;
-                                    }
-                                    if (d.type === "hline") {
-                                        return (
-                                            <g key={d.id}>
-                                                <line
-                                                    x1={0}
-                                                    y1={d.y1}
-                                                    x2={Math.max(0, overlaySize.w - 66)}
-                                                    y2={d.y1}
-                                                    stroke="#38bdf8"
-                                                    strokeWidth={1.5}
-                                                    strokeDasharray="5 4"
-                                                />
-                                                <rect
-                                                    x={Math.max(0, overlaySize.w - 118)}
-                                                    y={d.y1 - 9}
-                                                    width={50}
-                                                    height={16}
-                                                    rx={3}
-                                                    fill="#0284c7"
-                                                />
-                                                <text
-                                                    x={Math.max(0, overlaySize.w - 93)}
-                                                    y={d.y1 + 2}
-                                                    textAnchor="middle"
-                                                    fill="#ffffff"
-                                                    fontSize="9"
-                                                    fontWeight="700"
-                                                    fontFamily="monospace"
-                                                >
-                                                    {fmtPriceVal(d.price, isSpot)}
-                                                </text>
-                                            </g>
-                                        );
-                                    }
-                                    if (d.type === "measure") {
-                                        const isUp = d.diff >= 0;
-                                        const col = isUp ? "#10b981" : "#f43f5e";
-                                        const rx = Math.min(d.x1, d.x2);
-                                        const ry = Math.min(d.y1, d.y2);
-                                        const rw = Math.max(2, Math.abs(d.x2 - d.x1));
-                                        const rh = Math.max(2, Math.abs(d.y2 - d.y1));
-                                        return (
-                                            <g key={d.id}>
-                                                <rect x={rx} y={ry} width={rw} height={rh} fill={col} fillOpacity={0.14} stroke={col} strokeWidth={1.2} strokeDasharray="3 2" />
-                                                <text
-                                                    x={rx + rw / 2}
-                                                    y={Math.max(14, ry - 4)}
-                                                    textAnchor="middle"
-                                                    fill={col}
-                                                    fontSize="10"
-                                                    fontWeight="700"
-                                                    fontFamily="monospace"
-                                                >
-                                                    {d.diff >= 0 ? "+" : ""}
-                                                    {d.diff.toFixed(isSpot ? 1 : 2)} ({d.pct >= 0 ? "+" : ""}
-                                                    {d.pct.toFixed(2)}%)
-                                                </text>
-                                            </g>
-                                        );
-                                    }
-                                    return (
-                                        <g key={d.id}>
-                                            <line x1={d.x1} y1={d.y1} x2={d.x2} y2={d.y2} stroke="#f59e0b" strokeWidth={1.8} />
-                                            <circle cx={d.x1} cy={d.y1} r={3} fill="#f59e0b" />
-                                            {d.type === "trendline" && <circle cx={d.x2} cy={d.y2} r={3} fill="#f59e0b" />}
-                                        </g>
-                                    );
-                                })}
-                            </svg>
-                        )}
                         {/* VolumeLens-style right-edge Volume Profile + dPOC / VAH / VAL / HI */}
                         {showPocProfile && profileOverlay && (
                             <div className="pointer-events-none absolute inset-y-0 left-0 right-[68px] overflow-hidden">
